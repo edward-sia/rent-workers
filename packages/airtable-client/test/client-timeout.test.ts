@@ -23,24 +23,34 @@ describe('AirtableClient — timeout', () => {
     expect((init as RequestInit).signal).toBeInstanceOf(AbortSignal);
   });
 
-  it('aborts when the timeout fires', async () => {
-    vi.useFakeTimers();
-    let abortReason: unknown;
-    vi.stubGlobal('fetch', vi.fn<(input: string, init?: RequestInit) => Promise<Response>>((_url, init) => {
-      return new Promise((_resolve, reject) => {
-        const sig = (init as RequestInit).signal as AbortSignal;
-        sig.addEventListener('abort', () => {
-          abortReason = sig.reason;
-          reject(new DOMException('aborted', 'AbortError'));
-        });
-      });
-    }));
+  it('stops retrying a timed-out read at the configured limit', async () => {
+    const stalled = vi.fn((_url: string, init: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        const signal = init.signal!;
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }),
+    );
+    vi.stubGlobal('fetch', stalled);
+    const client = new AirtableClient(env, { timeoutMs: 10, retries: 1 });
+    await expect(client.fetchAll('tbl1', T)).rejects.toThrow(/timeout/i);
+    expect(stalled).toHaveBeenCalledTimes(2);
+  });
 
-    const client = new AirtableClient(env, { timeoutMs: 1000, retries: 0 });
-    const promise = client.fetchAll('tbl1', T);
-    await vi.advanceTimersByTimeAsync(1100);
-    await expect(promise).rejects.toThrow();
-    expect(abortReason).toBeDefined();
-    vi.useRealTimers();
+  it('recovers when a page times out after the response headers arrive', async () => {
+    const pages = vi.fn()
+      .mockResolvedValueOnce(Response.json({ records: [{ id: 'a', fields: { Name: 'A' } }], offset: 'page2' }))
+      .mockImplementationOnce((_url: string, init: RequestInit) => new Response(new ReadableStream({
+        start(controller) {
+          const signal = init.signal!;
+          signal.addEventListener('abort', () => controller.error(signal.reason), { once: true });
+        },
+      })))
+      .mockResolvedValueOnce(Response.json({ records: [{ id: 'b', fields: { Name: 'B' } }] }));
+    vi.stubGlobal('fetch', pages);
+    const client = new AirtableClient(env, { timeoutMs: 10, retries: 1 });
+
+    const rows = await client.fetchAll('tbl1', T);
+    expect(rows.map(row => row.id)).toEqual(['a', 'b']);
+    expect(pages.mock.calls[2]?.[0]).toBe(pages.mock.calls[1]?.[0]);
   });
 });

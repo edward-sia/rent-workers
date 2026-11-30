@@ -210,6 +210,10 @@ curl "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" \
 
 Then check Cloudflare -> `payment-bot` -> Logs. Repeated 401s from random clients can be ignored unless they come from Telegram after webhook registration.
 
+## `/reminder` fails to load
+
+Find the `payment-bot` log entry for the command time. A `read Tenancies and Charges: timeout` entry means an Airtable read exceeded its deadline. The bot allows four seconds per attempt, including the response body, and retries the affected page up to twice. If the bot reports failure, it is safe to send `/reminder` again. For an HTTP 403, check the token's read access to both tables.
+
 ## `/reminder` output is empty or incorrect
 
 `/reminder` reads Airtable Charges and Tenancies through `@rent/airtable-client`. It includes charges with positive `Balance`, non-`Paid` status, and a `Due Date` that is either before today or from today through the next 14 days.

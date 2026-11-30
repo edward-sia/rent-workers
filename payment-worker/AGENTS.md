@@ -15,6 +15,7 @@ This Worker owns the Telegram payment bot.
 - Replies and logs must never include raw Airtable response bodies. Replies show only the HTTP status (`httpStatusOf`) and link to the record. Logs go through `logAirtableFailure(flow, action, error)`, which writes the action and the status only. A 5xx, timeout or unreadable response may have saved, so the reply says to check before retrying.
 - Due-date, charge and tenancy rules live in `packages/tenancy`. Do not copy them into this Worker.
 - `/reminder` is read-only and shows overdue plus next-14-day outstanding charges.
+- Retry a slow Airtable page through the shared client. Retrying the whole reminder can repeat Telegram messages.
 - Keep Airtable access through `@rent/airtable-client`; do not add one-off fetch helpers.
 - Keep linked-record filtering client-side when matching Charges to Tenancies.
 - `/reminder` must remain charge-level: a tenant can have multiple overdue months and can appear in both reminder sections.
