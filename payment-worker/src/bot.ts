@@ -17,6 +17,7 @@ import { handleMoveInText, registerMoveIn } from './movein';
 import { handleMoveOutText, registerMoveOut } from './moveout';
 import { fetchReminderBuckets, listOutstandingChargesForTenancy } from './outstanding';
 import { formatReminderMessages } from './reminder';
+import { ReminderTiming } from './reminder-timing';
 import { clearSession, getSession, setSession } from './session';
 import type { Env, WizardSession, WizardStep } from './types';
 
@@ -98,14 +99,19 @@ export function createBot(env: Env): Bot {
   });
 
   bot.command('reminder', async (ctx) => {
+    const timing = new ReminderTiming();
+    let outcome: 'success' | 'error' = 'success';
     try {
-      const buckets = await fetchReminderBuckets(env);
+      const buckets = await fetchReminderBuckets(env, undefined, undefined, timing);
       for (const message of formatReminderMessages(buckets)) {
-        await ctx.reply(message, { parse_mode: 'Markdown' });
+        await timing.send(() => ctx.reply(message, { parse_mode: 'Markdown' }));
       }
     } catch (e) {
+      outcome = 'error';
       logAirtableFailure('reminder', 'read Tenancies and Charges', e);
-      await ctx.reply('Failed to load reminders. Check Worker logs for the HTTP status.');
+      await timing.send(() => ctx.reply('Failed to load reminders. Check Worker logs for the HTTP status.'));
+    } finally {
+      timing.logIfSlow(outcome);
     }
   });
 

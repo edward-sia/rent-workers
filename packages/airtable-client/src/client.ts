@@ -21,6 +21,11 @@ export interface AirtableReadTimeout {
 
 type ReadTimeoutHandler = (timeout: AirtableReadTimeout) => void;
 
+export interface AirtableReadHooks {
+  onTimeout?: ReadTimeoutHandler;
+  onRetry?: () => void;
+}
+
 export interface AirtableClientOptions {
   /** Per-request timeout in ms. Default 10_000. */
   timeoutMs?: number;
@@ -70,17 +75,18 @@ export class AirtableClient {
     tableId: string,
     schema:  z.ZodType<T>,
     params:  QueryParams = {},
-    onTimeout?: ReadTimeoutHandler,
+    observer?: ReadTimeoutHandler | AirtableReadHooks,
   ): Promise<AirtableRecord<T>[]> {
     const out: AirtableRecord<T>[] = [];
     let offset: string | undefined;
     let page = 1;
+    const hooks = typeof observer === 'function' ? { onTimeout: observer } : observer;
 
     do {
       const url = `${this.baseUrl()}/${tableId}?${buildQS(params, offset)}`;
       let data: AirtableListResponse;
       try {
-        data = await this.requestJson<AirtableListResponse>(url, {}, onTimeout && { page, onTimeout });
+        data = await this.requestJson<AirtableListResponse>(url, {}, hooks && { page, ...hooks });
       } catch (e) {
         throw new Error(`Airtable fetch [${tableId}]: ${(e as Error).message}`);
       }
@@ -171,7 +177,7 @@ export class AirtableClient {
   private async requestJson<T>(
     url: string,
     init: RequestInit = {},
-    read?: { page: number; onTimeout: ReadTimeoutHandler },
+    read?: { page: number } & AirtableReadHooks,
   ): Promise<T> {
     const baseInit: RequestInit = {
       ...init,
@@ -180,6 +186,7 @@ export class AirtableClient {
     const retries = (init.method ?? 'GET') === 'POST' ? 0 : this.retries;
     let lastErr: unknown;
     for (let attempt = 0; attempt <= retries; attempt++) {
+      if (attempt > 0) read?.onRetry?.();
       const signal = AbortSignal.timeout(this.timeoutMs);
       let headersReceived = false;
       try {
@@ -197,7 +204,7 @@ export class AirtableClient {
         lastErr = e;
       } finally {
         if (read && signal.aborted) {
-          read.onTimeout({ page: read.page, attempt: attempt + 1, headersReceived });
+          read.onTimeout?.({ page: read.page, attempt: attempt + 1, headersReceived });
         }
       }
       if (attempt < retries) await this.sleep(retryBackoffMs(attempt));

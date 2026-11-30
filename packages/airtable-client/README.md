@@ -66,6 +66,7 @@ Tables: `TENANCIES`, `CHARGES`, `PAYMENTS`, `TENANTS`, `ROOMS`.
 - Accepts current Charge status values used by the Workers, including `Due`, `Unpaid`, `Partial`, `Paid`, and `Overdue`.
 - Applies a 10 second timeout per attempt by default, including the response body. If a list page times out, the retry requests the same offset.
 - `fetchAll` accepts an optional fourth argument, `onTimeout`, called once for each expired attempt with the one-based page number, one-based attempt number, and `headersReceived` flag.
+- The same argument also accepts an object with optional `onTimeout` and `onRetry` callbacks. `onRetry` runs when an extra attempt starts for the current page.
 - `update` sends a PATCH to one record and parses the returned fields with the schema.
 - Retries GET and PATCH requests up to two times after a network error, a timeout or a 5xx response. GET and PATCH are safe to send again.
 - Sends a POST (`create`) once. A POST that gets a 5xx, a timeout or a network error throws straight away. Airtable may still have created the record, so check before creating it again.

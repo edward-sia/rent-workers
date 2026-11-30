@@ -19,8 +19,10 @@ describe('AirtableClient — retry', () => {
     }));
 
     const client = new AirtableClient(env, { retries: 2, timeoutMs: 1000 });
-    const out = await client.fetchAll('tbl1', T);
+    const onRetry = vi.fn();
+    const out = await client.fetchAll('tbl1', T, {}, { onRetry });
     expect(out).toHaveLength(1);
+    expect(onRetry).toHaveBeenCalledTimes(1);
     expect(calls).toBe(2);
   });
 
@@ -57,7 +59,9 @@ describe('AirtableClient — retry', () => {
     }));
 
     const client = new AirtableClient(env, { retries: 2 });
-    await client.fetchAll('tbl1', T);
+    const onRetry = vi.fn();
+    await client.fetchAll('tbl1', T, {}, { onRetry });
+    expect(onRetry).toHaveBeenCalledTimes(1);
     expect(calls).toBe(2);
   });
 });

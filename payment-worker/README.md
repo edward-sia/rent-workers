@@ -42,7 +42,7 @@ The bot also supports a read-only `/reminder` command that lists overdue charges
 
 If a page of Tenancies or Charges times out, the same command retries that page up to twice before reporting failure. Each attempt has four seconds to receive the full page.
 
-The Worker logs each expired attempt as `reminder_airtable_timeout`. See the [runbook](../docs/runbook.md#reminder-fails-to-load) for the fields and an example.
+The Worker logs each expired attempt as `reminder_airtable_timeout`. Commands taking at least four seconds also emit one `reminder_slow` record with both table durations, retry counts, and time awaiting Telegram. See the [runbook](../docs/runbook.md#reminder-fails-to-load) for examples.
 
 The bot also has two flows for tenant changes. `/movein` creates a tenancy and `/moveout` ends one. Both are described below.
 
