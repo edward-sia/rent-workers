@@ -22,6 +22,7 @@ flowchart TD
 For example, if December rent is due on the 5th, the November 15 run creates the charge. On December 1, use `/reminder` to see it. When the tenant pays, use `/pay` to record the payment.
 
 If Airtable is slow, wait for the bot to reply. `/reminder` automatically retries a timed-out read up to twice.
+Operators can trace a slow read in the [reminder troubleshooting guide](./docs/runbook.md#reminder-fails-to-load).
 
 ## Working on the repo
 

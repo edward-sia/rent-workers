@@ -212,6 +212,14 @@ Then check Cloudflare -> `payment-bot` -> Logs. Repeated 401s from random client
 
 ## `/reminder` fails to load
 
+In Cloudflare Logs for `payment-bot`, search for `reminder_airtable_timeout` at the command time. The Worker emits one warning for each attempt that reaches its deadline, even if the next attempt succeeds. For example:
+
+```json
+{"event":"reminder_airtable_timeout","table":"Charges","page":2,"attempt":1,"headersReceived":true}
+```
+
+Here the first attempt to read page 2 of Charges timed out after Airtable sent the response headers. A value of `false` means the Worker was still waiting for headers. Both counters start at 1, and each new page starts at attempt 1. A warning on attempt 3 is the last attempt for that page.
+
 Find the `payment-bot` log entry for the command time. A `read Tenancies and Charges: timeout` entry means an Airtable read exceeded its deadline. The bot allows four seconds per attempt, including the response body, and retries the affected page up to twice. If the bot reports failure, it is safe to send `/reminder` again. For an HTTP 403, check the token's read access to both tables.
 
 ## `/reminder` output is empty or incorrect

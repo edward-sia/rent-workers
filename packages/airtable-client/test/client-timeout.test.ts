@@ -32,8 +32,13 @@ describe('AirtableClient — timeout', () => {
     );
     vi.stubGlobal('fetch', stalled);
     const client = new AirtableClient(env, { timeoutMs: 10, retries: 1 });
-    await expect(client.fetchAll('tbl1', T)).rejects.toThrow(/timeout/i);
+    const onTimeout = vi.fn();
+    await expect(client.fetchAll('tbl1', T, {}, onTimeout)).rejects.toThrow(/timeout/i);
     expect(stalled).toHaveBeenCalledTimes(2);
+    expect(onTimeout.mock.calls).toEqual([
+      [{ page: 1, attempt: 1, headersReceived: false }],
+      [{ page: 1, attempt: 2, headersReceived: false }],
+    ]);
   });
 
   it('recovers when a page times out after the response headers arrive', async () => {
@@ -49,8 +54,10 @@ describe('AirtableClient — timeout', () => {
     vi.stubGlobal('fetch', pages);
     const client = new AirtableClient(env, { timeoutMs: 10, retries: 1 });
 
-    const rows = await client.fetchAll('tbl1', T);
+    const onTimeout = vi.fn();
+    const rows = await client.fetchAll('tbl1', T, {}, onTimeout);
     expect(rows.map(row => row.id)).toEqual(['a', 'b']);
     expect(pages.mock.calls[2]?.[0]).toBe(pages.mock.calls[1]?.[0]);
+    expect(onTimeout.mock.calls).toEqual([[{ page: 2, attempt: 1, headersReceived: true }]]);
   });
 });

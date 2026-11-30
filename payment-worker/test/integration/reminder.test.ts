@@ -137,6 +137,7 @@ describe('/reminder command', () => {
     mockTenancies();
     mockCharges();
     // Hold the first fetch until the Worker's own request deadline expires.
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const slowRead = vi.spyOn(globalThis, 'fetch').mockImplementationOnce((_url, init) =>
       new Promise((_resolve, reject) => {
         const signal = init!.signal!;
@@ -148,8 +149,12 @@ describe('/reminder command', () => {
       expect(telegramPayloads.map((reply) => reply.text)).toEqual([
         expect.stringContaining('Pay now - subtotal $4,950.00'),
       ]);
+      expect(warn.mock.calls).toEqual([[{
+        event: 'reminder_airtable_timeout', table: 'Tenancies', page: 1, attempt: 1, headersReceived: false,
+      }]]);
     } finally {
       slowRead.mockRestore();
+      warn.mockRestore();
     }
   }, 12_000);
 
