@@ -22,6 +22,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   fetchMock.deactivate();
+  vi.restoreAllMocks();
 });
 
 function telegramUpdate(body: object): Promise<Response> {
@@ -65,12 +66,13 @@ function parseBody(body: unknown): any {
   throw new Error(`Unexpected mock body: ${String(body)}`);
 }
 
-function stubTelegram(times = 10): any[] {
+function stubTelegram(times = 10, onSend?: () => void): any[] {
   const payloads: any[] = [];
   fetchMock
     .get(TELEGRAM_ORIGIN)
     .intercept({ path: /.*/, method: 'POST' })
     .reply((opts: MockReplyOptions) => {
+      onSend?.();
       payloads.push(parseBody(opts.body));
       return { statusCode: 200, data: { ok: true, result: {} } };
     })
@@ -138,6 +140,7 @@ describe('/reminder command', () => {
     mockCharges();
     // Hold the first fetch until the Worker's own request deadline expires.
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
     const slowRead = vi.spyOn(globalThis, 'fetch').mockImplementationOnce((_url, init) =>
       new Promise((_resolve, reject) => {
         const signal = init!.signal!;
@@ -152,11 +155,33 @@ describe('/reminder command', () => {
       expect(warn.mock.calls).toEqual([[{
         event: 'reminder_airtable_timeout', table: 'Tenancies', page: 1, attempt: 1, headersReceived: false,
       }]]);
+      expect(info.mock.calls).toEqual([[{
+        event: 'reminder_slow', outcome: 'success', totalMs: expect.any(Number),
+        tenanciesMs: expect.any(Number), chargesMs: expect.any(Number), telegramMs: expect.any(Number),
+        tenanciesRetries: 1, chargesRetries: 0,
+      }]]);
+      const timing = info.mock.calls[0]![0];
+      expect(timing.tenanciesMs).toBeGreaterThanOrEqual(4000);
+      expect(timing.chargesMs).toBeLessThan(timing.tenanciesMs);
     } finally {
       slowRead.mockRestore();
       warn.mockRestore();
     }
   }, 12_000);
+
+  it.each([3999, 4000])('times the actual Telegram reply and applies the slow threshold at %i ms', async delay => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000);
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const replies = stubTelegram(1, () => { clock.mockReturnValue(100_000 + delay); });
+    mockTenancies();
+    mockCharges();
+    await telegramUpdate(messageUpdate(5, '/reminder'));
+    expect(replies[0].text).toContain('Pay now');
+    expect(info.mock.calls).toEqual(delay < 4000 ? [] : [[{
+      event: 'reminder_slow', outcome: 'success', totalMs: 4000,
+      tenanciesMs: 0, chargesMs: 0, telegramMs: 4000, tenanciesRetries: 0, chargesRetries: 0,
+    }]]);
+  });
 
   it('lists overdue and due-soon charges without changing the wizard session', async () => {
     const telegramPayloads = stubTelegram(1);
@@ -183,6 +208,25 @@ describe('/reminder command', () => {
     expect(text).toContain('6B Sun Peng - subtotal $1,650.00');
     expect(text).toContain('Rent');
     expect(text).not.toContain('Paid Rent');
+  });
+
+  it('includes a failed Telegram send and the fallback reply in one slow-command record', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000);
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mockTenancies();
+    mockCharges();
+    fetchMock.get(TELEGRAM_ORIGIN).intercept({ path: /.*/, method: 'POST' }).reply(() => {
+      clock.mockReturnValue(103_000);
+      return { statusCode: 400, data: { ok: false, error_code: 400, description: 'send failed' } };
+    });
+    const fallback = stubTelegram(1, () => { clock.mockReturnValue(105_000); });
+    await telegramUpdate(messageUpdate(6, '/reminder'));
+    expect(fallback[0].text).toContain('Failed to load reminders');
+    expect(info.mock.calls).toEqual([[{
+      event: 'reminder_slow', outcome: 'error', totalMs: 5000,
+      tenanciesMs: 0, chargesMs: 0, telegramMs: 5000, tenanciesRetries: 0, chargesRetries: 0,
+    }]]);
   });
 
   it('logs only the HTTP status when Airtable fails', async () => {

@@ -212,6 +212,14 @@ Then check Cloudflare -> `payment-bot` -> Logs. Repeated 401s from random client
 
 ## `/reminder` fails to load
 
+If a reminder is slow, search the `payment-bot` logs for `reminder_slow`. The command emits one info record on completion when it took at least 4,000 ms. For example:
+
+```json
+{"event":"reminder_slow","outcome":"success","totalMs":6000,"tenanciesMs":300,"chargesMs":500,"telegramMs":5450,"tenanciesRetries":0,"chargesRetries":0}
+```
+
+Here Telegram accounted for 5.45 seconds. Compare the **longer** table read with `telegramMs`, since Tenancies and Charges load in parallel. Each table duration includes all pages, retries and backoff. A retry counter counts extra attempts actually started across those pages. On an early failure a parallel read can still be pending when the command finishes; its duration is `null` and its retries are counted through that point. Telegram time includes each awaited send, including any failure reply. Total time runs from command-handler entry to completion.
+
 In Cloudflare Logs for `payment-bot`, search for `reminder_airtable_timeout` at the command time. The Worker emits one warning for each attempt that reaches its deadline, even if the next attempt succeeds. For example:
 
 ```json

@@ -1,6 +1,5 @@
 import {
   type AirtableRecord,
-  type AirtableReadTimeout,
   type Charge,
   ChargeSchema,
   TABLES,
@@ -10,6 +9,7 @@ import {
 import { addDaysISO } from '@rent/tenancy';
 import { airtableFor } from './airtable';
 import { melbourneDateISO } from './format';
+import { ReminderTiming } from './reminder-timing';
 import type { Env } from './types';
 
 export type ReminderBucket = 'pay_now' | 'due_soon';
@@ -47,24 +47,21 @@ export interface BucketOutstandingChargesInput {
   charges: AirtableRecord<Charge>[];
 }
 
-function logReadTimeout(table: 'Tenancies' | 'Charges', { page, attempt, headersReceived }: AirtableReadTimeout): void {
-  console.warn({ event: 'reminder_airtable_timeout', table, page, attempt, headersReceived });
-}
-
 export async function fetchReminderBuckets(
   env: Env,
   today = melbourneDateISO(),
   horizonDays = 14,
+  timing = new ReminderTiming(),
 ): Promise<ReminderBuckets> {
   const airtable = airtableFor(env);
   const [tenancies, charges] = await Promise.all([
-    airtable.fetchAll(TABLES.TENANCIES, TenancySchema, {
+    timing.read('Tenancies', hooks => airtable.fetchAll(TABLES.TENANCIES, TenancySchema, {
       fields: ['Label'],
-    }, timeout => logReadTimeout('Tenancies', timeout)),
-    airtable.fetchAll(TABLES.CHARGES, ChargeSchema, {
+    }, hooks)),
+    timing.read('Charges', hooks => airtable.fetchAll(TABLES.CHARGES, ChargeSchema, {
       fields: ['Label', 'Balance', 'Status', 'Due Date', 'Tenancy', 'Type'],
       filterByFormula: 'NOT({Status} = "Paid")',
-    }, timeout => logReadTimeout('Charges', timeout)),
+    }, hooks)),
   ]);
 
   return bucketOutstandingCharges({ today, horizonDays, tenancies, charges });

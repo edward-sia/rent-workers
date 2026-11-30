@@ -13,6 +13,7 @@ export {
   type AirtableEnv,
   type AirtableRecord,
   type AirtableReadTimeout,
+  type AirtableReadHooks,
   type QueryParams,
   type AirtableClientOptions,
 } from './client';
