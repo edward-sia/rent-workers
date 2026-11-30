@@ -132,6 +132,27 @@ function addDaysISO(value: string, days: number): string {
 }
 
 describe('/reminder command', () => {
+  it('returns the summary on the same command when the first Airtable read times out', async () => {
+    const telegramPayloads = stubTelegram(1);
+    mockTenancies();
+    mockCharges();
+    // Hold the first fetch until the Worker's own request deadline expires.
+    const slowRead = vi.spyOn(globalThis, 'fetch').mockImplementationOnce((_url, init) =>
+      new Promise((_resolve, reject) => {
+        const signal = init!.signal!;
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }),
+    );
+    try {
+      await telegramUpdate(messageUpdate(4, '/reminder'));
+      expect(telegramPayloads.map((reply) => reply.text)).toEqual([
+        expect.stringContaining('Pay now - subtotal $4,950.00'),
+      ]);
+    } finally {
+      slowRead.mockRestore();
+    }
+  }, 12_000);
+
   it('lists overdue and due-soon charges without changing the wizard session', async () => {
     const telegramPayloads = stubTelegram(1);
     await testEnv.SESSION_KV.put(`session:${USER_ID}`, JSON.stringify({

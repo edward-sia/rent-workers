@@ -40,6 +40,8 @@ The bot guides the authorized user through a 6-step wizard to log a payment agai
 
 The bot also supports a read-only `/reminder` command that lists overdue charges under "Pay now" and charges due from today through the next 14 days under "Due in next 14 days". A tenant can appear in both sections, and every outstanding charge is listed separately so multi-month debt is visible. Reminder tenant groups are shown by earliest due date, with each tenant's charge rows also sorted by due date.
 
+If a page of Tenancies or Charges times out, the same command retries that page up to twice before reporting failure. Each attempt has four seconds to receive the full page.
+
 The bot also has two flows for tenant changes. `/movein` creates a tenancy and `/moveout` ends one. Both are described below.
 
 ### Wizard Flow

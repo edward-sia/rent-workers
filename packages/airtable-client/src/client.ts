@@ -68,13 +68,12 @@ export class AirtableClient {
 
     do {
       const url = `${this.baseUrl()}/${tableId}?${buildQS(params, offset)}`;
-      let res: Response;
+      let data: AirtableListResponse;
       try {
-        res = await this.request(url);
+        data = await this.requestJson<AirtableListResponse>(url);
       } catch (e) {
         throw new Error(`Airtable fetch [${tableId}]: ${(e as Error).message}`);
       }
-      const data = await res.json() as AirtableListResponse;
       for (const r of data.records) {
         const result = schema.safeParse(r.fields);
         if (!result.success) {
@@ -97,16 +96,15 @@ export class AirtableClient {
     fields:  Partial<T>,
   ): Promise<AirtableRecord<T>> {
     const url = `${this.baseUrl()}/${tableId}`;
-    let res: Response;
+    let data: AirtableRecord<unknown>;
     try {
-      res = await this.request(url, {
+      data = await this.requestJson<AirtableRecord<unknown>>(url, {
         method: 'POST',
         body:   JSON.stringify({ fields }),
       });
     } catch (e) {
       throw new Error(`Airtable create [${tableId}]: ${(e as Error).message}`);
     }
-    const data = await res.json() as { id: string; fields: unknown };
     const parsed = schema.safeParse(data.fields);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
@@ -124,16 +122,15 @@ export class AirtableClient {
     fields:   Partial<T>,
   ): Promise<AirtableRecord<T>> {
     const url = `${this.baseUrl()}/${tableId}/${recordId}`;
-    let res: Response;
+    let data: AirtableRecord<unknown>;
     try {
-      res = await this.request(url, {
+      data = await this.requestJson<AirtableRecord<unknown>>(url, {
         method: 'PATCH',
         body:   JSON.stringify({ fields }),
       });
     } catch (e) {
       throw new Error(`Airtable update [${tableId}]: ${(e as Error).message}`);
     }
-    const data = await res.json() as { id: string; fields: unknown };
     const parsed = schema.safeParse(data.fields);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
@@ -160,7 +157,7 @@ export class AirtableClient {
    * POST is sent once: a POST that failed this way may still have created the record,
    * so sending it again could create a duplicate.
    */
-  private async request(url: string, init: RequestInit = {}): Promise<Response> {
+  private async requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
     const baseInit: RequestInit = {
       ...init,
       headers: { ...this.headers(), ...(init.headers as Record<string, string> | undefined) },
@@ -173,27 +170,20 @@ export class AirtableClient {
           ...baseInit,
           signal: AbortSignal.timeout(this.timeoutMs),
         });
-        if (res.ok) return res;
-        if (res.status >= 500) {
-          lastErr = new Error(`HTTP ${res.status}: ${await res.text()}`);
-          if (attempt < retries) { await this.sleep(this.backoffMs(attempt)); continue; }
-          throw lastErr;
-        }
-        throw new Error(`HTTP ${res.status}: ${await res.text()}`);
+        // A timeout can also interrupt the body after fetch has returned the headers.
+        if (res.ok) return await res.json() as T;
+        const detail = await res.text().catch(() => '');
+        const httpError = new Error(`HTTP ${res.status}: ${detail}`);
+        if (res.status < 500) throw httpError;
+        lastErr = httpError;
       } catch (e) {
-        if (e instanceof TypeError || (e instanceof DOMException && e.name === 'AbortError')) {
-          lastErr = e;
-          if (attempt < retries) { await this.sleep(this.backoffMs(attempt)); continue; }
-          throw e;
-        }
-        throw e;
+        const aborted = e instanceof DOMException && (e.name === 'TimeoutError' || e.name === 'AbortError');
+        if (!(e instanceof TypeError) && !aborted) throw e;
+        lastErr = e;
       }
+      if (attempt < retries) await this.sleep(retryBackoffMs(attempt));
     }
     throw lastErr ?? new Error('unreachable');
-  }
-
-  private backoffMs(attempt: number): number {
-    return retryBackoffMs(attempt);
   }
 
   private sleep(ms: number): Promise<void> {
