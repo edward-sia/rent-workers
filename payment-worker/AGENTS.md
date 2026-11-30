@@ -16,6 +16,7 @@ This Worker owns the Telegram payment bot.
 - Due-date, charge and tenancy rules live in `packages/tenancy`. Do not copy them into this Worker.
 - `/reminder` is read-only and shows overdue plus next-14-day outstanding charges.
 - Retry a slow Airtable page through the shared client. Retrying the whole reminder can repeat Telegram messages.
+- Keep `reminder_airtable_timeout` warnings limited to the fixed event and table names, page and attempt numbers, and whether headers arrived.
 - Keep Airtable access through `@rent/airtable-client`; do not add one-off fetch helpers.
 - Keep linked-record filtering client-side when matching Charges to Tenancies.
 - `/reminder` must remain charge-level: a tenant can have multiple overdue months and can appear in both reminder sections.

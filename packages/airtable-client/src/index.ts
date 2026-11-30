@@ -12,6 +12,7 @@ export {
   worstCaseCallMs,
   type AirtableEnv,
   type AirtableRecord,
+  type AirtableReadTimeout,
   type QueryParams,
   type AirtableClientOptions,
 } from './client';

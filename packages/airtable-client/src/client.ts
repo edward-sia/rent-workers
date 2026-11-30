@@ -13,6 +13,14 @@ export interface AirtableRecord<T> {
 
 export type QueryParams = Record<string, string | string[]>;
 
+export interface AirtableReadTimeout {
+  page: number;
+  attempt: number;
+  headersReceived: boolean;
+}
+
+type ReadTimeoutHandler = (timeout: AirtableReadTimeout) => void;
+
 export interface AirtableClientOptions {
   /** Per-request timeout in ms. Default 10_000. */
   timeoutMs?: number;
@@ -62,15 +70,17 @@ export class AirtableClient {
     tableId: string,
     schema:  z.ZodType<T>,
     params:  QueryParams = {},
+    onTimeout?: ReadTimeoutHandler,
   ): Promise<AirtableRecord<T>[]> {
     const out: AirtableRecord<T>[] = [];
     let offset: string | undefined;
+    let page = 1;
 
     do {
       const url = `${this.baseUrl()}/${tableId}?${buildQS(params, offset)}`;
       let data: AirtableListResponse;
       try {
-        data = await this.requestJson<AirtableListResponse>(url);
+        data = await this.requestJson<AirtableListResponse>(url, {}, onTimeout && { page, onTimeout });
       } catch (e) {
         throw new Error(`Airtable fetch [${tableId}]: ${(e as Error).message}`);
       }
@@ -85,6 +95,7 @@ export class AirtableClient {
         out.push({ id: r.id, fields: result.data });
       }
       offset = data.offset;
+      page += 1;
     } while (offset);
 
     return out;
@@ -157,7 +168,11 @@ export class AirtableClient {
    * POST is sent once: a POST that failed this way may still have created the record,
    * so sending it again could create a duplicate.
    */
-  private async requestJson<T>(url: string, init: RequestInit = {}): Promise<T> {
+  private async requestJson<T>(
+    url: string,
+    init: RequestInit = {},
+    read?: { page: number; onTimeout: ReadTimeoutHandler },
+  ): Promise<T> {
     const baseInit: RequestInit = {
       ...init,
       headers: { ...this.headers(), ...(init.headers as Record<string, string> | undefined) },
@@ -165,11 +180,11 @@ export class AirtableClient {
     const retries = (init.method ?? 'GET') === 'POST' ? 0 : this.retries;
     let lastErr: unknown;
     for (let attempt = 0; attempt <= retries; attempt++) {
+      const signal = AbortSignal.timeout(this.timeoutMs);
+      let headersReceived = false;
       try {
-        const res = await fetch(url, {
-          ...baseInit,
-          signal: AbortSignal.timeout(this.timeoutMs),
-        });
+        const res = await fetch(url, { ...baseInit, signal });
+        headersReceived = true;
         // A timeout can also interrupt the body after fetch has returned the headers.
         if (res.ok) return await res.json() as T;
         const detail = await res.text().catch(() => '');
@@ -180,6 +195,10 @@ export class AirtableClient {
         const aborted = e instanceof DOMException && (e.name === 'TimeoutError' || e.name === 'AbortError');
         if (!(e instanceof TypeError) && !aborted) throw e;
         lastErr = e;
+      } finally {
+        if (read && signal.aborted) {
+          read.onTimeout({ page: read.page, attempt: attempt + 1, headersReceived });
+        }
       }
       if (attempt < retries) await this.sleep(retryBackoffMs(attempt));
     }

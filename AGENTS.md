@@ -19,6 +19,7 @@ Use `npm run build:production` after changing production deploy workflows or top
 Keep due-date, charge and tenancy rules in `packages/tenancy`; it stays free of I/O.
 
 Keep Airtable timeout retries in `packages/airtable-client`. The attempt includes reading the response body. GET and PATCH can retry. Send a create (POST) only once.
+The payment Worker's `/reminder` reads opt into per-attempt timeout warnings. Keep the log fields limited to those listed in `payment-worker/AGENTS.md`.
 
 `/movein` and `/moveout` live in `payment-worker/src/movein.ts` and `moveout.ts`. `/movein` also records the bond as a Charges record with `Type` = `Bond` and no `Period`, written last. The charge generator treats any charge with next month's `Period` as that month's rent, so a bond must never get one.
 
