@@ -64,14 +64,33 @@ function confirmationText(session: WizardSession): string {
 
 /**
  * The payment session when it is at `step`. Otherwise says "expired" and returns null.
- * Every /pay button after the tenant list goes through this, so a button from an earlier
- * screen can't change a session that has moved on, and nothing moves one out of `saving`.
+ * Buttons that need to check the specific prompt as well as the step guard inline.
  */
 async function paySessionAt(ctx: Context, env: Env, step: WizardStep): Promise<WizardSession | null> {
   const session = await getSession(ctx.from!.id, env.SESSION_KV);
   if (session.flow === 'pay' && session.step === step) return session;
   await ctx.editMessageText(PAY_EXPIRED);
   return null;
+}
+
+// Bind the shortcut to both the charge and the amount shown, even if another
+// /pay is waiting for an amount when the operator taps an older button.
+function fullBalance(chargeId?: string, balance?: number) {
+  if (!chargeId || balance === undefined) return null;
+  const amount = parseAmount(formatAUD(balance));
+  if (amount === null) return null;
+  return { amount, data: `full:${chargeId}:${amount}` };
+}
+
+async function askPaymentMethod(ctx: Context, env: Env, session: WizardSession, amount: number): Promise<void> {
+  await setSession(ctx.from!.id, { ...session, step: 'select_method', amount }, env.SESSION_KV);
+  const keyboard = new InlineKeyboard()
+    .text('💵 Cash', `method:${METHOD_CASH}`)
+    .text('🏦 Bank Transfer', `method:${METHOD_BANK_TRANSFER}`);
+  const text = `Amount: *${escapeTelegramMarkdown(formatAUD(amount))}*\n\nHow was it paid?`;
+  const options = { parse_mode: 'Markdown', reply_markup: keyboard } as const;
+  if (ctx.callbackQuery) await ctx.editMessageText(text, options);
+  else await ctx.reply(text, options);
 }
 
 export function createBot(env: Env): Bot {
@@ -246,12 +265,27 @@ export function createBot(env: Env): Bot {
       chargeBalance,
     }, env.SESSION_KV);
 
+    const full = fullBalance(chargeId, chargeBalance);
+    const prompt = full ? 'Tap the full amount or type the amount paid.' : 'Reply with the amount paid:';
     await ctx.editMessageText(
       `💰 *${escapeTelegramMarkdown(chargeLabel)}*\n` +
-      `Outstanding: *${escapeTelegramMarkdown(formatAUD(chargeBalance))}*\n\n` +
-      'Reply with the amount paid:',
-      { parse_mode: 'Markdown' },
+      `Outstanding: *${escapeTelegramMarkdown(formatAUD(chargeBalance))}*\n\n${prompt}`,
+      {
+        parse_mode: 'Markdown',
+        reply_markup: full ? new InlineKeyboard().text(`Use ${formatAUD(full.amount)}`, full.data) : undefined,
+      },
     );
+  });
+
+  bot.callbackQuery(/^full:/, async (ctx) => {
+    const session = await getSession(ctx.from.id, env.SESSION_KV);
+    const full = fullBalance(session.chargeId, session.chargeBalance);
+    if (session.flow !== 'pay' || session.step !== 'enter_amount' || !full || full.data !== ctx.callbackQuery.data) {
+      await ctx.answerCallbackQuery({ text: PAY_EXPIRED });
+      return;
+    }
+    await ctx.answerCallbackQuery();
+    await askPaymentMethod(ctx, env, session, full.amount);
   });
 
   bot.callbackQuery(/^method:(.+)$/, async (ctx) => {
@@ -395,15 +429,7 @@ export function createBot(env: Env): Bot {
         return;
       }
 
-      await setSession(userId, { ...session, flow: 'pay', step: 'select_method', amount }, env.SESSION_KV);
-      const keyboard = new InlineKeyboard()
-        .text('💵 Cash', `method:${METHOD_CASH}`)
-        .text('🏦 Bank Transfer', `method:${METHOD_BANK_TRANSFER}`);
-
-      await ctx.reply(
-        `Amount: *${escapeTelegramMarkdown(formatAUD(amount))}*\n\nHow was it paid?`,
-        { parse_mode: 'Markdown', reply_markup: keyboard },
-      );
+      await askPaymentMethod(ctx, env, session, amount);
       return;
     }
 

@@ -19,7 +19,7 @@ flowchart TD
 | Set a tenant’s move-out date | `/moveout` |
 | Show commands or cancel the current task | `/help` or `/cancel` |
 
-For example, if December rent is due on the 5th, the November 15 run creates the charge. On December 1, use `/reminder` to see it. When the tenant pays, use `/pay` to record the payment.
+For example, if December rent is due on the 5th, the November 15 run creates the charge. On December 1, use `/reminder` to see it. When the tenant pays, use `/pay`, tap the outstanding amount or type what they paid, then review and confirm.
 
 If Airtable is slow, wait for the bot to reply. `/reminder` automatically retries a timed-out read up to twice.
 Operators can check how much time a slow reminder spent reading Airtable and sending the Telegram reply. See the [reminder troubleshooting guide](./docs/runbook.md#reminder-fails-to-load).
