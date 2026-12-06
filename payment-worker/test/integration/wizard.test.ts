@@ -1,7 +1,7 @@
 import { SELF, env, fetchMock } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../../src/types';
-import { OP_ID, confirmButton } from './helpers';
+import { OP_ID, buttonData, confirmButton } from './helpers';
 
 const AIRTABLE_ORIGIN = 'https://api.airtable.com';
 const TELEGRAM_ORIGIN = 'https://api.telegram.org';
@@ -142,10 +142,19 @@ describe('payment wizard', () => {
     expect(telegramPayloads.some(payload => String(payload.text).includes('Unauthorised'))).toBe(true);
   });
 
-  it('runs the full payment wizard and creates a Payment record', async () => {
-    const telegramPayloads = stubTelegram(12);
+  it.each([
+    { input: 'button', amount: 1520.25 },
+    { input: 'typed', amount: 500 },
+  ])('records the $input amount only after confirmation', async ({ input, amount }) => {
+    const telegramPayloads = stubTelegram(input === 'button' ? 13 : 12);
     mockTenancy();
-    mockCharges();
+    mockCharges([{
+      id: 'recC1',
+      fields: {
+        Label: 'May rent', Balance: 1520.25, Status: 'Partial',
+        'Due Date': '2026-05-01', Tenancy: ['recT1'],
+      },
+    }]);
 
     let createBody: any = null;
     fetchMock
@@ -157,13 +166,7 @@ describe('payment wizard', () => {
           statusCode: 200,
           data: {
             id: 'recPNew',
-            fields: {
-              Label: 'Sun Peng 2026-04-26 $1,650.00',
-              Charge: ['recC1'],
-              Amount: 1650,
-              'Paid Date': '2026-04-26',
-              Method: 'Cash',
-            },
+            fields: createBody.fields,
           },
         };
       });
@@ -171,16 +174,25 @@ describe('payment wizard', () => {
     await telegramUpdate(messageUpdate(1, '/pay'));
     await telegramUpdate(callbackUpdate(2, 'tenancy:recT1'));
     await telegramUpdate(callbackUpdate(3, 'charge:recC1'));
-    await telegramUpdate(messageUpdate(4, '1650'));
+    const prompt = telegramPayloads.at(-1);
+    expect(prompt.text).toContain('$1,520.25');
+    expect(prompt.text).toContain('type');
+    expect(JSON.stringify(prompt.reply_markup)).toContain('Use $1,520.25');
+    const [full] = buttonData([prompt]);
+    expect(full).toBeDefined();
+    await telegramUpdate(input === 'button' ? callbackUpdate(4, full!) : messageUpdate(4, String(amount)));
+    expect(buttonData([telegramPayloads.at(-1)])).toEqual(['method:Cash', 'method:Bank Transfer']);
     await telegramUpdate(callbackUpdate(5, 'method:Cash'));
     const today = new Date().toISOString().slice(0, 10);
     await telegramUpdate(callbackUpdate(6, `date:${today}`));
+    expect(createBody).toBeNull();
+    expect(telegramPayloads.at(-1).text).toContain(input === 'button' ? '$0.00' : '$1,020.25');
     await telegramUpdate(callbackUpdate(7, confirmButton(telegramPayloads, 'confirm:yes')));
 
     expect(createBody).not.toBeNull();
     expect(createBody.fields).toEqual(expect.objectContaining({
       Charge: ['recC1'],
-      Amount: 1650,
+      Amount: amount,
       'Paid Date': today,
       Method: 'Cash',
     }));
@@ -188,6 +200,34 @@ describe('payment wizard', () => {
       String(payload.text).includes(`https://airtable.com/appTEST/${PAYMENTS}/recPNew`),
     )).toBe(true);
     expect(await testEnv.SESSION_KV.get(`session:${USER_ID}`)).toBeNull();
+  });
+
+  it.each(['full:recOld:1650', 'full:recC1:1500'])('ignores an outdated balance button %s', async (data) => {
+    const telegram = stubTelegram(1);
+    const session = { flow: 'pay', step: 'enter_amount', chargeId: 'recC1', chargeBalance: 1650 };
+    const key = `session:${USER_ID}`;
+    await testEnv.SESSION_KV.put(key, JSON.stringify(session));
+
+    await telegramUpdate(callbackUpdate(10, data));
+
+    expect(telegram.at(-1).text).toContain('expired');
+    expect(await testEnv.SESSION_KV.get(key, 'json')).toEqual(session);
+  });
+
+  it('omits the shortcut if the charge has been paid since it was listed', async () => {
+    const telegram = stubTelegram(2);
+    await testEnv.SESSION_KV.put(`session:${USER_ID}`, JSON.stringify({
+      flow: 'pay', step: 'select_charge', tenancyId: 'recT1',
+    }));
+    mockCharges([{
+      id: 'recC1',
+      fields: { Label: 'May rent', Balance: 0, Status: 'Paid', 'Due Date': '2026-05-01', Tenancy: ['recT1'] },
+    }], 1);
+
+    await telegramUpdate(callbackUpdate(11, 'charge:recC1'));
+
+    expect(telegram.at(-1).text).toContain('$0.00');
+    expect(buttonData(telegram)).toEqual([]);
   });
 
   it('keeps the session unchanged for an invalid amount', async () => {

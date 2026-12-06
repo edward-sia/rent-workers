@@ -16,6 +16,8 @@ Use `npm run build:production` after changing production deploy workflows or top
 
 `payment-worker` owns the Telegram payment-recording webhook, the `/pay` wizard, the read-only due-date-sorted `/reminder` outstanding-payment summary, the `/movein` and `/moveout` flows, and its staging KV binding. Its worker-specific guidance lives in `payment-worker/AGENTS.md`.
 
+In `/pay`, keep the outstanding balance shortcut and typed amounts on the same method, date and Confirm path.
+
 Keep due-date, charge and tenancy rules in `packages/tenancy`; it stays free of I/O.
 
 Keep Airtable timeout retries in `packages/airtable-client`. The attempt includes reading the response body. GET and PATCH can retry. Send a create (POST) only once.

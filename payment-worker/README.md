@@ -52,7 +52,7 @@ The bot also has two flows for tenant changes. `/movein` creates a tenancy and `
 /pay
   -> Step 1: Select tenant        inline keyboard, shows balance per tenancy; lists active tenancies plus ended ones that still owe
   -> Step 2: Select charge        inline keyboard, shows outstanding amount/status
-  -> Step 3: Enter amount         text reply, accepts 1650, $1,650, 1650.00
+  -> Step 3: Choose amount        tap "Use $1,650.00" for the balance or type the amount paid
   -> Step 4: Select method        Cash | Bank Transfer
   -> Step 5: Select date          Today | Yesterday (Melbourne dates) | manual date
   -> Step 6: Confirm              summary with Confirm / Cancel buttons
