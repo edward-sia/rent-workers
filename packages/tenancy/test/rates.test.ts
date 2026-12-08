@@ -60,6 +60,25 @@ describe('dated rents', () => {
 });
 
 describe('review once before any writes', () => {
+  it('leaves an older cross-month bill and its payments alone during future edits', () => {
+    const old = { ...bill, id: 'old', period: '2026-06', due: '2026-05-31', hasPayments: true, balanceCents: 500 };
+    const state = { ...snapshot, bills: [old, bill] };
+    expect(eligibleBill(state, old, today)).toBe(false);
+    expect(eligibleBill(state, bill, today)).toBe(true);
+    for (const intent of [rise, discount]) {
+      expect(review(intent, state)).toMatchObject({ conflicts: [], missing: [], updates: [{ id: bill.id }] });
+    }
+  });
+
+  it.each([
+    ['2027-02', '2026-12-31'], ['2026-12', feb], ['2027-01', '2026-12-31'],
+    ['2026-13', '2026-05-31'], ['2026-06', '2026-02-30'],
+  ])('blocks ambiguous or invalid coverage for %s due %s', (period, due) => {
+    const result = review(rise, { bills: [{ ...bill, period, due }] });
+    expect(result.conflicts.length).toBeGreaterThan(0);
+    expect(result.missing).toEqual([]);
+  });
+
   it('walks the rise, override, restore and cancel without changing the baseline', () => {
     expect(review(rise)).toMatchObject({
       previousCents: 90000, newCents: 95000, conflicts: [], missing: [],

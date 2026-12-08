@@ -25,7 +25,7 @@ Pass all linked bills and decisions for one agreement. Preserve missing bill typ
 
 For each date, the latest recorded Ongoing decision sets a rate and Cancel removes that boundary. For each bill, One-off and Restore act independently. Equal recording times on one target need manual review. The baseline stays unchanged. A cancellation uses the remaining schedule even if an older cancellation recorded another amount.
 
-A review lists affected issued bills, missing periods already due for generation, the next bill if any, and the next independent rate. Changing a schedule stops at that boundary. Restore and Cancel may remove a decision even when the resulting amount is identical. Entering an unchanged replacement amount is rejected. Resolve mismatched periods, missing types, unexpected amounts and protected bills in Airtable before proceeding.
+A review lists affected issued bills, missing periods already due for generation, the next bill if any, and the next independent rate. Changing a schedule stops at that boundary. Restore and Cancel may remove a decision even when the resulting amount is identical. Entering an unchanged replacement amount is rejected. For Telegram, a period and due month may differ if both precede the current Melbourne month. The generator uses its target month as the boundary. Keep checking calendar validity, duplicate periods, ownership and decision links. A mismatch touching the boundary or a later month still requires review.
 
 The move-in convention identifies part-month first rent by a start after day one and subsequent rent on day one. Verify unusual legacy agreements before adoption. Full first rent uses the actual start date even after day 28. Physical departure and inclusive billing remain separate.
 

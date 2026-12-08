@@ -451,6 +451,32 @@ describe('adopted rent schedule', () => {
     id, fields: { Label: 'Existing', Period: '2027-02', Tenancy: [tenancy], Type: 'Rent', 'Due Date': due, Amount: amount },
   });
 
+  it('generates January despite a historical mismatch but blocks either date overlapping January', async () => {
+    const ids = ['recOld', 'recPeriod', 'recDue'];
+    const old = issued('recHistorical', ids[0]!, '2026-05-31', 900);
+    old.fields.Period = '2026-06';
+    const byPeriod = issued('recByPeriod', ids[1]!, '2026-12-31', 900);
+    byPeriod.fields.Period = '2027-01';
+    const byDue = issued('recByDue', ids[2]!, '2027-01-01', 900);
+    byDue.fields.Period = '2026-12';
+    read(TENANCIES, ids.map(id => tenancyRec(id, 'Example', 900, 1, { start: '2026-01-01' })));
+    read(CHARGES, [old, byPeriod, byDue]);
+    read(changesTable, [change(ids[0]!, 1, 950, '2027-01-01')]);
+    const posted: unknown[] = [];
+    fetchMock.get(AT_ORIGIN).intercept({ path: `/v0/appTEST/${CHARGES}`, method: 'POST' })
+      .reply(opts => {
+        const { fields } = parseBody(opts.body);
+        posted.push(fields);
+        return { statusCode: 200, data: { id: 'recNew', fields } };
+      });
+    const sent = mockDiscord();
+    const ctx = createExecutionContext();
+    await worker.scheduled(createScheduledController({ scheduledTime: Date.UTC(2026, 11, 15) }), adopted, ctx);
+    await waitOnExecutionContext(ctx);
+    expect(posted).toMatchObject([{ Tenancy: ['recOld'], Period: '2027-01', 'Due Date': '2027-01-01', Amount: 950 }]);
+    expect(embedField(sent[0], '❌')?.name).toContain('(2)');
+  });
+
   it('prices February in January, respects an inclusive end, cancellation and replacement, and skips a sequential rerun', async () => {
     const agreements = [
       tenancyRec('recA', 'Private', 900, 12, { start: '2026-06-12', end: '2027-02-12' }),

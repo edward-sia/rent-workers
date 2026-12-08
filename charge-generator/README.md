@@ -68,6 +68,8 @@ The adopted reader also checks Frequency when present and reads paginated charge
 
 The latest decision for each effective date sets or removes that boundary. A January run can therefore apply February's new rate. A one-off never changes another bill. The generator leaves issued charges, including part-month first rent, untouched. A periodless bond cannot suppress rent. No monthly baseline, payment or formula is rewritten.
 
+A valid rent period and due month may differ when both are earlier than the month being generated. For example, a June bill due on 31 May cannot cover the following January. Leave it untouched. If either month reaches January or later, stop that tenancy for review. Invalid dates, duplicate periods and invalid decision links still block generation.
+
 An unreadable history or an unlinked possible rent bill stops the run before creates. A tenancy with ambiguous periods, missing bill types, invalid links, conflicting timestamps or an invalid baseline is flagged for manual review. Inspect the Discord error summary even after an HTTP success. Reconcile earlier partial saves and verify the relevant Airtable records before rerunning. Avoid concurrent manual runs and edits.
 
 ## Environment Variables / Secrets

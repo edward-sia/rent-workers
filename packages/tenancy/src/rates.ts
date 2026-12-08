@@ -137,17 +137,28 @@ export interface RentReview {
   conflicts: string[];
 }
 
-function checkSnapshot(snapshot: RentSnapshot) {
+/** Either month could identify an issued bill. Only tolerate a mismatch wholly before the window. */
+export function validateBillPeriod(period: string, due: string, firstPeriod: string): void {
+  calendarTime(due);
+  const duePeriod = periodOf(due);
+  if (period === duePeriod) return;
+  calendarTime(period + '-01');
+  if (period >= firstPeriod || duePeriod >= firstPeriod) {
+    throw new Error('Check inconsistent rent periods in Airtable.');
+  }
+}
+
+function checkSnapshot(snapshot: RentSnapshot, today: string) {
   const { tenancyId, changes, bills, start, dueDay } = snapshot;
   const history = latestChanges(changes);
   const periods = new Map<string, RentBill>();
   for (const bill of bills) {
     if (!bill.id || bill.tenancyId !== tenancyId) throw new Error('Check the bill links in Airtable.');
     if (bill.type !== 'Rent' && bill.type && !bill.period) continue;
-    if (bill.type !== 'Rent' || !bill.period || !bill.due || bill.period !== periodOf(bill.due) || periods.has(bill.period)) {
+    if (bill.type !== 'Rent' || !bill.period || !bill.due || periods.has(bill.period)) {
       throw new Error('Check duplicate, missing or inconsistent rent periods in Airtable.');
     }
-    calendarTime(bill.due);
+    validateBillPeriod(bill.period, bill.due, periodOf(today));
     periods.set(bill.period, bill);
   }
   for (const change of changes) {
@@ -175,7 +186,7 @@ function checkBill(snapshot: RentSnapshot, history: ReturnType<typeof checkSnaps
 
 export function eligibleBill(snapshot: RentSnapshot, bill: RentBill, today: string): boolean {
   try {
-    const history = checkSnapshot(snapshot);
+    const history = checkSnapshot(snapshot, today);
     const current = bill.due && history.periods.get(periodOf(bill.due));
     if (!current || current.id !== bill.id || !current.due || current.due < today || (snapshot.end && today >= snapshot.end)
       || nextDueDates(snapshot.start, snapshot.end, snapshot.dueDay, current.due, 1)[0] !== current.due) return false;
@@ -207,7 +218,7 @@ function review(snapshot: RentSnapshot, intent: RentIntent, today: string, today
   if (due < today || first !== due || (end && today >= end)) {
     throw new Error('Choose a regular due date today or later within the agreement.');
   }
-  const history = checkSnapshot(snapshot);
+  const history = checkSnapshot(snapshot, today);
   const { rates, periods, overrides } = history;
   const scheduled = effectiveRent(baseCents, rates, due);
   const boundary = rates.find(rate => rate.from > due);

@@ -2,9 +2,9 @@
 
 For optional Telegram portfolio adoption, follow the [per-environment setup and rollback order](runbook.md#telegram-portfolio-rollout). Verify persistent Worker mappings before enabling management.
 
-Production deployment is intentionally manual and approval-gated.
+**Check Cloudflare Workers Builds before merging.** The production charge generator has a separate Cloudflare trigger that runs `npx wrangler deploy` on pushes to `main`. It can release the generator independently of GitHub environment approvals. Verify the current trigger and resolve the production release decision before merging. For staging alone, keep the PR open and dispatch `deploy-staging.yml` on the reviewed branch.
 
-Unlike staging, production does not deploy automatically on every `main` push. Run `.github/workflows/deploy-production.yml` manually from `main` after the staging workflow has passed.
+The GitHub production workflow itself is manual. Run `.github/workflows/deploy-production.yml` from `main` only after staging passes and production is approved.
 
 ## GitHub Environment: `production`
 

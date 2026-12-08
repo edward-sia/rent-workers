@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status** — Approved 8 December 2026. Local implementation is on `codex/telegram-portfolio` from `c6e6dfb`. Management remains off. No live adoption, deployment or Telegram menu changes have been made by this implementation.
+**Status** — Approved 8 December 2026. Local implementation is on `codex/telegram-portfolio` from `c6e6dfb`. Staging schema adoption is complete. The first branch deployment left management off after a read-only billing preview found an older cross-month bill blocking a future charge. The approved correction tolerates only historical period and due-month differences. Compare all three January charges with the original preview before enabling staging. Keep PR #26 open because a separate Cloudflare trigger can deploy the production generator on merge.
 
 ### Local implementation record
 
@@ -212,7 +212,7 @@ git diff --check
 **Separate authorisation required.** These are future operational steps. A successful build does not prove live Telegram delivery, authentication, formulas or timing.
 
 - [ ] Recheck the existing auto-staging trigger before merge. Keep management unavailable until compatible readers and schema are verified. Agree on the smallest way to disable new management writes without disabling correct billing for already-managed agreements.
-- [ ] With staging approval, snapshot the base and verify restore. Apply only Rental Mode, Archived and Rent Changes. Confirm reverse links, actual IDs, field types, choice names and creation metadata. Run the schema checker. Verify existing labels, IDs and formulas. Map reviewed rental modes in place. No tenant import or synthetic rate history.
+- [x] Staging snapshot taken and restore control verified. No restore was performed. Applied Rental Mode, Archived and Rent Changes. Verified schema, links, record IDs, values and formulas against the original base. Set the existing property to By room and left history empty.
 - [ ] With explicit permission for staging messages, use the staging bot on a phone. Walk through all five spec conversations. Test unauthorised and non-private entry using synthetic fixtures or an approved test chat. Verify long lists, date boundaries, partial saves, balances, receipts, payment and reminder regressions. Compare next-generation previews and rehearse rollback.
 - [ ] Before production, present the exact schema and mode changes, staging evidence, timing results and rollback plan. Obtain approval for the reviewed changes, deployment and menu update. Snapshot production. Avoid concurrent manual writes and the monthly run window during adoption. Compare counts, links, balances and next bills before and after. Stop on unexplained differences.
 - [ ] Release through the existing manual production workflow. Enable rate-aware generation before accepting new rate changes. Add only `/portfolio` to the appropriate Telegram command menu while preserving existing entries and scopes. Menu visibility never grants access. Verify existing health and webhook checks. Use only authorised live actions. Report the next scheduled run as pending until observed.

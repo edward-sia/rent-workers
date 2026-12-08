@@ -12,7 +12,7 @@ import {
 } from '@rent/airtable-client';
 import {
   buildRentCharge, calendarTime, effectiveRent, isWithinTenancy, periodOf,
-  resolveDueDate, resolveSchedule, type RentChange,
+  resolveDueDate, resolveSchedule, validateBillPeriod, type RentChange,
 } from '@rent/tenancy';
 import { notifyDiscord } from './discord';
 
@@ -164,10 +164,11 @@ function scheduledAmount(tenancy: Tenancy, due: string, bills: AirtableRecord<Ch
     const date = fields['Due Date'];
     const period = fields.Period;
     if (fields.Tenancy?.length !== 1 || fields.Type !== 'Rent' || !date || !period
-      || periodOf(date) !== period || periods.has(period)) throw new Error('Ambiguous bill');
-    calendarTime(date);
+      || periods.has(period)) throw new Error('Ambiguous bill');
+    validateBillPeriod(period, date, periodOf(due));
     periods.add(period);
-    rentById.set(id, date);
+    // A tolerated historical mismatch still cannot substantiate a linked one-off decision.
+    if (periodOf(date) === period) rentById.set(id, date);
   }
   for (const change of changes) {
     const date = change.effectiveDate;

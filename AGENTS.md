@@ -31,4 +31,6 @@ When behavior, configuration, secrets, commands, file layout, or operations chan
 
 Keep schema-check reports in GitHub Actions and Discord limited to a fixed description and the HTTP status when available. Field-level drift details belong in local output.
 
+Use the shared `validateBillPeriod` rule for cross-month bills. Leave historical records alone. Check Cloudflare production build triggers before merging. For staging alone, dispatch the staging workflow on the reviewed branch.
+
 Keep `/portfolio` private and opt-in. Share due-date pricing in `packages/tenancy` between Telegram reviews and generation. Preserve Monthly Rent as the baseline and keep compatible readers active when management is disabled. See [rollout and recovery](docs/runbook.md#telegram-portfolio-rollout).
