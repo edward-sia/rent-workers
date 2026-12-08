@@ -2,7 +2,18 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status** — Plan approved on 8 December 2026. The checkboxes track execution separately.
+**Status** — Approved 8 December 2026. Local implementation is on `codex/telegram-portfolio` from `c6e6dfb`. Management remains off. No live adoption, deployment or Telegram menu changes have been made by this implementation.
+
+### Local implementation record
+
+- The original worktree contained separate edits. The implementation uses an isolated main-based checkout. The older HTML file remains a design reference only.
+- The [runbook](../../runbook.md#telegram-portfolio-rollout) records the mapping, simulated timing evidence, recovery and release order. Two environment-specific table IDs enable compatible readers. The separate bot switch controls new portfolio actions. Keep the readers on after adoption.
+- The navigation, room handoff, payment recheck and rent review share a bot session, so they landed together. Conversation fixtures are consolidated in `payment-worker/test/integration/portfolio.test.ts` and `payment-worker/test/handoff.test.ts`. Portfolio buttons carry an expiring screen token and choice index. The operation ID stays in the corresponding server-side session. Serial portfolio reads use selected columns and may page through a whole table in this single-owner base. Verify capacity before expanding usage. Move-in and move-out Cancel buttons also identify their review.
+- Local checks use simulated Telegram, Airtable and Worker services. They cover the five journeys, duplicate submissions, interrupted creates, changed links and balances, and the regular rent example. The schema checker accepts optional IDs through the existing scheduled workflow. No credentials or live records are required for tests.
+- **Verified locally on 8 December.** At `330210c`, all 493 tests passed across 41 files. Workspace and script type checks, lint, whitespace checks and both Workers’ default, staging and production dry builds passed. The independent reviewer rechecked the fixes for broken links, changed renter identity, stale buttons and navigation. The installed emulator fell back to its supported 2024-12-30 compatibility date. Verify the configured runtime on staging. Existing dependency audit findings remain outside this change.
+- **Before enabling** verify the actual bases and each rental mode, external reports and automation, formula refresh, realistic page counts, KV timing and phone behaviour. Three bill patches plus a rent decision cannot fit one confirmation. The largest move-in can also refuse after slow reads. Review these cases on staging. The existing per-user confirmation claim and retries remain in place. There is no shared writer lock or background queue.
+
+Checked items below describe local outcomes. Suggested filenames and commit boundaries in the original task descriptions are retained for context. Live work stays open.
 
 **Goal:** Give the existing Telegram bot one new command, `/portfolio`, to manage properties, spaces and rent for one owner.
 
@@ -80,19 +91,20 @@ Each development task below is a reviewable unit. Write the named failing tests 
 **Files** — read both Worker guides, Wrangler configs, `payment-worker/src/{budget,airtable,confirm,session}.ts` and `scripts/check-airtable-schema.ts`. Record a sanitised mapping and rollout notes in `docs/runbook.md` during implementation.
 
 - [x] Inspect the two schemas and existing room/property labels. Findings are recorded above. No schema changes made.
-- [ ] Verify main, CI, deployment revisions and baseline root checks from Task 9. Re-run `npm run check:schema` separately with the correct metadata credentials when live inspection is authorised. Keep private values out of Git.
+- [x] Verify the main revision and run baseline local checks.
+- [ ] Recheck current CI and deployed revisions. Run the schema checker separately per authorised base with the correct metadata credentials.
 - [ ] Match existing links, room statuses, rent types, period conventions, current baselines, legacy first bills, manual overrides and any billing automations. Flag unclear records for manual review. Confirm one Rental Mode per property. Do not infer it solely from room count.
-- [ ] Before committing to write paths, measure the current move-in path with delayed mock responses and enumerate proposed calls per Telegram update. Prove the longest allowed path fits. Apply the same check to rate changes that could touch multiple bills. If it cannot fit, pause that path for review. Do not silently extend timeouts, weaken validation or add a queue.
-- [ ] Record verified constraints and exceptions. Commit `docs: map Telegram portfolio adoption`.
+- [x] Before committing to write paths, measure the current move-in path with delayed mock responses and enumerate proposed calls per Telegram update. Prove the longest allowed path fits. Apply the same check to rate changes that could touch multiple bills. If it cannot fit, pause that path for review. Do not silently extend timeouts, weaken validation or add a queue.
+- [x] Record verified constraints and exceptions. Commit `docs: map Telegram portfolio adoption`.
 
 ### Task 2. Define the shared decisions
 
 **Files** — add `packages/tenancy/src/{occupancy,rates}.ts`, corresponding `packages/tenancy/test/{occupancy,rates}.test.ts`, export from `src/index.ts` and update the package README. Run `npm test -- packages/tenancy`.
 
-- [ ] Pin vacancy, same-day turnover, date bounds and the rent examples. Cover a first-of-month and a non-first due day, a future end, leap February, an existing partial first bill and the UTC cutoff. Keep current move-in proration tests.
-- [ ] Implement `occupancy(start, end, today)` returning upcoming, occupied or former, plus `vacantDays(out, next)` for whole days strictly between events. A same-day change needs confirmation. Reject overlaps. Preserve inclusive billing independently of physical vacancy.
-- [ ] Define `RentChange` using the seven spec fields plus Airtable ID and creation time. Implement `resolveSchedule(changes): Rate[]`, `effectiveRent(baseCents, rates, due): number` and `hasOverride(changes, chargeId): boolean`. Reduce each target in recording order. Cancel removes its date and Restore clears a bill override. Never treat cancellation snapshots as new rates. Reject conflicting ties.
-- [ ] Add `previewRentChange(snapshot, intent, today, todayUtc): RentReview` with old/new amounts, affected eligible bills, any reviewed missing periods, next bill and conflicts. Reject unsupported charges, ambiguous historical rates and non-positive or fractional-cent amounts. Keep the baseline immutable.
+- [x] Pin vacancy, same-day turnover, date bounds and the rent examples. Cover a first-of-month and a non-first due day, a future end, leap February, an existing partial first bill and the UTC cutoff. Keep current move-in proration tests.
+- [x] Implement `occupancy(start, end, today)` returning upcoming, occupied or former, plus `vacantDays(out, next)` for whole days strictly between events. A same-day change needs confirmation. Reject overlaps. Preserve inclusive billing independently of physical vacancy.
+- [x] Define `RentChange` using the seven spec fields plus Airtable ID and creation time. Implement `resolveSchedule(changes): Rate[]`, `effectiveRent(baseCents, rates, due): number` and `hasOverride(changes, chargeId): boolean`. Reduce each target in recording order. Cancel removes its date and Restore clears a bill override. Never treat cancellation snapshots as new rates. Reject conflicting ties.
+- [x] Add `previewRentChange(snapshot, intent, today, todayUtc): RentReview` with old/new amounts, affected eligible bills, any reviewed missing periods, next bill and conflicts. Reject unsupported charges, ambiguous historical rates and non-positive or fractional-cent amounts. Keep the baseline immutable.
 
 ```ts
 expect(vacantDays('2027-01-15', '2027-01-25')).toBe(9)
@@ -100,16 +112,17 @@ expect(effectiveRent(90000, [{ from: '2027-02-01', cents: 95000 }], '2027-02-01'
 expect(effectiveRent(90000, [], '2027-02-01')).toBe(90000)
 ```
 
-- [ ] Verify replacement, an earlier inserted rate, a later rate surviving cancellation, and restoration to the scheduled amount. Commit `feat: define tenancy occupancy and rent changes`.
+- [x] Verify replacement, an earlier inserted rate, a later rate surviving cancellation, and restoration to the scheduled amount. Commit `feat: define tenancy occupancy and rent changes`.
 
 ### Task 3. Extend the Airtable contract
 
 **Files** — `packages/airtable-client/src/{tables,schemas,index,client}.ts`, `test/{schemas,client-fetch,client-create,client-update}.test.ts` under that package, package README, `scripts/check-airtable-schema.ts`, `scripts/test/schema-check.test.ts`. Run `npm test -- packages/airtable-client scripts/test`.
 
-- [ ] Add fixture schemas covering legacy and upgraded bases, wrong link targets, missing options, blank optional fields, amount precision, paginated reads and uncertain create responses.
-- [ ] Map existing Properties and the new Rent Changes table by verified environment IDs. Validate Property name/mode and room property/code/status/default. Preserve existing table IDs. Verify the seven fields, primary date, allowed types and reciprocal links. Handle omitted empty fields explicitly. Retain record creation metadata for changes without breaking existing client consumers.
-- [ ] Keep archived and maintenance distinct. Require one verified parent per applicable link, including the same tenancy for targeted bills. Reject ambiguous IDs and caller-supplied base changes. Continue matching linked IDs in code. Never write computed fields.
-- [ ] Preserve current single-attempt POST and bounded read/update retries. Keep field-level drift detail local. Verify existing checker compatibility before rollout and strict checks after adoption. Commit `feat: map portfolio and rent change records`.
+- [x] Add fixture schemas covering legacy and upgraded bases, wrong link targets, missing options, blank optional fields, amount precision, paginated reads and uncertain create responses.
+- [x] Map existing Properties and the new Rent Changes table by verified environment IDs. Validate Property name/mode and room property/code/status/default. Preserve existing table IDs. Verify the seven fields, primary date, allowed types and reciprocal links. Handle omitted empty fields explicitly. Retain record creation metadata for changes without breaking existing client consumers.
+- [x] Keep archived and maintenance distinct. Require one verified parent per applicable link, including the same tenancy for targeted bills. Reject ambiguous IDs and caller-supplied base changes. Continue matching linked IDs in code. Never write computed fields.
+- [x] Preserve create and retry behaviour and local-only detailed drift errors. Test both schema modes with fixtures.
+- [ ] Verify the checker against the live bases before and after adoption.
 
 ## Milestone 2 — Browse privately
 
@@ -117,12 +130,13 @@ expect(effectiveRent(90000, [], '2027-02-01')).toBe(90000)
 
 **Files** — add `payment-worker/src/{portfolio,portfolio-view,portfolio-data}.ts`, `payment-worker/test/integration/portfolio.test.ts` and `payment-worker/test/portfolio-view.test.ts`. Update `payment-worker/src/{bot,types,session,confirm,format}.ts`, `payment-worker/test/{session,confirm}.test.ts`, `payment-worker/test/integration/{helpers,saving-session,session-steps,webhook}.test.ts`, bot README and guides. Run `npm test -- payment-worker`.
 
-- [ ] Test real webhook-shaped fixtures for command discovery, empty/populated lists, relevant actions only, back, pagination, expired menus, invalid input and rejected non-owner/group/forwarded callbacks. Assert no cross-chat data or session mutation. Test special characters, long labels and a six-room property.
-- [ ] Extend the existing Flow and WizardStep types with a portfolio flow and typed navigation, input, review and saving states. Keep a small current-page choice map, selected IDs, originating private chat, current prompt identity and draft values in existing `SESSION_KV`. Keep the one-hour expiry. No independent parallel wizard or persistent draft table.
-- [ ] Register `registerPortfolio(bot, env)` after authorisation and before generic text handling. Route `handlePortfolioText(ctx, env, session, text): Promise<boolean>` only for the expected private prompt. Check webhook, sender, private chat, fresh step and selected IDs on each action. Do not accept inline callbacks without the expected chat. Check private session ownership before any handler that can replace or clear that session, including /cancel and legacy picker buttons. An unrelated chat must never read, cancel or advance the private session. Preserve the originating restriction through a portfolio-started move-in.
-- [ ] Implement the spec's interruption rules before the existing clear-session commands and old picker callbacks can fire. Allow help and read-only reminders. Reject stale Cancel/Confirm and unknown commands as draft input. A stale button must not remove newer buttons. Prevent duplicate old replies being interpreted as a subsequent field.
-- [ ] Render `My Portfolio → property → room/tenancy` and read-only records first. Edit menus in place, acknowledge callbacks promptly and send a new prompt after text input. Use compact `pf:` tokens with an expiring screen identifier and server-side choice index. Follow [Telegram callback limits](https://core.telegram.org/bots/api#inlinekeyboardbutton) of 64 UTF-8 bytes and [message limits](https://core.telegram.org/bots/api#sendmessage) of 4,096 characters. Paginate long histories and reviews. Allow confirmation only after the full review has been presented.
-- [ ] Add help/start copy. Document the private command menu entry for release. Keep unfinished actions hidden. Verify browsing performs zero Airtable writes. Commit `feat: browse My Portfolio privately in Telegram`.
+- [x] Test owner and group handling, navigation, empty and populated lists, stale callbacks, pagination, command discovery and rejected input using Telegram fixtures.
+- [ ] Check long labels, special characters and six-room menu readability on the staging phone.
+- [x] Extend the existing Flow and WizardStep types with a portfolio flow and typed navigation, input, review and saving states. Keep a small current-page choice map, selected IDs, originating private chat, current prompt identity and draft values in existing `SESSION_KV`. Keep the one-hour expiry. No independent parallel wizard or persistent draft table.
+- [x] Register `registerPortfolio(bot, env)` after authorisation and before generic text handling. Route `handlePortfolioText(ctx, env, session, text): Promise<boolean>` only for the expected private prompt. Check webhook, sender, private chat, fresh step and selected IDs on each action. Do not accept inline callbacks without the expected chat. Check private session ownership before any handler that can replace or clear that session, including /cancel and legacy picker buttons. An unrelated chat must never read, cancel or advance the private session. Preserve the originating restriction through a portfolio-started move-in.
+- [x] Implement the spec's interruption rules before the existing clear-session commands and old picker callbacks can fire. Allow help and read-only reminders. Reject stale Cancel/Confirm and unknown commands as draft input. A stale button must not remove newer buttons. Prevent duplicate old replies being interpreted as a subsequent field.
+- [x] Render `My Portfolio → property → room/tenancy` and read-only records first. Edit menus in place, acknowledge callbacks promptly and send a new prompt after text input. Use compact `pf:` tokens with an expiring screen identifier and server-side choice index. Follow [Telegram callback limits](https://core.telegram.org/bots/api#inlinekeyboardbutton) of 64 UTF-8 bytes and [message limits](https://core.telegram.org/bots/api#sendmessage) of 4,096 characters. Paginate long histories and reviews. Allow confirmation only after the full review has been presented.
+- [x] Add help/start copy. Document the private command menu entry for release. Keep unfinished actions hidden. Verify browsing performs zero Airtable writes. Commit `feat: browse My Portfolio privately in Telegram`.
 
 ## Milestone 3 — Properties, rooms and tenancy handoff
 
@@ -130,21 +144,21 @@ expect(effectiveRent(90000, [], '2027-02-01')).toBe(90000)
 
 **Files** — extend the three portfolio modules, session types and `payment-worker/src/budget.ts`. Add `payment-worker/test/integration/portfolio-spaces.test.ts`. Extend saving-session and timeout tests. Run `npm test -- payment-worker`.
 
-- [ ] Test the exact prompt and button journeys in the spec, including duplicate property names, an empty property, two successive room saves, abandonment halfway through the next room and a whole-property save with a failed space create.
-- [ ] Represent a review as selected parent IDs, current values, intended effects and a fresh operation ID. Use existing `newOpId`, `confirmData`, `confirmPattern`, `claimSave` and saving-state checks. Before claiming, re-read the affected records. Use the same confirmation procedure for rent changes in Task 8. Invalidate changed previews and generate fresh buttons. Never reuse a consumed claim. Keep lock failure retry behaviour.
-- [ ] Implement property create/rename, room and unit create, code/default edits, archive and restore. Use the spec's field rules. Check duplicate codes case-insensitively across the base including archives. Re-read status and reservations at confirmation. Preserve historical links and labels. Never automatically change an existing tenancy's rent on a default edit.
-- [ ] Confirm and save each room separately. For an entire property show both effects together. If only the property saves, offer completion of its missing implicit space after verification. Report known IDs and failed/uncertain steps privately. Do not resubmit a full batch or delete earlier successes.
-- [ ] Verify duplicate taps create once with the existing guard, invalid prompts retain the draft and each save fits the budget. Commit `feat: maintain properties and rooms from portfolio buttons`.
+- [x] Test the exact prompt and button journeys in the spec, including duplicate property names, an empty property, two successive room saves, abandonment halfway through the next room and a whole-property save with a failed space create.
+- [x] Store the selections and review details in the session. Match the expiring portfolio button to that session and use its operation ID with the existing claim and saving checks. Rebuild reviews before claiming and preserve retry after a failed claim.
+- [x] Implement property create/rename, room and unit create, code/default edits, archive and restore. Use the spec's field rules. Check duplicate codes case-insensitively across the base including archives. Re-read status and reservations at confirmation. Preserve historical links and labels. Never automatically change an existing tenancy's rent on a default edit.
+- [x] Confirm and save each room separately. For an entire property show both effects together. If only the property saves, offer completion of its missing implicit space after verification. Report known IDs and failed/uncertain steps privately. Do not resubmit a full batch or delete earlier successes.
+- [x] Verify duplicate taps create once with the existing guard, invalid prompts retain the draft and each save fits the budget. Commit `feat: maintain properties and rooms from portfolio buttons`.
 
 ### Task 6. Reuse the existing move-in wizard
 
 **Files** — `payment-worker/src/{portfolio,movein,movein-view,moveout,bot,types,budget}.ts`, `payment-worker/test/integration/{movein,moveout,wizard,portfolio,saving-session,session-steps}.test.ts`, `payment-worker/test/timeouts.test.ts`. Run `npm test -- payment-worker`.
 
-- [ ] Test the direct picker, move-out shortcut and portfolio button for the same room. Cover stale archive/maintenance, renamed codes, duplicate renter names, future reservations, overlapping starts and same-day changes. Verify previous debt survives.
-- [ ] Extract a single `startMoveInForRoom(ctx, env, roomId)` from the existing room-selection handler. Resolve the current code/default via linked IDs, reject ineligible rooms, replace the completed portfolio selection with a move-in session and ask for the renter name once. Keep saved property/room records if that wizard is cancelled.
-- [ ] Preserve exact-name reuse and explicit creation. Disambiguate matches. Keep optional notes, rent, dates, part-month, bond and existing Confirm. Never replay onboarding for an existing agreement. Use current links for display and new labels where the current code splits a historical tenancy label.
-- [ ] Verify availability at selection and check the proposed interval before presenting Confirm. Recheck susceptible values within the proven deadline. Keep archive and maintenance safe on room writes. Compute occupancy for display from dates when a future move-out takes effect. Preserve the existing single end-date flow and later-bill warning.
-- [ ] Extend the timeout test for every added Airtable call, page and retry. Preserve the 50-second budget and existing policies. If a required re-read cannot fit, report the specific path and alternatives for a decision before enabling it. Never bundle room creation into this webhook. Commit `feat: start the existing move-in wizard from a portfolio room`.
+- [x] Test the direct picker, move-out shortcut and portfolio button for the same room. Cover stale archive/maintenance, renamed codes, duplicate renter names, future reservations, overlapping starts and same-day changes. Verify previous debt survives.
+- [x] Extract a single `startMoveInForRoom(ctx, env, roomId)` from the existing room-selection handler. Resolve the current code/default via linked IDs, reject ineligible rooms, replace the completed portfolio selection with a move-in session and ask for the renter name once. Keep saved property/room records if that wizard is cancelled.
+- [x] Preserve exact-name reuse and explicit creation. Disambiguate matches. Keep optional notes, rent, dates, part-month, bond and existing Confirm. Never replay onboarding for an existing agreement. Use current links for display and new labels where the current code splits a historical tenancy label.
+- [x] Verify availability at selection and check the proposed interval before presenting Confirm. Recheck susceptible values within the proven deadline. Keep archive and maintenance safe on room writes. Compute occupancy for display from dates when a future move-out takes effect. Preserve the existing single end-date flow and later-bill warning.
+- [x] Extend the timeout test for every added Airtable call, page and retry. Preserve the 50-second budget and existing policies. If a required re-read cannot fit, report the specific path and alternatives for a decision before enabling it. Never bundle room creation into this webhook. Commit `feat: start the existing move-in wizard from a portfolio room`.
 
 ## Milestone 4 — Rent changes
 
@@ -152,20 +166,23 @@ expect(effectiveRent(90000, [], '2027-02-01')).toBe(90000)
 
 **Files** — `charge-generator/src/charges.ts`, `charge-generator/test/integration/{scheduled,fetch}.test.ts`, `payment-worker/src/{bot,outstanding,types,budget}.ts`, `payment-worker/test/integration/{wizard,reminder,moveout}.test.ts`, `payment-worker/test/timeouts.test.ts` and both Worker guides. Run `npm test -- charge-generator payment-worker`.
 
-- [ ] Test a future reduction, a superseded date, a cancelled first change, a period already covered by part-month rent and a periodless bond. Assert duplicate sequential runs skip existing bills. Preserve the existing schedule, manual trigger authentication and notification format.
-- [ ] Load validated changes for eligible agreements. Price each missing rent period by its actual due date using Task 2. Respect start and inclusive end dates, including a future start. Never overwrite an issued charge during normal generation. Flag uncertain legacy periods before writing. Do not update Monthly Rent or change formulas.
-- [ ] Verify Telegram shows the effective rate in the portfolio and the actual issued amount in payment and reminder flows. Recheck the selected charge and displayed balance before payment writes. Ask for a fresh confirmation if values changed. Preserve both one-tap and typed entry paths, order, diagnostics and ended-tenancy debt.
-- [ ] Prove the next run can price February correctly in January. Preserve the generator's timetable. Deploy compatible readers before enabling any rate edit. Commit `feat: use dated rents for generation and recheck payment balances`.
+- [x] Test a future reduction, a superseded date, a cancelled first change, a period already covered by part-month rent and a periodless bond. Assert duplicate sequential runs skip existing bills. Preserve the existing schedule, manual trigger authentication and notification format.
+- [x] Load validated changes for eligible agreements. Price each missing rent period by its actual due date using Task 2. Respect start and inclusive end dates, including a future start. Never overwrite an issued charge during normal generation. Flag uncertain legacy periods before writing. Do not update Monthly Rent or change formulas.
+- [x] Verify Telegram shows the effective rate in the portfolio and the actual issued amount in payment and reminder flows. Recheck the selected charge and displayed balance before payment writes. Ask for a fresh confirmation if values changed. Preserve both one-tap and typed entry paths, order, diagnostics and ended-tenancy debt.
+- [x] Verify February pricing from January and preserve the schedule in generator tests.
+- [ ] Deploy compatible readers before enabling rate edits.
 
 ### Task 8. Add ongoing and one-off rent conversations
 
 **Files** — add `payment-worker/src/rent-changes.ts`, `payment-worker/test/integration/portfolio-rent.test.ts`. Extend portfolio modules, session types, budget and timeout/saving-session tests. Run `npm test -- payment-worker packages/tenancy charge-generator`.
 
-- [ ] Test button sequences, Back, invalid dates, reason requirements, replacing and cancelling a scheduled change, a protected bill, and a payment recorded after preview. Assert the seven fields for each action and preserved history.
-- [ ] Implement the spec's due-date picker and single-bill picker. Include current and baseline rent, future rate boundary, before/after amounts, existing bill effects and next scheduled rent. Omit invalid actions for former tenancies. Require a reason on One-off and Restore. Never alter a room default.
-- [ ] Rebuild the review from current linked records. If anything material changed, issue a fresh review. Block conflicts, including overrides that must be resolved first. Reject a review whose writes cannot safely fit this request. For a missing affected period already inside the normal horizon, explicitly list **Create missing rent**. Only create that reviewed charge on confirmation. Never create a later period early.
-- [ ] Use the existing claim and saving pattern. Append the decision and preserve earlier rows. Patch each eligible existing amount using its original charge ID. Verify outcomes. Report a partial save with the completed and uncertain items. If actual writes and history disagree, stop and direct the owner to check Airtable before retrying. Leave unrelated records untouched.
-- [ ] Verify the $900 baseline → $950 February rate → $850 February bill example end to end. Restore the bill to $950, then cancel the rise to recover $900. Insert another earlier change and prove a cancelled date does not reinstate a stale snapshot. Check unchanged Health and future independent changes. Commit `feat: manage scheduled rent and one-off adjustments in Telegram`.
+- [x] Exercise the conversation and shared rules for dates, edits, protected bills, payment changes, replacement, cancellation and reason requirements. Check the saved adjustment links and amounts in the conversation fixture.
+- [ ] Inspect all seven stored fields for every action in staging.
+- [x] Implement the spec's due-date picker and single-bill picker. Include current and baseline rent, future rate boundary, before/after amounts, existing bill effects and next scheduled rent. Omit invalid actions for former tenancies. Require a reason on One-off and Restore. Never alter a room default.
+- [x] Rebuild the review from current linked records. If anything material changed, issue a fresh review. Block conflicts, including overrides that must be resolved first. Reject a review whose writes cannot safely fit this request. For a missing affected period already inside the normal horizon, explicitly list **Create missing rent**. Only create that reviewed charge on confirmation. Never create a later period early.
+- [x] Use the existing claim and saving pattern. Append the decision and preserve earlier rows. Patch each eligible existing amount using its original charge ID. Verify outcomes. Report a partial save with the completed and uncertain items. If actual writes and history disagree, stop and direct the owner to check Airtable before retrying. Leave unrelated records untouched.
+- [x] Verify the $900 → $950 → $850 example through Telegram fixtures, including restoration and cancellation. Cover earlier insertions and independent later rates in shared rule tests.
+- [ ] Compare actual Health values and formula definitions during adoption.
 
 ## Milestone 5 — Verification and separate release
 
@@ -173,10 +190,11 @@ expect(effectiveRent(90000, [], '2027-02-01')).toBe(90000)
 
 **Files** — affected tests above, `README.md`, `AGENTS.md`, `CLAUDE.md`, Worker and package READMEs and applicable Worker guides, `docs/{runbook,staging-cicd,production-cicd}.md`. Update configuration types, test fixtures and existing environment configs only where table mapping or a management enable switch requires it. No new site, deployment job or browser test harness.
 
-- [ ] Trace each spec example through mocked Telegram updates. Verify messages, buttons, caller, chat, session, exact Airtable effects and links. Include duplicate taps, failed lock, delayed text, expired callbacks, a later charge warning, malformed upstream data and a timeout after a successful create. Verify no false success, blind replay or exposure in logs.
-- [ ] Record worst-case calls and observed timings separately. The shared client retries GET/PATCH by default. At four seconds per attempt, a retried call can cost 13 seconds. A naïve confirmation with three such reads, one create and one patch already costs 56 seconds before Telegram overhead. Measure actual pagination. Prefer selecting a smaller operation or checking stable information earlier. Any retry policy change, background processing or reduced revalidation requires review.
-- [ ] Document the new command, state expiry, manual partial-save checks, Airtable mapping, approval steps and rollback. Include the Health caveat, single-user limitation and the absence of cross-writer protection. Preserve existing deployment and secret boundaries.
-- [ ] Run the root commands below from a complete main-based checkout. Expect green suites with the new tests actually discovered, clean whitespace and dry-run builds for both existing Workers in each environment. Inspect the final diff for excluded features, unrelated files and real data. Commit `test: verify Telegram portfolio and document rollout`.
+- [x] Exercise the five journeys across mocked updates and shared rule tests. Include stale buttons, failed claims, delayed text, an uncertain create after a successful write and the later-charge warning. Check the real chat rendering and audit the live results only during approved staging.
+- [x] Record simulated page and retry timings separately from the calculated maximum in the runbook.
+- [ ] Measure actual staging pagination and latency. Review any proposed retry policy change, background processing or reduced revalidation before proceeding.
+- [x] Document the new command, state expiry, manual partial-save checks, Airtable mapping, approval steps and rollback. Include the Health caveat, single-user limitation and the absence of cross-writer protection. Preserve existing deployment and secret boundaries.
+- [x] Run the root commands below from a complete main-based checkout. Expect green suites with the new tests actually discovered, clean whitespace and dry-run builds for both existing Workers in each environment. Inspect the final diff for excluded features, unrelated files and real data. Commit `test: verify Telegram portfolio and document rollout`.
 
 ```sh
 npm ci
