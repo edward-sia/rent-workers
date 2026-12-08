@@ -430,3 +430,92 @@ describe('scheduled handler', () => {
     expect(tenAttempts).toBe(2);
   });
 });
+
+describe('adopted rent schedule', () => {
+  const changesTable = 'tbl12345678901234';
+  const adopted = { ...env as Env, RENT_CHANGES_TABLE_ID: changesTable };
+  const run = async () => {
+    const ctx = createExecutionContext();
+    await worker.scheduled(createScheduledController({ scheduledTime: Date.UTC(2027, 0, 15) }), adopted, ctx);
+    await waitOnExecutionContext(ctx);
+  };
+  const change = (id: string, order: number, amount: number, date = '2027-02-12', type = 'Ongoing') => ({
+    id: `rec${id}${order}`, createdTime: `2027-01-10T00:00:0${order}.000Z`,
+    fields: { Tenancy: [id], Type: type, 'Effective Date': date, 'Previous Amount': 900, 'New Amount': amount },
+  });
+  function read(table: string, records: unknown[]) {
+    fetchMock.get(AT_ORIGIN).intercept({ path: new RegExp(`/v0/appTEST/${table}(?:\\?.*)?$`), method: 'GET' })
+      .reply(200, { records });
+  }
+  const issued = (id: string, tenancy: string, due: string, amount: number) => ({
+    id, fields: { Label: 'Existing', Period: '2027-02', Tenancy: [tenancy], Type: 'Rent', 'Due Date': due, Amount: amount },
+  });
+
+  it('prices February in January, respects an inclusive end, cancellation and replacement, and skips a sequential rerun', async () => {
+    const agreements = [
+      tenancyRec('recA', 'Private', 900, 12, { start: '2026-06-12', end: '2027-02-12' }),
+      tenancyRec('recB', 'B', 900, 12, { start: '2027-02-12' }),
+      tenancyRec('recC', 'C', 900, 1, { start: '2027-02-15' }),
+      tenancyRec('recD', 'D', 900, 12, { end: '2027-02-11' }),
+    ];
+    const bills: unknown[] = [
+      issued('recPartial', 'recC', '2027-02-15', 420),
+      { id: 'recBond', fields: { Type: 'Bond', Tenancy: ['recA'], Label: 'Bond' } },
+    ];
+    const decisions = [
+      change('recA', 2, 810.05), change('recA', 1, 950), change('recA', 3, 999, '2027-03-12'),
+      change('recB', 1, 910), change('recB', 2, 925, '2027-02-12', 'Cancel'),
+    ];
+    const posted: any[] = [];
+    fetchMock.get(AT_ORIGIN).intercept({ path: `/v0/appTEST/${CHARGES}`, method: 'POST' })
+      .reply(opts => {
+        const { fields } = parseBody(opts.body);
+        posted.push(fields);
+        const data = { id: `recBill${posted.length}`, fields };
+        bills.push(data);
+        return { statusCode: 200, data };
+      }).times(2);
+    for (const pass of [1, 2]) {
+      read(TENANCIES, agreements);
+      read(CHARGES, bills);
+      read(changesTable, decisions);
+      const sent = mockDiscord();
+      await run();
+      expect(embedField(sent[0], '✅')?.name).toBe(`✅ Created (${pass === 1 ? 2 : 0})`);
+      expect(JSON.stringify(sent)).not.toContain('Private');
+    }
+    expect(posted).toMatchObject([
+      { Tenancy: ['recA'], 'Due Date': '2027-02-12', Amount: 810.05 },
+      { Tenancy: ['recB'], 'Due Date': '2027-02-12', Amount: 900 },
+    ]);
+  });
+
+  it('preserves a reviewed one-off and flags ambiguous periods, invalid baselines, foreign links and tied decisions', async () => {
+    read(TENANCIES, ['recA', 'recB', 'recC', 'recD', 'recE'].map(id => tenancyRec(id, 'Private', id === 'recC' ? 0 : 900, 12)));
+    const adjusted = issued('recAdjusted', 'recA', '2027-02-12', 850);
+    const unclear = issued('recUnclear', 'recB', '2027-02-12', 900);
+    unclear.fields.Period = '';
+    read(CHARGES, [adjusted, unclear]);
+    const override = (id: string) => {
+      const row = change(id, 1, 850, '2027-02-12', 'One-off');
+      return { ...row, fields: { ...row.fields, Charge: ['recAdjusted'], Reason: 'Private discount' } };
+    };
+    read(changesTable, [override('recA'), override('recD'), change('recE', 1, 910), { ...change('recE', 1, 920), id: 'recTie' }]);
+    const sent = mockDiscord();
+    await run();
+    expect(embedField(sent[0], '⏭ Already')?.name).toContain('(1)');
+    expect(embedField(sent[0], '❌')?.name).toContain('(4)');
+    expect(JSON.stringify(sent)).not.toContain('Private');
+  });
+
+  it('fails closed before writing if change metadata is missing', async () => {
+    read(TENANCIES, [tenancyRec('recA', 'Private', 900, 12)]);
+    read(CHARGES, []);
+    read(changesTable, [{ ...change('recA', 1, 920), createdTime: undefined }]);
+    const sent = mockDiscord();
+    // Await the manual handler directly. A rejected waitUntil also fails the Workers test context.
+    const request = new Request('https://worker.test/run', { headers: { Authorization: 'Bearer ' + adopted.RUN_TOKEN } });
+    await expect(worker.fetch(request, adopted)).rejects.toThrow('Airtable read failed');
+    expect(JSON.stringify(sent)).not.toContain('Private');
+  });
+});

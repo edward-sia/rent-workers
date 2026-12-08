@@ -16,6 +16,8 @@ STOP. Cloudflare Workers APIs, Wrangler config, and platform limits change over 
 
 Tenancies whose resolved due date falls before `Start Date` or after `End Date` are skipped (`isWithinTenancy` in `@rent/tenancy`). A missing bound means no limit on that side.
 
+Keep the optional `RENT_CHANGES_TABLE_ID` reader active once an environment has dated decisions, including during a management rollback. Use `@rent/tenancy` for rate resolution and linked tenancy IDs and periods for coverage checks. Preserve issued bills. With the binding unset, keep the legacy period query. See the worker README for validation and adoption limits.
+
 Airtable I/O lives in the shared workspace package `@rent/airtable-client`; do not reintroduce local Airtable fetch helpers in this worker.
 
 Discord notifications and Cloudflare logs must stay minimized: use counts, status codes, and stable Airtable record IDs, not tenant labels, rent amounts, or raw upstream response bodies.

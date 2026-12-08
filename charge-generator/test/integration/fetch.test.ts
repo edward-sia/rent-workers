@@ -1,5 +1,7 @@
-import { SELF, fetchMock } from 'cloudflare:test';
+import { SELF, env, fetchMock } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import worker, { type Env } from '../../src/index';
 
 const AT_ORIGIN = 'https://api.airtable.com';
 const DISCORD_ORIGIN = 'https://discord.test';
@@ -46,6 +48,26 @@ describe('fetch handler', () => {
     });
 
     expect(res.status).toBe(401);
+  });
+
+  it('authenticated manual generation also uses the dated rate when configured', async () => {
+    const now = new Date();
+    const due = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
+    const table = 'tbl12345678901234';
+    const api = fetchMock.get(AT_ORIGIN);
+    api.intercept({ path: /tblvVmo12VikITRH6/ }).reply(200, {
+      records: [{ id: 'recT', fields: { Label: 'Example', 'Monthly Rent': 900 } }],
+    });
+    api.intercept({ path: /tblNCw6ZxspNxiKCu/ }).reply(200, { records: [] });
+    api.intercept({ path: new RegExp(table) }).reply(200, { records: [{
+      id: 'recChange', createdTime: '2026-01-01T00:00:00.000Z',
+      fields: { Tenancy: ['recT'], Type: 'Ongoing', 'Effective Date': due, 'Previous Amount': 900, 'New Amount': 950 },
+    }] });
+    api.intercept({ path: /tblNCw6ZxspNxiKCu/, method: 'POST', body: /"Amount":950/ })
+      .reply(200, { id: 'recBill', fields: { Label: 'Example' } });
+    fetchMock.get(DISCORD_ORIGIN).intercept({ path: '/webhook', method: 'POST' }).reply(204);
+    const request = new Request('https://worker.test/run', { headers: { Authorization: `Bearer ${TOKEN}` } });
+    expect((await worker.fetch(request, { ...env as Env, RENT_CHANGES_TABLE_ID: table })).status).toBe(200);
   });
 
   it('GET /run with correct bearer triggers generateCharges', async () => {

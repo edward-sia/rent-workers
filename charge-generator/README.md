@@ -4,7 +4,7 @@ Cloudflare Worker that creates monthly rent charge records in Airtable and notif
 
 ## What It Does
 
-Runs on the 15th of each month at midnight UTC and generates rent charges for the following month across all active tenancies. It is idempotent: if a charge already exists for a tenancy and period, that tenancy is skipped.
+Runs on the 15th of each month at midnight UTC and generates rent charges for the following month across all active tenancies. A sequential rerun skips an existing tenancy and period. Concurrent writers can still race.
 
 Manual `/run` requests are protected by a bearer token.
 
@@ -13,10 +13,10 @@ Manual `/run` requests are protected by a bearer token.
 ```
 Cron fires on the 15th
   -> Fetch active tenancies from Airtable
-  -> Fetch existing Charges for next month's YYYY-MM period
+  -> Read Charges and, when configured, Rent Changes
   -> Skip already-covered tenancies
   -> Skip tenancies whose due date is outside Start Date..End Date
-  -> Create missing Charge records
+  -> Price missing charges at their due dates and create them
   -> Post Discord summary
   -> Log counts/errors to Cloudflare
 ```
@@ -32,6 +32,7 @@ flowchart TD
     GEN --> CLIENT["@rent/airtable-client"]
     CLIENT --> TEN["Airtable Tenancies"]
     CLIENT --> CHG["Airtable Charges"]
+    CLIENT --> RATES["Rent Changes when configured"]
     GEN --> DUE["resolveDueDate()"]
     GEN --> DISCORD["notifyDiscord()"]
 ```
@@ -42,6 +43,7 @@ flowchart TD
 |---|---|
 | Tenancies | `tblvVmo12VikITRH6` |
 | Charges | `tblNCw6ZxspNxiKCu` |
+| Rent Changes | Environment-specific `RENT_CHANGES_TABLE_ID` after adoption |
 
 Tenancy fields read: `Label`, `Monthly Rent`, `Start Date`, `End Date`, `Due Day`.
 
@@ -54,14 +56,25 @@ Charge fields written:
 | `Type` | `Rent` |
 | `Period` | `YYYY-MM` |
 | `Due Date` | `Due Day`, then `Start Date` day, capped at 28 |
-| `Amount` | tenancy `Monthly Rent` |
+| `Amount` | applicable rate on the due date, starting from tenancy `Monthly Rent` |
 
 A tenancy is skipped when that due date is before `Start Date` or after `End Date`. The Discord summary lists it as `tenancy <id>` in its own "⏭ Skipped: outside tenancy dates" field. That field appears only when at least one tenancy was skipped this way. Both dates are inclusive. A missing `Start Date` or `End Date` means no limit on that side.
+
+## Dated rent and adoption
+
+With `RENT_CHANGES_TABLE_ID` unset, the legacy reader uses Monthly Rent and checks only next month's Period. Configure the verified table separately in each adopted environment **before enabling rent edits**. Keep it configured when disabling edits or rolling back. Both cron and authenticated manual runs use this reader.
+
+The adopted reader also checks Frequency when present and reads paginated charge links, types, periods and dates across the base, plus the seven decision fields and creation metadata. Check page counts, runtime and legacy data before adoption. The wider read catches bills a period filter would miss and verifies links to earlier one-off adjustments.
+
+The latest decision for each effective date sets or removes that boundary. A January run can therefore apply February's new rate. A one-off never changes another bill. The generator leaves issued charges, including part-month first rent, untouched. A periodless bond cannot suppress rent. No monthly baseline, payment or formula is rewritten.
+
+An unreadable history or an unlinked possible rent bill stops the run before creates. A tenancy with ambiguous periods, missing bill types, invalid links, conflicting timestamps or an invalid baseline is flagged for manual review. Inspect the Discord error summary even after an HTTP success. Reconcile earlier partial saves and verify the relevant Airtable records before rerunning. Avoid concurrent manual runs and edits.
 
 ## Environment Variables / Secrets
 
 | Name | How to set | Description |
 |---|---|---|
+| `RENT_CHANGES_TABLE_ID` | Optional Wrangler string variable in each environment | Verified Rent Changes table ID. Omit only for legacy bases. |
 | `AIRTABLE_TOKEN` | `wrangler secret put AIRTABLE_TOKEN` | PAT with `data.records:read` and `data.records:write` |
 | `AIRTABLE_BASE_ID` | `wrangler secret put AIRTABLE_BASE_ID` | Airtable base ID, for example `app6He8xRaUzNBTDl` |
 | `DISCORD_WEBHOOK_URL` | `wrangler secret put DISCORD_WEBHOOK_URL` | Discord channel webhook URL |
@@ -158,7 +171,8 @@ Unit tests cover:
 
 Integration tests run inside `@cloudflare/vitest-pool-workers` and cover:
 
-- scheduled charge generation
+- scheduled and manual generation with legacy and dated rates
+- replacement, cancellation, sequential reruns and ambiguous history
 - idempotency and skipped tenancies
 - partial Airtable create failures
 - Discord webhook failure being non-fatal
