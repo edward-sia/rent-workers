@@ -41,3 +41,12 @@ export function endOfMonthISO(isoDate: string): string {
   const period = periodOf(isoDate);
   return `${period}-${String(daysInMonth(period)).padStart(2, '0')}`;
 }
+
+/** Validate the whole calendar date, including leap days, before comparing ISO strings. */
+export function calendarTime(date: string): number {
+  const value = toUTC(date);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(value.getTime()) || toISO(value) !== date) {
+    throw new Error('Invalid calendar date');
+  }
+  return value.getTime();
+}
