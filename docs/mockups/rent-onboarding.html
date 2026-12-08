@@ -1,0 +1,934 @@
+<!doctype html>
+<html lang="en-AU" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My portfolio · Rent</title>
+<style>
+:root{--ink:#172d32;--sub:#53676b;--teal:#00695e;--line:#d7e0de;--tint:#ecf7f3;font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;color:var(--ink);background:#f5f7f6}
+*{box-sizing:border-box}body,h1,h2,h3,p{margin:0}button,input,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;padding:0;font-weight:600}button:hover{color:var(--teal)}button:focus-visible,input:focus,select:focus{outline:3px solid #41ac9c;outline-offset:2px}svg{vertical-align:middle;flex:none}header{background:white;border-bottom:1px solid var(--line)}header>div,.wrap{width:min(1100px,93%);margin:auto}header>div,.row,.actions,.inline{display:flex;align-items:center;gap:12px}header>div{height:72px}.brand{font-size:26px;letter-spacing:-1.1px;font-weight:750;display:flex;align-items:center;gap:8px}.brand svg{color:var(--teal)}.sep{height:24px;border-left:1px solid var(--line);margin:0 9px}.push{margin-left:auto}.avatar,.num{display:grid;place-items:center;border-radius:50%;width:34px;height:34px;font-weight:650;font-size:14px;background:#dbeee7;color:#135448;flex:none}.wrap{margin:38px auto 24px}.shell{display:grid;grid-template-columns:30% minmax(0,1fr);border:1px solid var(--line);border-radius:18px;background:white;overflow:hidden;box-shadow:0 8px 28px #163a3010;min-height:630px}
+aside{background:#e1f0ea;position:relative;display:flex;flex-direction:column}nav{padding:42px 34px 16px}nav h2{font-size:21px;margin-bottom:28px}.step{display:flex;align-items:center;gap:14px;position:relative;min-height:36px;color:#526b65;margin-bottom:25px;font-size:16px}.step:not(:last-child):after{content:'';position:absolute;left:16px;top:36px;height:25px;border-left:1px solid #a5c3b8}.num{background:transparent;border:1px solid #96b2a9;color:inherit}.active,.done{color:#005d50;font-weight:650}.active .num,.primary{background:var(--teal);color:white;border-color:var(--teal)}.done .num{background:#cbe6db;border-color:transparent}.art{width:100%;height:auto;margin-top:auto;display:block}.pane{padding:44px clamp(26px,5vw,62px) 34px;min-width:0;display:flex;flex-direction:column}.eyebrow{color:var(--teal);font-weight:650;font-size:14px;margin-bottom:7px}h1{font-size:clamp(29px,3vw,36px);line-height:1.18;letter-spacing:-1.1px;outline:none;overflow-wrap:anywhere}h2{font-size:20px;letter-spacing:-.35px}h3{font-size:17px}p{color:var(--sub)}.lead{margin:9px 0 28px}label,.label{display:block;font-weight:600;font-size:14px}input,select{display:block;width:100%;min-width:0;background:white;border:1px solid #b8c7c4;border-radius:8px;padding:11px 13px;line-height:22px;min-height:46px;margin-top:7px;font-size:16px;font-weight:400}fieldset{padding:0;margin:0;border:0;min-width:0}legend{padding:0;margin-bottom:10px}.stack{display:grid;gap:22px}.grid,.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.choices{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.choice{position:relative;text-align:left;padding:18px 14px 15px;border-radius:10px;border:1px solid #bacac6;background:white;transition:background .15s,border-color .15s;font-size:15px}.choice:hover{border-color:var(--teal)}.choice[aria-pressed=true]{background:#edf8f4;border-color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal);color:#00594e}.choice svg{display:block;margin-bottom:17px}.dot{position:absolute;top:14px;right:13px;border-radius:50%;border:1px solid #a2b4ae;width:17px;height:17px}.choice[aria-pressed=true] .dot{border:5px solid var(--teal);background:white}.actions{justify-content:space-between;margin-top:auto;padding-top:34px}.primary,.outline{padding:12px 21px;border-radius:9px;display:inline-flex;align-items:center;justify-content:center;gap:9px}.primary:hover{background:#005247;color:white}.outline{border:1px solid var(--line)}.link{color:var(--teal);font-size:14px}.small,small,footer{font-size:13px;color:var(--sub);font-weight:400}.sub{margin-top:10px}.muted{color:var(--sub)}footer{display:flex;align-items:center;justify-content:center;gap:9px;margin:17px 0;text-align:center;flex-wrap:wrap}.tag{display:inline-block;background:var(--tint);color:#126255;padding:4px 9px;border-radius:6px;font-size:13px;font-weight:600}.box,.notice{padding:19px;border-radius:11px;border:1px solid var(--line);min-width:0;overflow-wrap:anywhere}.notice{background:var(--tint);border:none;font-size:14px}.line{padding:15px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;overflow-wrap:anywhere}.line:last-child{border:0;padding-bottom:0}.line:first-child{padding-top:0}.line>strong{text-align:right;font-variant-numeric:tabular-nums}.box .grid{margin-top:14px}.box select{margin-bottom:2px}.remove{font-size:13px;color:#874732}.error{color:#a13222;font-weight:600;margin-top:14px}.error:empty{display:none}.full{grid-column:1/-1}.switch{display:flex;gap:8px;flex-wrap:wrap}.switch button{flex:1;border:1px solid #b8c7c4;padding:11px 8px;border-radius:8px;font-size:14px}.switch button[aria-pressed=true]{border-color:var(--teal);background:var(--tint);color:var(--teal);box-shadow:inset 0 0 0 1px var(--teal)}.money{position:relative;display:block}.money:before{content:'$';position:absolute;left:13px;top:11px;font-weight:400;color:var(--sub)}.money input{padding-left:29px}.summary{background:#f5f8f7;border-radius:10px;padding:18px}.summary .line{padding:8px 0}.compact{gap:14px}.break{overflow-wrap:anywhere}.check{display:flex;gap:10px;align-items:flex-start}.check input{width:19px;min-height:19px;flex:none;margin:1px 0;accent-color:var(--teal)}.body{animation:show .18s ease-out}@keyframes show{from{opacity:.6;transform:translateY(3px)}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(max-width:860px){nav{padding:32px 18px}.pane{padding:34px 24px}.choices{gap:7px}.choice{padding:15px 9px}.step{font-size:14px;gap:9px}}
+@media(max-width:700px){header>div{height:60px}.brand{font-size:22px}.sep{margin:0}.avatar{display:none}.wrap{margin:14px auto;width:95%}.shell{display:block;min-height:0;border-radius:13px}.art,nav h2,.step .name{display:none}nav{padding:15px 22px;display:flex;justify-content:space-between}.step{margin:0;flex:1;min-height:30px}.step:last-child{flex:none}.step:not(:last-child):after{border:0;border-top:1px solid #98bab0;top:15px;left:35px;right:5px;height:0}.num{width:30px;height:30px}.pane{padding:24px 18px}.lead{margin-bottom:22px}.choices{grid-template-columns:1fr;gap:9px}.choice{display:flex;align-items:center;gap:14px;padding:12px 15px}.choice svg{width:30px;height:30px;margin:0}.dot{top:19px;right:16px}.grid{grid-template-columns:1fr;gap:15px}.box{padding:15px}.actions{padding-top:26px}.primary,.outline{padding:12px 15px}.row{flex-wrap:wrap}.line{font-size:14px}.switch{display:grid;grid-template-columns:1fr}.switch button{min-height:44px}header button{font-size:14px}.small,small{font-size:13px}footer{padding:0 12px}.link,.remove{min-height:36px}.inline{flex-wrap:wrap}.stack{gap:18px}}
+
+.summary strong{white-space:nowrap;flex:none}
+.stack>.intro .lead{margin-bottom:3px}
+.rail{position:sticky;top:0;display:flex;flex-direction:column;min-height:min(660px,100vh)}
+aside{display:block}
+@media(min-width:701px){.rail{height:min(100%,max(660px,85vh))}.art{max-height:265px}}
+@media(max-width:700px){.rail{min-height:auto}.actions{gap:7px}.actions .primary{padding:12px}.line>strong{overflow-wrap:normal}}
+/* The switch changes only presentation, including native dates and menus. */
+#theme{display:grid;place-items:center;width:44px;height:44px;flex:none;border-radius:50%}
+#theme:hover{background:var(--tint)}
+#theme svg{grid-area:1/1}
+.sun,.night,[data-theme=dark] .moon{display:none}
+[data-theme=dark] .sun,[data-theme=dark] .night{display:block}
+@media(max-width:430px){header>div{gap:7px}.sep{display:none}.brand{margin-right:4px}}
+@media(max-width:355px){header .tag{font-size:11px;padding:3px 5px}.brand svg{width:25px}.brand{gap:4px}}
+:root[data-theme=dark]{
+  color-scheme:dark;
+  --ink:#edf5f4;--sub:#b1c2c6;--teal:#70dfc3;--line:#35474e;--tint:#183c39;
+  --surface:#182329;--edge:#647a80;--deep:#0c2622;
+  background:#0e161b;
+}
+[data-theme=dark] :is(header,.shell){background:var(--surface)}
+[data-theme=dark] .shell{box-shadow:0 12px 34px #0003}
+[data-theme=dark] aside{background:#122f33}
+[data-theme=dark] :is(.tag,.avatar,.done .num){background:var(--tint);color:var(--teal)}
+[data-theme=dark] .step{color:var(--sub)}
+[data-theme=dark] :is(.active,.done){color:var(--teal)}
+[data-theme=dark] .step:after{border-color:#476669}
+[data-theme=dark] :is(.active .num,.primary){color:var(--deep);background:var(--teal)}
+[data-theme=dark] .primary:hover{background:#98f0d7}
+[data-theme=dark] :is(input,select,.choice,.switch button,.outline){background:#111c22;border-color:var(--edge)}
+[data-theme=dark] input::placeholder{color:#98aaaf;opacity:1}
+[data-theme=dark] :is(.choice,.switch button,.outline):hover{border-color:var(--teal)}
+[data-theme=dark] :is(.choice,.switch button)[aria-pressed=true]{color:var(--teal);background:var(--tint);border-color:var(--teal)}
+[data-theme=dark] .choice[aria-pressed=true] .dot{background:var(--deep)}
+[data-theme=dark] .summary{background:#202f36}
+[data-theme=dark] :is(.remove,.error){color:#ffaf9e}
+[data-theme=dark] :focus-visible{outline-color:#ffdb95}
+/* The same terrace at night, with lit windows and a crescent moon. */
+[data-theme=dark] .art{stroke:#71a8a5;--glass:#ffd48b;--trim:#285054;--foliage:#225553;--frame:#345254;--reflection:#fff0c3}
+[data-theme=dark] .art [fill^="#"]{fill:#193b40}
+[data-theme=dark] .art [stroke^="#"]{stroke:#467276}
+[data-theme=dark] .art [fill="#f8d7a1"]{fill:#ffe4a4}
+[data-theme=dark] .art .night .sky{fill:#122f33}
+[data-theme=dark] .art .night .stars{fill:#ffe4a4}
+[data-theme=dark] .art :is([fill="#8ebcaa"],[fill="#91bfaa"]){fill:#225553}
+[data-theme=dark] .art :is([fill="#a1cbbb"],[fill="#a2cbbb"]){fill:#ffd48b}
+[data-theme=dark] .art :is([fill="#a4cabb"],[fill="#b9d7c7"],[fill="#c5e0d4"]){fill:#10252e}
+[data-theme=dark] .art [fill="#f2f5e7"]{fill:#386065}
+[data-theme=dark] .art [fill="#548d7e"]{fill:#236462}
+[data-theme=dark] .art [stroke="#d2ead9"]{stroke:#92c8bf}
+/* Portfolio and management views share the onboarding palette. */
+:root{--soft:#f1f6f4;--warn:#855415;--amber:#fff3da;--rail:#cee7dd}
+[data-theme=dark]{--soft:#202f36;--warn:#ffd48b;--amber:#43361f;--rail:#204446}
+.wrap{margin-top:26px}.pane{padding:36px clamp(24px,4vw,48px) 34px}.rail{height:min(100%,max(650px,88vh))}.shell{grid-template-columns:27% minmax(0,1fr)}
+.intro .lead{margin:8px 0 0}.toolbar,.pair{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.pair{justify-content:space-between}
+.toolbar>button{min-height:44px;padding:10px 15px;font-size:15px}
+.list{border-top:1px solid var(--line)}.entry{width:100%;text-align:left;display:flex;gap:14px;align-items:center;padding:18px 0;border-bottom:1px solid var(--line);font-weight:400}
+.entry .glyph{display:grid;place-items:center;flex:none;width:46px;height:46px;background:var(--tint);border-radius:11px;color:var(--teal)}
+.entry .desc{flex:1;min-width:0;overflow-wrap:anywhere}.entry strong{display:block;font-size:17px;line-height:1.35}.entry small{display:block;margin-top:3px}.entry .side{text-align:right;font-variant-numeric:tabular-nums;font-size:14px;max-width:40%;overflow-wrap:anywhere}
+.entry:hover strong,.crumb:hover{color:var(--teal)}.entry:hover .glyph{box-shadow:inset 0 0 0 1px var(--teal)}
+.crumb{font-size:14px;color:var(--sub);justify-self:start;padding:5px 0}.crumb svg{margin-right:5px}
+.warn{color:var(--warn);background:var(--amber)}.notice .link{margin-top:6px}.notice p{color:inherit}
+.summary{overflow-wrap:anywhere}.summary strong{white-space:normal;max-width:60%;overflow-wrap:anywhere}
+.stack>*,.line>*,.pair>*,.toolbar>*{min-width:0}.stack{grid-template-columns:minmax(0,1fr);overflow-wrap:anywhere}
+.line>strong{overflow-wrap:anywhere}.line .amt,.amt{white-space:nowrap;font-variant-numeric:tabular-nums}
+.group h2,.group h3{margin-bottom:9px}.group .line{padding:11px 0}
+.list:empty{display:none}.box .stack{gap:15px}.stack .box .grid{margin-top:0}
+form.stack{margin:0}.actions{padding-top:4px}.actions button{min-height:44px}
+.soft{background:var(--soft);padding:16px;border-radius:10px}.big{font-size:24px;letter-spacing:-.4px}
+label .small{display:block;margin-top:5px}input[type=date]{appearance:none;min-width:0;max-width:100%}
+input:disabled{opacity:.8}.check{align-items:center}.check input{width:20px;height:20px;padding:0}
+details>summary{cursor:pointer;color:var(--teal);font-weight:600;padding:8px 0}
+details[open]>summary{margin-bottom:10px}
+.dialog{padding:25px;border-radius:14px;border:1px solid var(--line);width:min(450px,90%);background:var(--surface,white);color:var(--ink)}.dialog::backdrop{background:#08191db3}
+#foot{line-height:1.5}
+.scroll{scroll-margin-top:15px}.receipt{border-left:3px solid var(--teal);padding-left:15px}
+#live:empty{display:none}.entry .arrow{color:var(--sub)}.link{text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,currentColor 40%,transparent)}
+@media(max-width:700px){
+ .wrap{margin-top:12px}.shell{display:block}.pane{padding:23px 17px 24px}.rail{height:auto}
+ .entry{gap:10px;padding:16px 0}.entry .glyph{width:34px;height:38px}.entry .glyph svg{width:21px}.entry strong{font-size:16px}.entry .side{max-width:34%}.entry .arrow{width:14px}.entry small{line-height:1.4}
+ .toolbar{gap:8px}
+ .actions{padding-top:3px}.actions .primary{padding:11px 14px}.actions button{font-size:15px}.stack{gap:18px}
+ .pair h1{font-size:27px}.pair>.primary{padding:11px 13px;font-size:14px}.box .line{font-size:14px}.summary{padding:15px}.line>strong{max-width:55%}
+ .stamp{font-size:12px}.crumb{min-height:36px}.intro .lead{font-size:15px}
+}
+@media(max-width:370px){.entry .glyph{display:none}.pane{padding:20px 14px}.entry .side{font-size:13px}}
+nav.top{display:block;padding:0}
+nav.top button{min-height:44px}
+body:not([data-view=setup]) .wrap{max-width:830px}
+body:not([data-view=setup]) .shell{display:block;min-height:0}
+body:not([data-view=setup]) aside{display:none}
+body[data-view=home] aside{display:block}
+body[data-view=home] .rail{position:relative;display:flex;flex-direction:row;justify-content:space-between;align-items:center;min-height:0;height:auto}
+body[data-view=home] aside nav{display:block;padding:36px 12px 36px clamp(24px,4vw,48px)}
+body[data-view=home] h1{font-size:40px;letter-spacing:-1.6px;margin-bottom:24px}
+body[data-view=home] .art{display:block;align-self:flex-end;width:35%;margin:0;max-height:none}
+body[data-view=home] .entry{padding:22px 0}
+body[data-view=home] .entry strong{font-size:19px}
+body[data-view=home] .entry small{font-size:14px}
+body[data-view=home] .list{margin-top:15px}
+body[data-view=home] .list .entry:last-child{border-bottom:0}
+body[data-view=home] .pane{padding-bottom:18px}
+.group>.primary,.group>.toolbar,.group>.small{margin-top:14px}
+.group>details{margin-top:12px}
+.entry .side small{display:block}
+#app .stack>.error:empty{display:none}
+body[data-view=setup] .wrap{max-width:1020px}
+@media(max-width:700px){
+ body[data-view=home] aside nav{padding:24px 0 24px 18px;z-index:1}
+ body[data-view=home] h1{font-size:clamp(23px,6.9vw,33px);letter-spacing:-.8px;margin-bottom:16px}
+ body[data-view=home] .art{width:43%}
+ body[data-view=home] .primary{font-size:14px;padding:10px 13px}
+ body[data-view=home] .entry{padding:17px 0}
+ body[data-view=home] .entry strong{font-size:16px}
+ body[data-view=home] .entry small{font-size:13px}
+ body[data-view=home] .pane{padding-bottom:9px}
+ .toolbar>button{padding:10px 12px}
+}
+.change{border-bottom:1px solid var(--line);padding:8px 0 12px}.change .line{border:none;padding:0 0 4px}.change:last-child{border:none}
+</style></head><body>
+<header><div><span class="brand"><svg width="34" height="34" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="3.3" stroke-linejoin="round"><path d="M3 30V14L15 4l12 10v16H3Zm9 0V17l10-8 11 9v12H22V19l-7-6"/></svg>Rent</span><span class="sep"></span><nav class="top" aria-label="Main"><button type="button" data-act="home">My Portfolio</button></nav><span class="push tag">Prototype</span><button id="theme" type="button" aria-label="Switch to light mode" title="Switch to light mode">
+<svg class="sun" aria-hidden="true" width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 1v2m0 18v2M1 12h2m18 0h2M4.2 4.2l1.5 1.5m12.6 12.6 1.5 1.5M4.2 19.8l1.5-1.5M18.3 5.7l1.5-1.5"/></svg>
+<svg class="moon" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M20.7 14.2A9 9 0 0 1 9.8 3.3a9 9 0 1 0 10.9 10.9Z"/></svg>
+</button></div></header>
+<div class="wrap"><div class="shell"><aside><div class="rail"><nav aria-label="Portfolio navigation"></nav>
+<svg class="art" aria-hidden="true" viewBox="0 0 330 248" fill="none" stroke="#34766a" stroke-width="1.25" stroke-linejoin="round">
+<defs>
+<pattern id="roof" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(32)"><path d="M0 0v6" stroke="#76a69a" stroke-width="2"/></pattern>
+<pattern id="slat" width="6" height="9" patternUnits="userSpaceOnUse"><path d="M0 0h6" stroke="#89b2a5"/></pattern>
+<pattern id="fence" width="7" height="50" patternUnits="userSpaceOnUse" y="192"><path d="M1 50V5L3.5 0 6 5v45" fill="#e1f0ea"/></pattern>
+<g id="window" style="stroke:var(--frame,inherit)"><path style="fill:var(--trim,#f0f7ef)" d="M0 0h32v53H0z"/><path style="fill:var(--glass,#a1cbbb)" d="M4 4h24v45H4z"/><path d="M16 4v45M4 26h24M-2 53h36v3H-2zM-1 0h34"/><path d="m6 20 7-9m5 29 7-9" style="stroke:var(--reflection,#e1f0ea)"/></g>
+<g id="post" style="fill:var(--trim,#edf6ee)"><path d="M0 0h5v94H0zM-2 8h9v5h-9zM-2 80h9v12h-9z"/><path d="M5 10q3 18 20 20M5 15q6 4 11 2-2 7 2 10M0 10q-3 18-20 20"/></g>
+<g id="bush" style="fill:var(--foliage,#8ebcaa)"><path d="M-27 0q-9-16 3-20-4-11 9-10 3-15 15-6 10-9 15 6 13 0 10 13 8 4 4 17z"/><path d="m0 0-2-25m1 16-14-12M0-12l11-12m-28 17-5-6m35 4 6-8"/></g>
+</defs>
+<circle cx="250" cy="56" r="33" fill="#f8d7a1" stroke="none"/><g class="night" stroke="none"><circle class="sky" cx="238" cy="46" r="29"/><path class="stars" d="m89 20 1 3 3 1-3 1-1 3-1-3-3-1 3-1zm111-7 1 3 3 1-3 1-1 3-1-3-3-1 3-1zm99 27 1 4 4 1-4 1-1 4-1-4-4-1 4-1zM31 21h2v2h-2zm140 11h2v2h-2zm48-3h2v2h-2zm64-17h2v2h-2z"/></g><path d="M12 66h60m-47-6q5-12 15-8 10-22 24 0 10-1 13 8h11m181 30h50M106 35q5-1 9 5 4-7 10-6m6-9q4 0 6 4 4-5 8-4" stroke="#78a798"/>
+<path d="M-4 184 41 140l29 27 195-8 28-29 44 36v80H-4" fill="#c5e0d4"/>
+<path d="M47 215V107l64-46h104l65 46v108z" fill="#f0f6ea"/><path d="M47 215V107h233v108z" fill="url(#slat)"/>
+<path d="M81 82V47h16v32m-19-31v-5h22v5zM225 80V37h19v59m-22-58v-6h25v6z" fill="#c5dfd3"/>
+<path d="m34 110 72-54h112l72 54z" fill="#a4cabb"/><path d="m34 110 72-54h112l72 54z" fill="url(#roof)"/>
+<path d="m83 108 55-65 56 65z" fill="#edf5e9"/><path d="m77 111 61-74 63 74h-6l-57-66-55 66z" fill="#f4f8ee"/><path d="M138 27v20m-24 42h48m-43-7h38m-32-7h26m-19-7h13"/><circle cx="138" cy="80" r="8" fill="#a2cbbb"/><path d="M138 72v16m-8-8h16"/>
+<use href="#window" x="77" y="141"/><use href="#window" x="119" y="141"/><use href="#window" x="235" y="141"/>
+<path d="M177 211v-76h38v76" fill="#e4f0e5"/><path d="M182 211v-57h28v57m-28-62v-10h28v10z" fill="#548d7e"/><path d="M187 158h17v24h-17zm0 30h17v17h-17z" stroke="#d2ead9"/><circle cx="206" cy="185" r="1" fill="white"/>
+<path d="M30 128h263l-15-23H46z" fill="#b9d7c7"/><path d="M30 128h263l-15-23H46z" fill="url(#roof)"/><path d="M30 128h263v5H30z" fill="#edf5e9"/>
+<use href="#post" x="44" y="130"/><use href="#post" x="164" y="130"/><use href="#post" x="222" y="130"/><use href="#post" x="276" y="130"/>
+<path d="M0 220h330v29H0" fill="#c1dcce"/><path d="m180 214-30 36h94l-32-36z" fill="#f2f5e7"/>
+<use href="#bush" x="39" y="217"/><use href="#bush" x="85" y="226"/><use href="#bush" x="266" y="228"/>
+<path d="M307 223V89m0 62-23-30m23 9 20-33" stroke-width="4"/><path d="M283 125q-20 2-15-13-14-10 2-20-4-19 11-19-3-15 11-19 13-12 22 1 19-4 21 14l7 54q-18 13-29 3-12 15-30-1z" fill="#91bfaa"/><path d="M307 143V78m0 44-26-26m26 11 19-29m-19 11-10-17m-2 38v-19m18 7 12-3m-37-13-7-4m39 37 7-6"/>
+<use href="#bush" x="317" y="224"/><use href="#bush" x="0" y="214"/>
+<path d="M0 201h171v4H0m0 16h171v4H0m220-24h110v4H220m0 16h110v4H220" fill="#c3dbcc"/>
+<path d="M0 192h171v42H0m220-42h110v42H220z" fill="url(#fence)" stroke="none"/>
+<path d="M165 233v-43l5-7 5 7v43zm51 0v-43l5-7 5 7v43z" fill="#edf6ea"/><path d="M0 234h173m45 0h112m-304 7h39m200 0h22m-138-3h10m27-14h20"/>
+</svg></div></aside><main class="pane" id="app"></main></div>
+<footer id="foot"></footer></div>
+<script>
+const themeButton = document.querySelector('#theme');
+const themeKey = 'rent-onboarding.theme';
+function showTheme(theme) {
+    document.documentElement.dataset.theme = theme;
+    const label = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode';
+    themeButton.title = label;
+    themeButton.setAttribute('aria-label', label);
+}
+try {
+    if (localStorage.getItem(themeKey) === 'light')
+        showTheme('light');
+}
+catch { /* The standalone file also works when storage is disabled. */ }
+themeButton.addEventListener('click', () => {
+    const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    showTheme(theme);
+    try {
+        localStorage.setItem(themeKey, theme);
+    }
+    catch { /* Keep the choice for this visit. */ }
+});
+'use strict';
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const date = (d) => d ? new Date(d + 'T12:00:00').toLocaleDateString('en-AU', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+const icons = {
+    house: '<path d="M2 11 12 3l10 8M5 9v12h14V9M10 21v-7h4v7"/>',
+    room: '<path d="M3 19V5m0 11h18v4m-18-8h18v4M5 12V8h5v4m2 0V9h6q3 0 3 3"/>',
+    unit: '<path d="M2 21h20M5 21V3h10v18m0-13h5v13M8 7h1m3 0h0M8 11h1m3 0h0M8 15h1m3 0h0m-3 6v-3h2v3"/>',
+    next: '<path d="M4 12h15m-6-6 6 6-6 6"/>', back: '<path d="M20 12H5m6-6-6 6 6 6"/>', check: '<path d="m5 12 5 5L20 7"/>', plus: '<path d="M12 5v14M5 12h14"/>'
+};
+const icon = (k, w = 19) => `<svg aria-hidden="true" width="${w}" height="${w}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w > 25 ? 1.5 : 1.9}" stroke-linecap="round" stroke-linejoin="round">${icons[k]}</svg>`;
+const modes = { house: 'Entire property', room: 'By room', unit: 'By unit' };
+const tenancyOptions = { vacant: 'Leave vacant', fresh: 'New move-in' };
+Object.assign(icons, {
+    arrow: '<path d="m9 6 6 6-6 6"/>',
+    paper: '<path d="M5 3h14v18l-3-2-4 2-4-2-3 2zM9 8h6m-6 4h6"/>',
+    chat: '<path d="m2 10 20-7-5 18-6-6-4 3v-5zM7 13l10-7-6 9"/>',
+    person: '<circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/>',
+    edit: '<path d="m4 16 12-12 4 4L8 20H4zM14 6l4 4"/>',
+});
+const app = document.querySelector('#app'), nav = document.querySelector('aside nav'), foot = document.querySelector('#foot');
+const E = esc, clone = structuredClone;
+let seq = 0;
+const id = () => String(++seq);
+const M = (c) => (c / 100).toLocaleString('en-AU', { style: 'currency', currency: 'AUD', minimumFractionDigits: c % 100 ? 2 : 0 });
+const amt = (n) => String(n / 100), sum = (xs, f) => xs.reduce((a, x) => a + f(x), 0);
+const iso = (n) => new Date(n).toISOString().slice(0, 10), ms = (s) => Date.parse(s + 'T00:00:00Z'), plus = (s, n) => iso(ms(s) + 86400000 * n), days = (a, b) => Math.round((ms(b) - ms(a)) / 86400000) + 1;
+const month = (s) => s.slice(0, 7), day = (s) => +s.slice(8, 10), ym = (s, n, d = 1) => iso(Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1 + n, d));
+const endMonth = (s) => ym(s, 1, 0), prorate = (c, n) => Math.round(c * 12 * n / 365);
+function need(ok, msg) { if (!ok)
+    throw new Error(msg); }
+function cents(v, zero = false) { const n = Math.round(Number(v) * 100); need(/^\d+(\.\d{1,2})?$/.test(String(v)) && Number.isSafeInteger(n) && n < 1e11 && n >= (zero ? 0 : 1), 'Enter ' + (zero ? 'a non-negative' : 'a positive') + ' amount with up to two decimal places.'); return n; }
+function valid(d) { need(/^\d{4}-\d\d-\d\d$/.test(d) && d >= '1900-01-01' && d <= '2100-12-31' && Number.isFinite(ms(d)) && iso(ms(d)) === d, 'Check the dates. Use a date between 1900 and 2100.'); return d; }
+function nameOf(v) { need(v?.trim(), 'Complete the required fields.'); return v.trim(); }
+const norm = (v) => v.trim().toLowerCase();
+const D = (s, l) => s.rooms.find(r => r.id === l.r), P = (s, r) => s.props.find(p => p.id === r.p);
+const roomLeases = (s, r) => s.leases.filter(l => l.r === r.id).sort((a, b) => b.start.localeCompare(a.start));
+const active = (s, l) => l.start <= s.today && (!l.out || l.out > s.today);
+const upcoming = (s, l) => l.start > s.today;
+const current = (s, r) => roomLeases(s, r).find(l => active(s, l));
+const future = (s, r) => roomLeases(s, r).find(l => upcoming(s, l));
+// Each tenancy owns its seven-field change rows. Array order models creation order.
+// The stored monthly baseline is never overwritten by a later decision.
+function recordChange(l, effective, type, previous, amount, charge = null, reason = '') {
+    l.changes.push({effective, tenancy:l.id, type, previous, amount, charge, reason:reason.trim()});
+}
+function schedule(l) {
+    const result = new Map();
+    for (const change of l.changes) {
+        if (change.type === 'Ongoing') result.set(change.effective, change.amount);
+        if (change.type === 'Cancel') result.delete(change.effective);
+    }
+    return result;
+}
+const rates = l => [...schedule(l).keys()].sort();
+function rate(l, d) {
+    const current = rates(l).filter(x => x <= d).at(-1);
+    return current ? schedule(l).get(current) : l.base;
+}
+const overridden = (l,b) => l.changes.filter(c=>c.charge===b.id).at(-1)?.type === 'One-off';
+const applied = (l,b) => sum(l.entries.filter(e=>e.bill===b.id),e=>e.value);
+const archived = r => r.status === 'Archived';
+const unavailable = r => archived(r) || r.status === 'Maintenance';
+const roomStatus = r => unavailable(r) ? r.status : current(db,r) ? 'Occupied' : 'Vacant';
+function codeOf(value) {
+    const code = nameOf(value);
+    need(!/\s/.test(code),'Use a short code without spaces, such as 12E-R1.');
+    return code;
+}
+function suggestCode(d) {
+    const existing = db.rooms.filter(r=>r.p===d.pid);
+    const prefix = existing[0]?.name.match(/^(.+)-[RU]\d+$/i)?.[1] ||
+        d.name.trim().split(/\s+/)[0]?.replace(/[^a-zA-Z0-9/-]/g,'').toUpperCase() || 'HOME';
+    const used = new Set([...db.rooms,...d.rooms].map(r=>norm(r.name)));
+    const suffix = d.mode==='room'?'R':d.mode==='unit'?'U':'';
+    let n=1, candidate;
+    do { candidate = suffix ? prefix+'-'+suffix+n : prefix+(n===1?'':'-'+n); n++; } while(used.has(norm(candidate)));
+    return candidate;
+}
+const owing = (l, b) => Math.max(0, b.total - applied(l, b));
+const debt = (l) => sum(l.bills, b => owing(l, b));
+const billName = (b) => b.kind + ' · ' + date(b.due);
+const label = (s, l) => P(s, D(s, l)).name + ' · ' + D(s, l).name;
+function bill(l,kind,due,total,part=false){
+    const b={id:id(),kind,due,total,part};
+    l.bills.push(b);
+    return b;
+}
+function eligible(l, d) { return d >= l.start && (!l.out || d <= l.out) && (d === l.start || month(d) > month(l.start) && day(d) === l.dom); }
+function price(l, d) { return d === l.start && l.partial ? l.partial : rate(l, d); }
+function generate(s, l) {
+    const limit = month(ym(s.today, day(s.today) >= 15 ? 1 : 0));
+    for (let d = l.start; month(d) <= limit || d === l.start; d = ym(d, 1, l.dom)) {
+        if (!eligible(l, d))
+            break;
+        if (l.bills.some(b => b.kind === 'Rent' && month(b.due) === month(d)))
+            continue;
+        bill(l, 'Rent', d, price(l, d), !!l.partial && d === l.start);
+    }
+}
+function nextBill(l) {
+    const last = l.bills.filter(b => b.kind === 'Rent').map(b => b.due).sort().at(-1);
+    const d = last ? ym(last, 1, l.dom) : l.start;
+    return eligible(l, d) ? d : '';
+}
+const editable = (s, l, b) => b.kind === 'Rent' && !b.part && (!l.out || l.out > s.today && b.due <= l.out) && b.due >= s.today && !applied(l, b);
+function newLease(r,name,start,base,dom){
+    return {id:id(),r,person:id(),name,start,dom,base,partial:0,changes:[],bills:[],entries:[],out:''};
+}
+function seed(){
+    const s={today:'2027-01-20',props:[],rooms:[],leases:[]};
+    s.props=[{id:'br',name:'12 Example St',mode:'room'},{id:'ca',name:'8 Sample Lane',mode:'room'}];
+    s.rooms=[['a','br','12E-R1',90000],['b','br','12E-R2',80000],['c','br','12E-R3',80000],['d','ca','8S-R1',95000],['e','ca','8S-R2',87500]]
+        .map(([id,p,name,rent])=>({id,p,name,rent,status:id==='e'?'Maintenance':id==='a'||id==='b'?'Occupied':'Vacant'}));
+    const alex=newLease('a','Alex Chen','2024-02-01',90000,1),sam=newLease('b','Sam Taylor','2026-12-01',80000,1);
+    const mia=newLease('d','Mia Patel','2025-05-01',90000,1),leo=newLease('e','Leo Park','2025-08-01',90000,1);
+    mia.out=leo.out='2026-12-31';
+    s.leases.push(alex,sam,mia,leo);
+    recordChange(sam,'2027-01-01','Ongoing',80000,85000,null,'Agreed monthly increase');
+    // Sample bills and past receipts. The preview never imports historical rent.
+    for(const [l,due,paid] of [[alex,'2026-11-01',80000],[alex,'2026-12-01',90000],[alex,'2027-01-01',80000],[alex,'2027-02-01',0],[sam,'2026-12-01',80000],[sam,'2027-01-01',85000],[sam,'2027-02-01',0],[mia,'2026-12-01',80000],[leo,'2026-12-01',0]]){
+        const b=bill(l,'Rent',due,rate(l,due));
+        if(paid)l.entries.push({at:due,kind:'Payment',value:paid,bill:b.id,note:'Bank transfer'});
+    }
+    return s;
+}
+let db = seed(), page = 'home', pid = '', rid = '', lid = '', bid = '', showArchived = false;
+const prop = () => db.props.find(p => p.id === pid), room = () => db.rooms.find(r => r.id === rid), lease = () => db.leases.find(l => l.id === lid);
+const B = (a, t, c = 'link') => `<button type="button" class="${c}" data-act="${E(a)}">${t}</button>`;
+const primary = (a, t) => B(a, t, 'primary'), outline = (a, t) => B(a, t, 'outline');
+const head = (k, t, s = '') => `<div class="intro"><div class="eyebrow">${E(k)}</div><h1 tabindex="-1">${E(t)}</h1>${s ? '<p class="lead">' + E(s) + '</p>' : ''}</div>`;
+const line = (k, v) => `<div class="line"><span>${E(k)}</span><strong>${E(v)}</strong></div>`;
+const tag = (t, w = false) => `<span class="tag${w ? ' warn' : ''}">${E(t)}</span>`;
+const note = (t, w = false) => `<div class="notice${w ? ' warn' : ''}">${E(t)}</div>`;
+const row = (a, k, t, d, right = '') => B(a, `<span class="glyph">${icon(k, 24)}</span><span class="desc"><strong>${E(t)}</strong><small>${E(d)}</small></span><span class="side">${right}</span><span class="arrow">${icon('arrow', 16)}</span>`, 'entry');
+const list = (x) => '<div class="list">' + x + '</div>', box = (x) => '<section class="box">' + x + '</section>', summary = (x) => '<section class="summary">' + x + '</section>', bar = (x) => '<div class="toolbar">' + x + '</div>', group = (t, x) => '<section class="group"><h2>' + E(t) + '</h2>' + x + '</section>', grid = (x) => '<div class="grid">' + x + '</div>';
+const crumb = (a, t) => B(a, icon('back') + E(t), 'crumb');
+const hint = (t) => '<p class="small">' + E(t) + '</p>';
+function input(t, k, v, type = 'text', extra = '', optional = false) { const cash = type === 'money'; return `<label>${E(t)}${cash ? '<span class="money">' : ''}<input data-k="${k}" aria-label="${E(t)}" autocomplete="off" ${optional ? '' : 'required'} type="${cash ? 'number' : type}" value="${E(v)}" ${cash ? 'min="0" step="0.01" inputmode="decimal"' : ''} ${extra}>${cash ? '</span>' : ''}</label>`; }
+const cash = (t, k, v) => input(t, k, v, 'money'), dt = (t, k, v, opts = '') => input(t, k, v, 'date', opts);
+const select = (t, k, v, opts) => `<label>${E(t)}<select data-k="${k}">${Object.entries(opts).sort(([a], [b]) => Number(!b || b === "new") - Number(!a || a === "new")).map(([key, text]) => `<option value="${E(key)}" ${key === v ? 'selected' : ''}>${E(text)}</option>`).join('')}</select></label>`;
+const choices = (t, k, v, opts) => `<fieldset><legend class="label">${E(t)}</legend><div class="switch">${Object.entries(opts).map(([key, text]) => `<button type="button" data-act="choose:${k}:${key}" aria-pressed="${key === v}">${E(text)}</button>`).join('')}</div></fieldset>`;
+function form(x, next = 'Review', back = 'cancel', backLabel = 'Back') { return '<form class="stack" id="flow">' + x + '<p class="error" role="alert"></p><div class="actions">' + B(back, icon('back') + ' ' + backLabel, 'inline muted') + '<button class="primary" type="submit">' + E(next) + ' ' + icon('next') + '</button></div></form>'; }
+const emptyText = (t) => '<p class="soft">' + E(t) + '</p>';
+function home() {
+    const pending = draft ? box('<div class="pair"><strong>Unfinished setup · ' + E(draft.name || 'New property') + '</strong>' + bar(B('resume', 'Resume') + B('discard', 'Discard')) + '</div>') : '';
+    return pending + group('Properties', db.props.length ? list(db.props.map(p => {
+        const rs = db.rooms.filter(r => r.p === p.id && !archived(r));
+        const count = rs.filter(r => roomStatus(r) === 'Vacant').length;
+        const unit = p.mode === 'room' ? 'room' : p.mode === 'unit' ? 'unit' : 'space';
+        return row('prop:' + p.id, p.mode === 'unit' ? 'unit' : 'house', p.name, modes[p.mode], tag(rs.length ? count ? count + ' vacant' : 'No vacancies' : 'Archived spaces') + '<small>' + rs.length + ' ' + unit + (rs.length === 1 ? '' : 's') + '</small>');
+    }).join('')) : emptyText('Add a property to get started.'));
+}
+function property() {
+    const p = prop(), all = db.rooms.filter(r => r.p === p.id), rs = all.filter(r => !archived(r) || showArchived);
+    return crumb('home', 'My Portfolio') + head(modes[p.mode], p.name) + bar((p.mode !== 'house' ? primary('addRoom', icon('plus') + ' Add ' + (p.mode === 'unit' ? 'unit' : 'room')) : '') + outline('editProp', 'Edit property')) +
+        group(p.mode === 'house' ? 'Rental' : 'Spaces', list(rs.map(r => { const l = current(db, r), f = future(db, r); return row('room:' + r.id, p.mode, r.name, (l ? l.name + ' · ' + M(rate(l, db.today)) + '/mo' : 'Default ' + M(r.rent) + '/mo') + (f ? ' · ' + f.name + ' arrives ' + date(f.start) : ''), tag(roomStatus(r))); }).join(''))) +
+        (all.some(archived) ? B('archived', showArchived ? 'Hide archived spaces' : 'Show archived spaces') : '');
+}
+function roomView() {
+    const r = room(), p = prop(), ls = roomLeases(db, r), l = current(db, r), f = future(db, r), last = ls.find(x => x.out && x.out <= db.today);
+    const gap = last ? Math.max(0, days(last.out, l?.start || f?.start || db.today) - (l || f ? 2 : 1)) : 0;
+    return crumb('prop:' + pid, p.name) + head(roomStatus(r), r.name, 'Default rent ' + M(r.rent) + ' / month for new tenancies') +
+        (last && (!l || l.start >= last.out) ? hint('Last departure ' + date(last.out) + (l || f ? ' · ' + gap + ' full vacant days before the next move-in' : ' · Vacant since move-out')) : '') +
+        (archived(r) ? primary('restore', 'Restore space') : bar((!unavailable(r) && !f && (!l || l.out) ? primary('leaseNew', 'Add tenancy') : '') + outline('editRoom', 'Edit space') + (!unavailable(r) && !l && !f && p.mode !== 'house' ? B('archive', 'Archive space') : ''))) +
+        group('Tenancies', ls.length ? list(ls.map(x => tenantRow(x)).join('')) : emptyText('No tenancy history yet.')) +
+        (l && !l.out ? hint('Use /moveout in Telegram when the tenant leaves. The room then becomes vacant automatically.') : '');
+}
+function tenantRow(l) {
+    const ended = !!l.out && l.out <= db.today;
+    return row('lease:' + l.id, 'person', l.name, date(l.start) + (l.out ? ' – ' + date(l.out) : ''), tag(ended ? 'Former' : upcoming(db, l) ? 'Upcoming' : 'Current'));
+}
+function leaseView() {
+    const l = lease(), r = room(), ended = !!l.out && l.out <= db.today, next = nextBill(l);
+    const futureRates=rates(l).filter(d=>d>db.today&&eligible(l,d)).map(d=>
+        line('From '+date(d),M(schedule(l).get(d)))+
+        bar(B('rate:'+d,'Replace')+B('cancelRate:'+d,'Cancel change'))).join('');
+    const bills=l.bills.slice().sort((a,b)=>b.due.localeCompare(a.due));
+    const adjustments=bills.filter(b=>editable(db,l,b));
+    const changes=l.changes.slice().reverse().map(c=>{
+        const linked=l.bills.find(b=>b.id===c.charge);
+        return '<div class="change">'+line(c.type+' · '+date(c.effective),M(c.previous)+' → '+M(c.amount))+
+            hint((linked?'Applies to '+billName(linked)+' only':'Monthly schedule')+(c.reason?' · '+c.reason:''))+'</div>';
+    }).join('');
+    return crumb('room:'+r.id,label(db,l))+head(ended?'Former tenancy':upcoming(db,l)?'Upcoming tenancy':'Current tenancy',l.name,date(l.start)+(l.out?' – '+date(l.out):' onwards'))+
+        group('Monthly rent',line(ended?'Last rate':upcoming(db,l)?'Starting rate':'Current rate',M(rate(l,upcoming(db,l)?l.start:ended?l.out:db.today)))+
+            line('Baseline in Airtable',M(l.base))+futureRates+
+            (!ended?bar(primary('rate','Change rent')):''))+
+        (!ended?group('Adjust one bill',adjustments.length?list(adjustments.map(b=>row('bill:'+l.id+':'+b.id,'paper',date(b.due),overridden(l,b)?'Adjusted rent':'Unpaid rent',M(b.total))).join('')):hint('No eligible bills. Only unpaid regular rent due today or later can be adjusted.')):'')+
+        (next?hint('Next bill to generate · '+date(next)+' · '+M(price(l,next))):'')+
+        (changes?'<details open><summary>Rent changes</summary>'+changes+'</details>':'')+
+        '<details><summary>Tenancy records</summary>'+bills.map(b=>line(billName(b),M(owing(l,b))+' left of '+M(b.total))).join('')+
+        l.entries.map(e=>line('Received '+date(e.at)+' · '+e.note,M(e.value))).join('')+'</details>';
+}
+// Setup drafts are separate from published demo records.
+const blankRoom = (name, rent = '') => ({ name, rent, kind: 'vacant', person: 'new', tenant: '', agreed: '', start: db.today, first: 'full', partial: '' });
+let draft = null;
+function startDraft(type) {
+    const p = type === 'new' ? null : prop(), r = type === 'lease' ? room() : null;
+    const mode = p?.mode || 'room';
+    const a=blankRoom(r?.name||'',r?amt(r.rent):'');
+    if (r) {
+        a.agreed = a.rent;
+        a.kind = 'fresh';
+        const prev = roomLeases(db, r)[0];
+        if (prev?.out && prev.out >= db.today)
+            a.start = plus(prev.out, 1);
+    }
+    draft = { type, pid: p?.id || '', rid: r?.id || '', name: p?.name || '', mode, rooms: [a], i: 0, step: type === 'new' ? 'property' : r ? 'tenant' : 'spaces', duplicate: false };
+    if(type==='add')a.name=suggestCode(draft);
+    go('setup');
+}
+function draftSteps(d) { return [...(d.type === 'new' ? ['property'] : []), ...(d.type !== 'lease' ? ['spaces'] : []), 'tenant', 'review']; }
+const occupiedDraft = (d) => d.rooms.map((r, i) => r.kind === 'vacant' ? -1 : i).filter(i => i >= 0);
+function setupPage() {
+    const d = draft, r = d.rooms[d.i], steps = draftSteps(d), k = 'Step ' + (steps.indexOf(d.step) + 1) + ' of ' + steps.length, whole = d.mode === 'house', prefix = d.mode === 'unit' ? 'Unit' : 'Room';
+    let x = '', next = 'Continue';
+    if (d.step === 'property')
+        x = head(k, 'Property details', 'Use the same short label you recognise in Airtable.') + input('Property name or address','name',d.name,'text','placeholder="e.g. 12 Example St"') +
+            '<fieldset><legend class="label">How do you rent this property?</legend><div class="choices">' + Object.entries(modes).map(([key, v]) => `<button type="button" class="choice" data-act="mode:${key}" aria-pressed="${d.mode === key}"><span class="dot"></span>${icon(key, 38)}${v}</button>`).join('') + '</div></fieldset>' + hint('Australian dollars · Melbourne time');
+    if (d.step === 'spaces')
+        x = head(k, whole ? 'Rental details' : d.type === 'add' ? 'Add ' + prefix.toLowerCase() : 'Set up your ' + prefix.toLowerCase() + 's', d.name + ' · Use a unique code without spaces. You can edit the suggestion.') +
+            d.rooms.map((a, i) => box('<div class="stack"><div class="pair"><h3>' + (whole ? 'Entire property' : prefix + ' ' + (i + 1)) + '</h3>' + (d.rooms.length > 1 ? B('removeRoom:' + i, 'Remove', 'remove') : '') + '</div>' + grid(input(whole?'Property rental code':prefix+' code','rooms.'+i+'.name',a.name) + cash('Default monthly rent', 'rooms.' + i + '.rent', a.rent)) + select('Tenancy', 'rooms.' + i + '.kind', a.kind, tenancyOptions) + '</div>')).join('') + (whole ? '' : outline('moreRoom', icon('plus') + ' Add another ' + prefix.toLowerCase()));
+    if (d.step === 'tenant') {
+        const q = 'rooms.' + d.i + '.', seq = occupiedDraft(d);
+        const people = { new: 'Create a new renter' };
+        for (const l of db.leases)
+            people[l.person] = l.name + ' · ' + label(db, l);
+        x = head(k + ' · Tenancy ' + (seq.indexOf(d.i) + 1) + ' of ' + seq.length, r.name, d.name) +
+            select('Renter', q + 'person', r.person, people) + (r.person === 'new' ? input('Tenant name', q + 'tenant', r.tenant) : '') +
+            cash('Agreed monthly rent', q + 'agreed', r.agreed) + hint('Default for future tenancies stays ' + M(cents(r.rent)) + '.');
+        x += dt('Move-in date', q + 'start', r.start, 'min="' + plus(db.today, -60) + '"') + choices('First rent', q + 'first', r.first, { full: 'Full month', part: 'Part month' }) +
+            (r.first === 'part' ? cash('Agreed first rent', q + 'partial', r.partial) + hint('Suggested at monthly rent × 12 ÷ 365 per day through month end. Then due on the 1st.') : hint('First rent is due on move-in. Later due days are capped at 28.'));
+        next = seq.at(-1) === d.i ? 'Review' : 'Next tenancy';
+    }
+    if (d.step === 'review') {
+        const plan = setupPlan();
+        x = head(k, 'Review ' + (d.type === 'lease' ? 'tenancy' : d.type === 'add' ? 'new spaces' : 'property'), d.name) + plan.html + note('Only the sample portfolio will change.');
+        next = d.type === 'lease' ? 'Add tenancy' : d.type === 'add' ? 'Save spaces' : 'Activate property';
+    }
+    return form(x, next, 'setupBack') + bar(B('saveDraft', 'Save draft in this tab') + B('discard', 'Discard draft'));
+}
+function checkSpace(d) {
+    const names = d.rooms.map(r => norm(codeOf(r.name)));
+    need(new Set(names).size === names.length, 'Each space needs a different code.');
+    for (const a of d.rooms) {
+        cents(a.rent);
+        need(!db.rooms.some(r => r.id !== d.rid && norm(r.name) === norm(a.name)), 'That code is already in use. Check other properties and archived spaces.');
+    }
+}
+function checkTenant(a) {
+    need(a.person !== 'new' || a.tenant.trim(), 'Enter a tenant name or select a returning renter.');
+    valid(a.start);
+    cents(a.agreed);
+    need(a.kind === 'fresh', 'Choose a new move-in.');
+    need(a.start >= plus(db.today, -60), 'A new move-in can start up to 60 days ago.');
+    if (a.first === 'part') {
+        need(day(a.start) > 1, 'Choose Full month for a start on the 1st.');
+        cents(a.partial);
+    }
+}
+function setupPlan() {
+    const d = draft, s = clone(db);
+    checkSpace(d);
+    const p = d.type === 'new' ? { id: id(), name: nameOf(d.name), mode: d.mode } : s.props.find(x => x.id === d.pid);
+    if (d.type === 'new') {
+        s.props.push(p);
+    }
+    let x = '', total = 0, dest = 'prop:' + p.id;
+    let sameDay = false;
+    for (const [i, a] of d.rooms.entries()) {
+        const r = d.type === 'lease' ? s.rooms.find(x => x.id === d.rid) : { id: id(), p: p.id, name: a.name.trim(), rent: cents(a.rent), status: 'Vacant' };
+        if (d.type !== 'lease') {
+            s.rooms.push(r);
+        }
+        if (a.kind === 'vacant') {
+            x += box(line(r.name, 'Vacant · ' + M(r.rent) + '/mo'));
+            continue;
+        }
+        checkTenant(a);
+        need(!unavailable(r), 'This space is unavailable.');
+        for (const prev of roomLeases(s, r)) {
+            need(prev.out && prev.out <= a.start, 'This move-in overlaps another tenancy. Review the previous move-out.');
+            if (prev.out === a.start) {
+                sameDay = true;
+                x += note(r.name + ' · ' + prev.name + ' moves out on the new start date, ' + date(a.start) + '. Check the outgoing rent in Airtable before confirming. This setup leaves the prior bill unchanged.', true);
+            }
+        }
+        const person = s.leases.find(l => l.person === a.person);
+        const l = newLease(r.id, person?.name || a.tenant.trim(), a.start, cents(a.agreed), a.first === 'part' ? 1 : Math.min(day(a.start), 28));
+        if (person)
+            l.person = person.person;
+        s.leases.push(l);
+        total += l.base;
+        if(active(s,l))r.status='Occupied';
+        if (a.first === 'part')
+            l.partial = cents(a.partial);
+        generate(s, l);
+        const next = nextBill(l);
+        x += box('<div class="pair"><h3>' + E(r.name + ' · ' + l.name) + '</h3>' + B('editTenant:' + i, 'Edit') + '</div>' + line('Start', date(l.start)) + line('Monthly rent', M(l.base)) +
+            (l.bills.length ? '<h3 class="sub">Create now</h3>' + l.bills.map(b => line(billName(b), M(b.total))).join('') : hint('No bills to create now.')) + (next ? line('Scheduled later · ' + date(next), M(price(l, next))) : ''));
+        if (d.type === 'lease')
+            dest = 'lease:' + l.id;
+    }
+    x += summary(line('Monthly rent for these tenancies', M(total)));
+    if (sameDay)
+        x += check('handover', 'I checked the handover and resolved any overlapping rent.');
+    return { state: s, title: d.type === 'new' ? 'Property activated' : d.type === 'add' ? 'Spaces added' : 'Tenancy added', html: x, dest, setup: true };
+}
+function enterTenant(i) { const d = draft, r = d.rooms[i]; d.i = i; d.step = 'tenant'; if (!r.agreed)
+    r.agreed = r.rent; render(); }
+function setupNext() {
+    const d = draft, seq = occupiedDraft(d);
+    if (d.step === 'property') {
+        nameOf(d.name);
+        if(!d.rooms[0].name)d.rooms[0].name=suggestCode(d);
+        if (db.props.some(p => norm(p.name) === norm(d.name)) && !d.duplicate) {
+            ask('This label already exists. Cancel and open it in My Portfolio, or continue to create a distinct property.', () => { d.duplicate = true; setupNext(); });
+            return;
+        }
+        d.step = 'spaces';
+    }
+    else if (d.step === 'spaces') {
+        checkSpace(d);
+        if (seq.length)
+            return enterTenant(seq[0]);
+        d.step = 'review';
+    }
+    else if (d.step === 'tenant') {
+        checkTenant(d.rooms[d.i]);
+        const next = seq[seq.indexOf(d.i) + 1];
+        if (next !== undefined)
+            return enterTenant(next);
+        d.step = 'review';
+    }
+    else {
+        pending = setupPlan();
+        return publish();
+    }
+    try {
+        render();
+    }
+    catch (e) {
+        d.step = seq.length ? 'tenant' : 'spaces';
+        render();
+        fail(e);
+    }
+}
+function setupBack() {
+    const d = draft, seq = occupiedDraft(d);
+    if (d.step === 'review' && seq.length)
+        return enterTenant(seq.at(-1));
+    if (d.step === 'tenant' && seq.indexOf(d.i) > 0)
+        return enterTenant(seq[seq.indexOf(d.i) - 1]);
+    if (d.step === 'property' || (d.step === 'spaces' && d.type === 'add') || (d.step === 'tenant' && d.type === 'lease'))
+        return go('home');
+    d.step = d.step === 'spaces' ? 'property' : 'spaces';
+    render();
+}
+let v = {}, action = '', returnPage = '', pending = null, receipt = null;
+const actions = { editProp: 'Edit property', editRoom: 'Edit space', archive: 'Archive space', restore: 'Restore space', rate: 'Change monthly rent', cancelRate: 'Cancel scheduled rate', adjust: 'Adjust this charge', undoAdjust: 'Restore scheduled amount' };
+function begin(a, param = '') {
+    action = a;
+    returnPage = page;
+    const p = prop(), r = room(), l = lease(), b = l?.bills.find(x => x.id === bid);
+    v = { at: db.today, note: '', param };
+    if (a === 'editProp')
+        Object.assign(v, { name: p.name });
+    if (a === 'editRoom')
+        Object.assign(v, { name: r.name, rent: amt(r.rent) });
+    if (a === 'rate' || a === 'cancelRate') {
+        let d = l.start;
+        while (d < db.today)
+            d = ym(d, 1, l.dom);
+        v.due = param || d;
+        v.value = amt(rate(l, v.due));
+    }
+    if (a === 'adjust')
+        v.value = amt(b.total);
+    go('action');
+}
+function editView() {
+    const p = prop(), r = room(), l = lease(), b = l?.bills.find(x => x.id === bid);
+    const why = (t = 'Reason') => input(t, 'note', v.note);
+    let x = '', context = l ? l.name + ' · ' + label(db, l) : p?.name || 'My Portfolio';
+    switch (action) {
+        case 'editProp':
+            context = p.name;
+            x = input('Property name or address','name',v.name);
+            break;
+        case 'editRoom':
+            context = p.name;
+            x = input('Rental code', 'name', v.name) + cash('Default monthly rent', 'rent', v.rent) + note('Use a unique code without spaces. Changing the default rent only affects future suggestions. Earlier labels stay in history.');
+            break;
+        case 'archive':
+        case 'restore':
+            context = p.name;
+            x = note(r.name + ' · ' + (archived(r) ? 'Return this space to new move-in choices.' : 'Hide this vacant space from new bookings. Prior tenancies and collectible debt remain accessible.')) + line('Existing debt', M(sum(roomLeases(db, r), debt)));
+            break;
+        case 'rate':
+        case 'cancelRate': {
+            const dates = {};
+            let d = l.start;
+            while (d < db.today)
+                d = ym(d, 1, l.dom);
+            for (let i = 0; i < 36 && eligible(l, d); i++, d = ym(d, 1, l.dom))
+                if (!l.bills.some(b => b.kind === 'Rent' && b.due === d && b.part))
+                    dates[d] = date(d) + ' · ' + M(rate(l, d));
+            if (!dates[v.due])
+                v.due = Object.keys(dates)[0] || '';
+            x = line('Baseline in Airtable',M(l.base))+line('Current monthly rent', M(rate(l, db.today))) + (action === 'rate' ? select('First affected rent due', 'due', v.due, dates) + cash('New monthly rent', 'value', v.value) + input('Reason (optional)', 'note', v.note, 'text', '', true) : note('Remove the change from ' + date(v.due) + '. Later changes remain in place.')) + hint('The new rate applies from this due date. The original baseline stays unchanged.');
+            break;
+        }
+        case 'adjust':
+        case 'undoAdjust':
+            x = line(billName(b), M(b.total)) + (action === 'adjust' ? cash('Replacement total for this bill', 'value', v.value) : line('Restore to',M(rate(l,b.due)))) + (action === 'adjust' && overridden(l,b) ? B('undoAdjust', 'Restore scheduled amount') : '') + why() + note('Only this bill changes. The recurring rate and room default stay the same.');
+            break;
+    }
+    return form(head(context, actions[action]) + x);
+}
+function check(k, t) { return '<label class="check"><input type="checkbox" data-k="' + k + '" ' + (k !== 'handover' && v[k] ? 'checked' : '') + ' required>' + E(t) + '</label>'; }
+function planAction() {
+    const s = clone(db), p = s.props.find(x => x.id === pid), r = s.rooms.find(x => x.id === rid), l = s.leases.find(x => x.id === lid), b = l?.bills.find(x => x.id === bid);
+    let title = actions[action], detail = '', x = '', dest = l ? 'lease:' + lid : 'home';
+    const oldNew = (k, a, z) => line(k, M(a) + ' → ' + M(z));
+    if (action === 'editProp') {
+        const name=nameOf(v.name);
+        need(!s.props.some(o=>o!==p&&norm(o.name)===norm(name)),'That property label is already in use.');
+        detail=p.name+' → '+name;
+        p.name=name;
+        x = note(detail);
+        dest = 'prop:' + pid;
+    }
+    else if (action === 'editRoom') {
+        const name = codeOf(v.name), rent = cents(v.rent);
+        need(!s.rooms.some(o => o !== r && norm(o.name) === norm(name)), 'That code is already in use.');
+        detail = r.name + ' · ' + M(r.rent) + ' → ' + name + ' · ' + M(rent);
+        r.name = name;
+        r.rent = rent;
+        x = note(detail) + hint('No tenancy or bill changes.');
+        dest = 'room:' + rid;
+    }
+    else if (['archive', 'restore'].includes(action)) {
+        need(!current(s, r) && !future(s, r), 'This space has an occupant or reservation.');
+        need(r.status!=='Maintenance','Keep the existing maintenance status.');
+        r.status=action==='archive'?'Archived':'Vacant';
+        detail = r.name;
+        x = note(r.name + ' · ' + (archived(r) ? 'Hide from move-ins' : 'Show in move-ins') + '. History stays available.');
+        dest = 'prop:' + pid;
+    }
+    else if (action === 'rate' || action === 'cancelRate') {
+        const d = valid(v.due);
+        need((!l.out || l.out > s.today) && d >= s.today && eligible(l, d), 'Select an upcoming regular due date.');
+        const before = clone(l), old = rate(l, d);
+        if(action==='cancelRate'){
+            need(d>s.today&&schedule(l).has(d),'Only a future change can be cancelled.');
+            const prior=rates(l).filter(x=>x<d).at(-1);
+            recordChange(l,d,'Cancel',old,prior?schedule(l).get(prior):l.base,null,'Scheduled change cancelled');
+        }else{
+            const z=cents(v.value);
+            need(z!==old,'Enter a different monthly rent.');
+            recordChange(l,d,'Ongoing',old,z,null,v.note);
+        }
+        const updated = rate(l, d), boundary = rates(l).find(x => x > d);
+        detail = date(d) + ' · ' + M(old) + ' → ' + M(updated) + (v.note ? ' · ' + v.note : '');
+        x = summary(oldNew('Monthly rent from ' + date(d), old, updated) + line('Monthly difference', (updated > old ? '+' : '') + M(updated - old)) + (boundary ? line('Later rate preserved', date(boundary) + ' · ' + M(rate(l, boundary))) : ''));
+        let changed = '';
+        for (const b of l.bills.filter(b => b.kind === 'Rent' && price(before, b.due) !== price(l, b.due))) {
+            need(editable(s, l, b) && !overridden(l,b), 'Cannot revise ' + date(b.due) + '. It has a payment, adjustment or hold. Resolve it or choose a later date.');
+            const z = price(l, b.due);
+            changed += oldNew(billName(b), b.total, z);
+            b.total = z;
+        }
+        x += group('Existing bills', changed || hint('No existing bill changes.'));
+        const next = nextBill(l);
+        if (next)
+            x += line('Next bill to generate · ' + date(next), M(price(l, next)));
+        x += hint('The Airtable baseline stays '+M(l.base)+'. The room default and earlier bills stay unchanged.');
+    }
+    else if (action === 'adjust' || action === 'undoAdjust') {
+        need(editable(s, l, b), 'Only eligible unpaid regular rent can change.');
+        const n = action === 'undoAdjust' ? rate(l,b.due) : cents(v.value);
+        need(n !== b.total || action === 'undoAdjust', 'Enter a different amount.');
+        detail = billName(b) + ' · ' + M(b.total) + ' → ' + M(n) + ' · ' + nameOf(v.note);
+        const next = ym(b.due, 1, l.dom);
+        x = summary(line('Scheduled', M(rate(l,b.due))) + oldNew(billName(b), b.total, n) + line('Difference', (n > b.total ? '+' : '') + M(n - b.total)) + (eligible(l, next) ? line('Following bill · ' + date(next), M(l.bills.find(x => x.kind === 'Rent' && x.due === next)?.total ?? price(l, next))) : '')) + note(v.note);
+        recordChange(l,b.due,action==='undoAdjust'||n===rate(l,b.due)?'Restore':'One-off',b.total,n,b.id,v.note);
+        b.total=n;
+        dest = 'lease:' + lid;
+    }
+    else
+        throw Error('Choose an action.');
+    const isProperty = ['editProp', 'editRoom', 'archive', 'restore'].includes(action);
+    return { state: s, title, context: [pid, rid, lid, bid], html: (isProperty ? '' : hint(l.name + ' · ' + label(s, l))) + x, dest };
+}
+function reviewPage() {
+    const a = pending;
+    return head('Review', a.title) + a.html + bar(primary('confirm', 'Confirm changes') + outline('revise', 'Back to edit'));
+}
+function donePage() { const a = receipt; return head('Saved in this preview', a.title) + bar(primary('result', 'View updated records') + outline('home', 'My Portfolio')) + (a.setup ? '' : '<div class="receipt stack">' + a.html + '</div>'); }
+function progress() {
+    if (page === 'setup' && draft) {
+        const d = draft, steps = draftSteps(d), n = steps.indexOf(d.step);
+        nav.className = '';
+        nav.innerHTML = '<h2>' + (d.type === 'new' ? 'Add a property' : d.type === 'lease' ? 'Add a tenancy' : 'Add spaces') + '</h2>' + steps.map((s, i) => '<div class="step ' + (i < n ? 'done' : i === n ? 'active' : '') + '" ' + (i === n ? 'aria-current="step"' : '') + '><span class="num">' + (i < n ? icon('check') : i + 1) + '</span><span class="name">' + { property: 'Property details', spaces: 'Rental spaces', tenant: 'Tenancies', review: 'Review' }[s] + '</span></div>').join('');
+        return;
+    }
+    nav.setAttribute('aria-label', page === 'setup' ? 'Setup progress' : 'My Portfolio');
+    nav.innerHTML = page === 'home' ? '<h1 tabindex="-1">My Portfolio</h1>' + primary('new', icon('plus') + ' Add property') : '';
+}
+function render(scroll = true) {
+    document.body.dataset.view = page;
+    progress();
+    const views = { home, prop: property, room: roomView, lease: leaseView, review: reviewPage, done: donePage, action: editView, setup: setupPage };
+    app.innerHTML = '<div class="stack body">' + views[page]() + '<p class="error" id="error" role="alert"></p></div>';
+    foot.textContent = 'Sample portfolio · ' + date(db.today) + ' · Reload to reset';
+    document.title = (document.querySelector('h1')?.textContent || 'My Portfolio') + ' · Rent preview';
+    if (scroll) {
+        window.scrollTo(0, 0);
+        document.querySelector('h1')?.focus({ preventScroll: true });
+    }
+}
+function go(p) { const prev = page; page = p; try {
+    render();
+}
+catch (e) {
+    page = prev;
+    throw e;
+} }
+function fail(e) { const el = app.querySelector('.error'); el.textContent = e instanceof Error ? e.message : String(e); el.scrollIntoView({ block: 'nearest' }); }
+function ask(t, yes) {
+    const d = document.createElement('dialog');
+    d.className = 'dialog';
+    d.innerHTML = '<div class="stack"><h2>Confirm</h2><p>' + E(t) + '</p><div class="pair"><button class="outline">Cancel</button><button class="primary">Continue</button></div></div>';
+    document.body.append(d);
+    d.addEventListener('close', () => d.remove());
+    const buttons = d.querySelectorAll('button');
+    buttons[0].onclick = () => d.close();
+    buttons[1].onclick = () => { d.close(); try {
+        yes();
+    }
+    catch (e) {
+        fail(e);
+    } };
+    d.showModal();
+}
+function publish() {
+    need(pending, 'Review the changes again.');
+    receipt = pending;
+    pending = null;
+    db = receipt.state;
+    if (receipt.setup)
+        draft = null;
+    if (draft?.step === 'review')
+        draft.step = draft.type === 'lease' ? 'tenant' : 'spaces';
+    go('done');
+}
+function setLease(x) { lid = x; rid = lease().r; pid = room().p; bid = ''; }
+function route(cmd) {
+    const [a, b, c] = cmd.split(':');
+    if (a === 'home') {
+        pid = rid = lid = bid = '';
+        go('home');
+        return;
+    }
+    if (a === 'prop') {
+        pid = b;
+        rid = lid = bid = '';
+        showArchived = false;
+        go('prop');
+        return;
+    }
+    if (a === 'room') {
+        rid = b;
+        pid = room().p;
+        lid = bid = '';
+        go('room');
+        return;
+    }
+    if (a === 'lease') {
+        setLease(b);
+        go('lease');
+        return;
+    }
+    if (a === 'bill') {
+        setLease(b);
+        bid = c;
+        begin('adjust');
+        return;
+    }
+    if (a === 'undoAdjust') {
+        action = 'undoAdjust';
+        v.note = '';
+        render();
+        return;
+    }
+    if (a === 'archived') {
+        showArchived = !showArchived;
+        render(false);
+        return;
+    }
+    if (a === 'new' || a === 'leaseNew' || a === 'addRoom') {
+        const beginDraft = () => startDraft(a === 'new' ? 'new' : a === 'leaseNew' ? 'lease' : 'add');
+        if (draft)
+            ask('Replace your unfinished setup with this one?', beginDraft);
+        else
+            beginDraft();
+        return;
+    }
+    if (a === 'resume') {
+        need(draft, 'No unfinished setup.');
+        pid = draft.pid;
+        rid = draft.rid;
+        lid = bid = '';
+        go('setup');
+        return;
+    }
+    if (a === 'saveDraft') {
+        go('home');
+        return;
+    }
+    if (a === 'discard') {
+        ask('Discard this unfinished setup?', () => { draft = null; go('home'); });
+        return;
+    }
+    if (a === 'setupBack') {
+        setupBack();
+        return;
+    }
+    if (a === 'editTenant') {
+        enterTenant(+b);
+        return;
+    }
+    if (a === 'mode') {
+        const d = draft, mode = b;
+        if (mode === d.mode)
+            return;
+        const switchMode = () => { d.mode = mode; d.i = 0; d.rooms = [blankRoom('')]; render(false); };
+        if (d.rooms.length > 1 || d.rooms[0].rent)
+            ask('Changing rental mode clears the draft spaces and tenancies.', switchMode);
+        else
+            switchMode();
+        return;
+    }
+    if (a === 'moreRoom') {
+        draft.rooms.push(blankRoom(suggestCode(draft)));
+        render(false);
+        app.querySelector('[data-k="rooms.' + (d.rooms.length - 1) + '.name"]')?.focus();
+        return;
+    }
+    if (a === 'removeRoom') {
+        ask('Remove this draft space and its entries?', () => { draft.rooms.splice(+b, 1); draft.i = 0; render(false); });
+        return;
+    }
+    if (a === 'choose') {
+        setField(b, c);
+        render(false);
+        app.querySelector('[data-act="' + cmd + '"]')?.focus({ preventScroll: true });
+        return;
+    }
+    if (a === 'cancel') {
+        go(returnPage);
+        return;
+    }
+    if (a === 'revise') {
+        pending = null;
+        go('action');
+        return;
+    }
+    if (a === 'confirm') {
+        publish();
+        return;
+    }
+    if (a === 'result') {
+        const x = receipt;
+        if (x.context) {
+            pid = x.context[0];
+            rid = x.context[1];
+            lid = x.context[2];
+            bid = x.context[3];
+        }
+        route(x.dest);
+        return;
+    }
+    if (a in actions) {
+        begin(a, b);
+        return;
+    }
+    go(a);
+}
+function setField(k, value) {
+    if (k === 'handover')
+        return;
+    const keys = k.split('.'), last = keys.pop();
+    let obj = page === 'setup' ? draft : v;
+    for (const key of keys)
+        obj = obj[key];
+    obj[last] = value;
+    if (page === 'setup') {
+        const d = draft;
+        if (k === 'name')
+            d.duplicate = false;
+        if (['start', 'agreed', 'first'].includes(last) && obj.first === 'part' && obj.start && +obj.agreed > 0)
+            obj.partial = amt(prorate(Math.round(+obj.agreed * 100), days(obj.start, endMonth(obj.start))));
+        const el = app.querySelector('[data-k="rooms.' + d.i + '.partial"]');
+        if (el && last !== 'partial')
+            el.value = d.rooms[d.i].partial;
+    }
+
+}
+document.addEventListener('input', e => {
+    const el = e.target;
+    if (!el.dataset.k)
+        return;
+    try {
+        app.querySelectorAll('.error').forEach(x => x.textContent = '');
+        setField(el.dataset.k, el.type === 'checkbox' ? el.checked : el.value);
+        if (el.tagName === 'SELECT' && /\.person$/.test(el.dataset.k))
+            render(false);
+    }
+    catch (e) {
+        fail(e);
+    }
+});
+document.addEventListener('click', e => { const btn = e.target.closest('[data-act]'); if (!btn)
+    return; try {
+    route(btn.dataset.act);
+}
+catch (e) {
+    fail(e);
+} });
+document.addEventListener('submit', e => {
+    e.preventDefault();
+    try {
+        if (page === 'setup') {
+            setupNext();
+            return;
+        }
+        if (page === 'action') {
+            pending = planAction();
+            go('review');
+        }
+    }
+    catch (e) {
+        fail(e);
+    }
+});
+render(false);
+
+</script></body></html>
