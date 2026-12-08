@@ -2,6 +2,39 @@
 
 Operational notes for the productionized Workers.
 
+## Automated portfolio walkthrough
+
+Run this from the repository root after installing dependencies with `npm ci`.
+
+```sh
+npm run test:walkthrough
+npm run test:walkthrough -- -t '09 move out'
+```
+
+The first command runs the whole walkthrough. The second runs one numbered case with its prerequisites. The normal `npm test` command discovers the same file in PR checks and in both GitHub deployment workflows. A failing test stops those workflows before their deploy steps. Separate Cloudflare build triggers operate independently. Check the [production guide](production-cicd.md) before merging.
+
+The [suite](../payment-worker/test/integration/portfolio-lifecycle.test.ts) fixes the date at 9 December 2026. Every case starts with a fresh fictional base and local Worker storage. It sends authenticated webhook requests, follows the returned Telegram buttons and checks the writes after every interaction. An unexpected write during browsing, input, review or cancellation fails the case.
+
+| Case | What a passing result establishes |
+|---|---|
+| 01 Browse | Existing rooms, receipts and history open without writes. |
+| 02 Property | Demo Lane appears only after confirmation, with By room selected. |
+| 03 Room | DEMO-R1 links to the property. Cancelling a second room preserves the first. |
+| 04 Move in | Demo Alex gets a monthly agreement, one $900 December bill, an occupied room and no bond charge. |
+| 05 Ongoing rent | January is scheduled at $950. December, the baseline and the room default stay at $900. |
+| 06 One-off | December falls to $850 on the same bill. January remains $950. |
+| 07 Reverse | Restore returns December to $900. Cancel removes the January increase. All four decisions remain linked. |
+| 08 Partial payment | A typed $300 receipt leaves $600 in reminders. The bill is protected against further adjustments. |
+| 09 Move out | The room becomes vacant. The ended agreement, receipt and $600 debt remain accessible. |
+| 10 Settlement | The full-balance button records $600. The former tenant clears from reminders and the payment picker. |
+| 11 Maintenance | Changing default rent, renaming, archiving and restoring preserve financial history. |
+
+The full journey checks the original records after each step and ends with 2 properties, 4 rooms, 5 tenants, 5 tenancies, 16 charges, 6 payments and 4 rent decisions. Three additional cases run the 15 December generator twice on separate copies of the journey. Expect one $950 January bill after the discount, one $900 bill after cancellation, or no January bill after departure. Repeating a run must leave the same bills.
+
+**If a case fails**, start with the earliest failing step named in the error. Later cases replay that step and can fail for the same reason. Compare the expected buttons, record links and writes with the intended behaviour before changing an assertion.
+
+**Limits.** The [fixture](../payment-worker/test/integration/portfolio-lifecycle-fixture.ts) intercepts outbound requests, simulates the specific Airtable filters and rollups used here, and captures Telegram replies and Discord summaries. No service credentials or cleanup are needed. Keep the existing timing, failure and schema checks. Use staging to verify actual Airtable formulas and permissions, the Telegram menu and phone rendering, and deployment configuration. The walkthrough never sends a live message or creates a real bill.
+
 ## Telegram portfolio rollout
 
 `/portfolio` is off by default. One authorised Telegram user manages one Airtable base per environment. The command and its move-in handoff require that user's private chat. Existing independent commands retain their audience. Telegram can retain chat history. Review the [V1 rules](superpowers/specs/2026-12-06-personal-property-onboarding-design.md) and [release checklist](superpowers/plans/2026-12-07-personal-property-onboarding.md) before adoption.

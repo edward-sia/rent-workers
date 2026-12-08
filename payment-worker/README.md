@@ -315,6 +315,7 @@ Test coverage includes:
 | Unit | `test/auth.test.ts` | webhook secret fail-closed behavior |
 | Unit | `test/timeouts.test.ts` | the 50 second webhook timeout, the 4 second Airtable request timeout, and that the slowest move-in Confirm fits inside the webhook timeout |
 | Unit | `test/confirm.test.ts` | operation IDs, Confirm callback matching, and the claimed, taken and failed results |
+| Integration | `test/integration/portfolio-lifecycle.test.ts` | [Complete rental walkthrough](../docs/runbook.md#automated-portfolio-walkthrough) with webhook requests, linked records, payment balances, reminders, move-out and repeat generation |
 | Integration | `test/integration/confirm-lock.test.ts` | `ConfirmLock` gives one claim per operation, including many claims at once, and keeps users apart |
 | Integration | `test/integration/saving-session.test.ts` | every button and some typed text, against a `saving` session of each flow, leave the session, Airtable and the shown buttons unchanged |
 | Integration | `test/integration/session-steps.test.ts` | an earlier `/pay` date button during a slow save, a charge button from another tenant's list, and a lock failure that keeps the confirm screen's buttons in all three flows |
@@ -329,6 +330,7 @@ Run from the repo root:
 
 ```bash
 npm run test
+npm run test:walkthrough
 npm run test -- payment-worker
 ```
 

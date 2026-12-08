@@ -64,6 +64,8 @@ A tenancy is skipped when that due date is before `Start Date` or after `End Dat
 
 With `RENT_CHANGES_TABLE_ID` unset, the legacy reader uses Monthly Rent and checks only next month's Period. Configure the verified table separately in each adopted environment **before enabling rent edits**. Keep it configured when disabling edits or rolling back. Both cron and authenticated manual runs use this reader.
 
+The [offline walkthrough](../docs/runbook.md#automated-portfolio-walkthrough) exercises the scheduled handler against the records created through Telegram. Run it from the repository root with `npm run test:walkthrough`.
+
 The adopted reader also checks Frequency when present and reads paginated charge links, types, periods and dates across the base, plus the seven decision fields and creation metadata. Check page counts, runtime and legacy data before adoption. The wider read catches bills a period filter would miss and verifies links to earlier one-off adjustments.
 
 The latest decision for each effective date sets or removes that boundary. A January run can therefore apply February's new rate. A one-off never changes another bill. The generator leaves issued charges, including part-month first rent, untouched. A periodless bond cannot suppress rent. No monthly baseline, payment or formula is rewritten.

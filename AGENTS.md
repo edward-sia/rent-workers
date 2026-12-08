@@ -31,6 +31,8 @@ When behavior, configuration, secrets, commands, file layout, or operations chan
 
 Keep schema-check reports in GitHub Actions and Discord limited to a fixed description and the HTTP status when available. Field-level drift details belong in local output.
 
+Run `npm run test:walkthrough` for the offline Telegram rental lifecycle and January generator checks. Keep it discoverable by the root test suite. When a flow changes, update its numbered assertions and the [walkthrough coverage](docs/runbook.md#automated-portfolio-walkthrough). Never use live credentials or records in these tests.
+
 Use the shared `validateBillPeriod` rule for cross-month bills. Leave historical records alone. Check Cloudflare production build triggers before merging. For staging alone, dispatch the staging workflow on the reviewed branch.
 
 Keep `/portfolio` private and opt-in. Share due-date pricing in `packages/tenancy` between Telegram reviews and generation. Preserve Monthly Rent as the baseline and keep compatible readers active when management is disabled. See [rollout and recovery](docs/runbook.md#telegram-portfolio-rollout).

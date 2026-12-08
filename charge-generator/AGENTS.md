@@ -18,6 +18,8 @@ Tenancies whose resolved due date falls before `Start Date` or after `End Date` 
 
 Keep the optional `RENT_CHANGES_TABLE_ID` reader active once an environment has dated decisions, including during a management rollback. Use `@rent/tenancy` for rate resolution and linked tenancy IDs and periods for coverage checks. Preserve issued bills. With the binding unset, keep the legacy period query. See the worker README for validation and adoption limits.
 
+Run the root `npm run test:walkthrough` when changing pricing or generation. It passes the records created by the Telegram flow to the scheduled handler and runs each January scenario twice.
+
 Use the generation target month as the boundary for `validateBillPeriod`. Keep duplicate and linked-decision checks even for older bills.
 
 Airtable I/O lives in the shared workspace package `@rent/airtable-client`; do not reintroduce local Airtable fetch helpers in this worker.
