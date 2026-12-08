@@ -30,3 +30,5 @@ A Confirm's Airtable writes must fit inside the bot's 50 s webhook timeout. `pay
 When behavior, configuration, secrets, commands, file layout, or operations change, update the relevant README plus `docs/runbook.md` in the same change. Keep `CLAUDE.md` aligned with this file when adding agent-facing instructions.
 
 Keep schema-check reports in GitHub Actions and Discord limited to a fixed description and the HTTP status when available. Field-level drift details belong in local output.
+
+Keep `/portfolio` private and opt-in. Share due-date pricing in `packages/tenancy` between Telegram reviews and generation. Preserve Monthly Rent as the baseline and keep compatible readers active when management is disabled. See [rollout and recovery](docs/runbook.md#telegram-portfolio-rollout).

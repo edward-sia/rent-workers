@@ -13,11 +13,14 @@ flowchart TD
 
 | To do this | Use |
 |---|---|
+| Manage properties, rooms, tenancies and rent in private chat, once enabled | `/portfolio` |
 | See overdue charges and those due in the next 14 days | `/reminder` |
 | Record a payment against a charge | `/pay` |
 | Move a tenant in and record their first rent and optional bond | `/movein` |
 | Set a tenant’s move-out date | `/moveout` |
 | Show commands or cancel the current task | `/help` or `/cancel` |
+
+[Portfolio setup and rollback](./docs/runbook.md#telegram-portfolio-rollout) are separate for staging and production. Management is off by default.
 
 For example, if December rent is due on the 5th, the November 15 run creates the charge. On December 1, use `/reminder` to see it. When the tenant pays, use `/pay`, tap the outstanding amount or type what they paid, then review and confirm.
 

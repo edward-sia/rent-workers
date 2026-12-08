@@ -2,6 +2,60 @@
 
 Operational notes for the productionized Workers.
 
+## Telegram portfolio rollout
+
+`/portfolio` is off by default. One authorised Telegram user manages one Airtable base per environment. The command and its move-in handoff require that user's private chat. Existing independent commands retain their audience. Telegram can retain chat history. Review the [V1 rules](superpowers/specs/2026-12-06-personal-property-onboarding-design.md) and [release checklist](superpowers/plans/2026-12-07-personal-property-onboarding.md) before adoption.
+
+### Prepare each base separately
+
+1. Obtain approval for staging changes and test messages. Repeat the approval and backup process separately for production. Snapshot the base, verify restoration and record counts, links, outstanding balances, upcoming bills, reminders and existing menu scopes. Avoid the monthly run window and simultaneous edits.
+2. Keep existing records and IDs. Add **Rental Mode** to Properties as a single select with Entire property, By room and By unit. Confirm each existing property's mode with the owner. Add **Archived** to Rooms.Status. Keep Maintenance separate. Verify unique space-free codes including archived rooms, one property per space and one space for each whole-property rental.
+3. Create **Rent Changes** with the seven fields below. Check the two Airtable-created reverse links, creation timestamps and field permissions. Never seed changes for existing agreements. Leave Monthly Rent, Health and existing formulas intact.
+
+| Field | Airtable setup |
+|---|---|
+| Effective Date | Primary date, date only |
+| Tenancy | Single link to Tenancies |
+| Type | Single select with Ongoing, One-off, Cancel and Restore |
+| Previous Amount, New Amount | Two AUD currency fields, two decimal places, full amounts |
+| Charge | Single link to Charges for One-off and Restore only |
+| Reason | Text, required for One-off and Restore |
+
+4. Review actual monthly baselines, due days, part-month bills, periodless bonds, legacy manual overrides, links, payment rollups and any external billing automation. Resolve ambiguous records before enabling writes. Health and any report reading Monthly Rent still show the original baseline. Effective rent comes from dated history. Check Airtable capacity, pagination and response times with representative data.
+5. Run `npm run check:schema` separately per base with its metadata reader, base ID and both table IDs below. With neither table ID the checker covers the original schema. The scheduled check uses its existing base and optional matching repository variables. Never put tokens, exports or detailed schema errors in CI logs.
+
+### Enable in order
+
+Use separate persistent Worker bindings for each environment (the existing Worker secret provisioning path works for these strings). Do not rely on a temporary shell export at deploy time. Verify values survive deployment. The scheduled GitHub schema check reads repository variables independently of Worker bindings.
+
+| Binding | Where to set it |
+|---|---|
+| RENT_CHANGES_TABLE_ID | Actual Rent Changes table ID on both Workers and for the upgraded schema check |
+| PROPERTIES_TABLE_ID | Actual Properties table ID on the payment Worker and for the upgraded schema check |
+| PORTFOLIO_ENABLED | Payment Worker only. Leave absent or false until ready, then set the string true |
+
+Deploy compatible code first. Configure the generator to read dated history. Configure both bot table IDs together to enable compatible room and payment checks. Verify generation against known future bills before enabling the command. Each run reads projected charge and history pages, skips existing rent periods and flags ambiguous records. Check the next scheduled run separately. The schedule stays on the 15th at 00:00 UTC. A push to main deploys staging automatically. Production still uses the manual approval workflow.
+
+After separate authorisation, enable management and add only `portfolio - Manage properties, rooms and rent` to the appropriate private Telegram menu, preserving its other commands and scopes. The Worker does not change the menu. Verify health, webhook authentication, private access and all five conversations on a phone with approved test records. Compare balances, IDs, receipts, scheduling, archiving and existing commands before promoting. Rehearse disabling management. The local emulator and mocked responses cannot establish live API timings, formula refresh or delivery.
+
+### Saving and recovery
+
+A private edit resumes with `/portfolio`. Use Back to correct input or Cancel to discard the unfinished operation. Previously confirmed items remain. Sessions expire one hour after their last KV write. Open a fresh menu after expiry. While saving, wait and inspect Airtable if delivery is uncertain. A stranded saving session may need to expire. Allow for KV propagation and per-key write limits on rapid taps.
+
+The existing per-user confirmation claim protects one operation from duplicate taps. Separate operations, manual edits and cron can still race. Airtable saves are sequential. On a partial or uncertain result stop, compare returned IDs and inspect the live records before trying anything again. A timeout may follow a successful create. Never replay the entire flow automatically.
+
+- If the property exists, open it and add only a verified missing space. Check renter, agreement, first charges and room before restarting an interrupted move-in.
+- For a rent edit, inspect the appended decision first, then each listed charge ID, due date, period, amount, payments and balance. Check for missing or duplicate bills. Resolve discrepancies manually before further edits. Restore a conflicting one-off before changing its schedule. Preserve earlier history and receipts.
+- For exposure, incorrect bills or lost functionality, set PORTFOLIO_ENABLED to false and remove the menu entry if authorised. This stops new portfolio interactions. Check in-flight saves and existing move-in handoffs separately. Retain both bot mappings and the compatible generator while archived rooms or dated changes exist. Do not roll billing back to baseline-only code. Obtain approval before restoring data.
+
+### Telegram timing limits
+
+The webhook allows 50 seconds. The bot reserves eight seconds for other work and checks elapsed time after fresh reads, before claiming a save. Each create gets one four-second attempt. Reads and patches can take 13 seconds with retries. A rent decision costs one create plus one patch per changed bill and one create per reviewed missing bill. Three patches plus the decision already exceed the 42-second allowance. Split only independent operations. Review oversized changes manually. No automatic queue runs later.
+
+A portfolio tap reads each needed table once per update, plus pagination. Home reads properties and rooms. A tenancy review can also read agreements, renters, history and charges. Receipts add payments. Serial calls are spaced within the update. Other requests can still cause throttling. A configured payment checks the bill, agreement and renter before one create. Move-out can read rooms, properties, agreements and charges before up to two patches. Move-in checks rooms, properties, agreements and renter matches before up to seven creates and one patch.
+
+The longest move-in leaves one second for revalidation under this conservative model. In the simulated clock tests the original maximum used 40.9 seconds of Airtable time. With parallel reads at 450 ms per page over two pages the upgraded path used 41.8 seconds. At 501 ms per page it refused before writing. Measure actual pages and latency on staging. If the largest move-in repeatedly cannot fit, review that case before enabling it. The timeout, retries and hosting remain unchanged.
+
 ## Staging deploy failed
 
 The staging deploy workflow is `.github/workflows/deploy-staging.yml`.

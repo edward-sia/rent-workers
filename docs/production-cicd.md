@@ -1,5 +1,7 @@
 # Production CI/CD
 
+For optional Telegram portfolio adoption, follow the [per-environment setup and rollback order](runbook.md#telegram-portfolio-rollout). Verify persistent Worker mappings before enabling management.
+
 Production deployment is intentionally manual and approval-gated.
 
 Unlike staging, production does not deploy automatically on every `main` push. Run `.github/workflows/deploy-production.yml` manually from `main` after the staging workflow has passed.
