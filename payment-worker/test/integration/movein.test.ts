@@ -186,7 +186,7 @@ describe('/movein', () => {
     expect(confirm).toContain(`${periodOf(start)} · ${start} · $1,500.00`);
     expect(confirm).toContain(`• Bond · ${start} · $1,500.00`);
     expect(confirm).not.toContain('currently Occupied');
-    expect(buttonData([lastReply(telegram)])).toEqual([expect.stringMatching(/^mi:confirm:[0-9a-f]{12}$/), 'mi:cancel']);
+    expect(buttonData([lastReply(telegram)])).toEqual([expect.stringMatching(/^mi:confirm:[0-9a-f]{12}$/), expect.stringMatching(/^mi:cancel:[0-9a-f]{12}$/)]);
 
     await telegramUpdate(callbackUpdate(9, confirmButton(telegram, 'mi:confirm')));
 
@@ -568,7 +568,7 @@ describe('/movein', () => {
     const telegram = stubTelegram(2);
     await seedSession(confirmSession(futureFirst()));
 
-    await telegramUpdate(callbackUpdate(81, 'mi:cancel'));
+    await telegramUpdate(callbackUpdate(81, `mi:cancel:${OP_ID}`));
 
     expect(String(lastReply(telegram).text)).toContain('Move-in cancelled');
     expect(await readSession()).toBeNull();

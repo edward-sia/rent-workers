@@ -9,6 +9,6 @@ import type { Env } from './types';
 export const AIRTABLE_TIMEOUT_MS = 4000;
 
 /** The Airtable client every bot handler uses. */
-export function airtableFor(env: Env): AirtableClient {
-  return new AirtableClient(env, { timeoutMs: AIRTABLE_TIMEOUT_MS });
+export function airtableFor(env: Env, beforeAttempt?: () => Promise<void>): AirtableClient {
+  return new AirtableClient(env, { timeoutMs: AIRTABLE_TIMEOUT_MS, beforeAttempt });
 }

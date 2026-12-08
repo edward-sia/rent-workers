@@ -1,5 +1,7 @@
-import { ChargeSchema, PaymentSchema, TABLES, TenancySchema } from '@rent/airtable-client';
+import { ChargeSchema, PaymentSchema, TABLES, TenancySchema, TenantSchema } from '@rent/airtable-client';
 import { Bot, InlineKeyboard, type Context } from 'grammy';
+import { portfolioEnabled, registerPortfolio } from './portfolio';
+import { markUpdateStart, boundedRead, fitsSave } from './budget';
 import { airtableFor } from './airtable';
 import { claimSave, confirmData, confirmPattern, newOpId } from './confirm';
 import {
@@ -54,6 +56,7 @@ function confirmationText(session: WizardSession): string {
   return (
     `📋 *Confirm Payment*\n\n` +
     `👤 *Tenant:*   ${escapeTelegramMarkdown(String(session.tenancyLabel))}\n` +
+    (session.tenantName ? `Linked renter · ${escapeTelegramMarkdown(session.tenantName)}\n` : '') +
     `🧾 *Charge:*   ${escapeTelegramMarkdown(String(session.chargeLabel))}\n` +
     `💰 *Amount:*   ${escapeTelegramMarkdown(formatAUD(session.amount ?? 0))}\n` +
     `💳 *Method:*   ${escapeTelegramMarkdown(String(session.method))}\n` +
@@ -93,7 +96,7 @@ async function askPaymentMethod(ctx: Context, env: Env, session: WizardSession, 
   else await ctx.reply(text, options);
 }
 
-export function createBot(env: Env): Bot {
+export function createBot(env: Env, startedAt?: number): Bot {
   const bot = new Bot(env.TELEGRAM_BOT_TOKEN, {
     botInfo: BOT_INFO,
     client: { fetch },
@@ -101,20 +104,25 @@ export function createBot(env: Env): Bot {
   const airtable = airtableFor(env);
 
   bot.use(async (ctx, next) => {
+    markUpdateStart(ctx, startedAt);
     if (String(ctx.from?.id) !== env.AUTHORIZED_USER_ID) {
-      await ctx.reply('⛔ Unauthorised');
+      if (ctx.callbackQuery && !ctx.chat) await ctx.answerCallbackQuery({ text: 'Unauthorised' });
+      else if (ctx.chat) await ctx.reply('⛔ Unauthorised');
       return;
     }
     await next();
   });
 
+  registerPortfolio(bot, env);
+  const help = HELP_TEXT + (portfolioEnabled(env) ? '\n/portfolio — Manage properties, rooms and rent in private chat' : '');
+
   bot.command(['start', 'help'], async (ctx) => {
-    await ctx.reply(HELP_TEXT, { parse_mode: 'Markdown' });
+    await ctx.reply(help, { parse_mode: 'Markdown' });
   });
 
   bot.command('cancel', async (ctx) => {
     await clearSession(ctx.from!.id, env.SESSION_KV);
-    await ctx.reply(`❌ Cancelled.\n\n${HELP_TEXT}`, { parse_mode: 'Markdown' });
+    await ctx.reply(`❌ Cancelled.\n\n${help}`, { parse_mode: 'Markdown' });
   });
 
   bot.command('reminder', async (ctx) => {
@@ -138,7 +146,7 @@ export function createBot(env: Env): Bot {
   registerMoveOut(bot, env);
 
   bot.command('pay', async (ctx) => {
-    await clearSession(ctx.from!.id, env.SESSION_KV);
+    if (!portfolioEnabled(env)) await clearSession(ctx.from!.id, env.SESSION_KV);
 
     const tenancies = await airtable.fetchAll(
       TABLES.TENANCIES,
@@ -150,6 +158,7 @@ export function createBot(env: Env): Bot {
     );
 
     if (tenancies.length === 0) {
+      if (portfolioEnabled(env)) await clearSession(ctx.from!.id, env.SESSION_KV);
       await ctx.reply('No active tenancies found.');
       return;
     }
@@ -163,13 +172,14 @@ export function createBot(env: Env): Bot {
       keyboard.text(`${tenancy.fields.Label}${tag}`, `tenancy:${tenancy.id}`).row();
     }
 
+    if (portfolioEnabled(env)) await setSession(ctx.from!.id, { flow: 'pay', step: 'idle' }, env.SESSION_KV);
     await ctx.reply('💰 *Which tenant is paying?*', {
       parse_mode: 'Markdown',
       reply_markup: keyboard,
     });
   });
 
-  bot.callbackQuery(/^tenancy:(.+)$/, async (ctx) => {
+  bot.callbackQuery(/^tenancy:(rec[A-Za-z0-9_-]+)$/, async (ctx) => {
     const tenancyId = ctx.match[1];
     if (!tenancyId) return;
     await ctx.answerCallbackQuery();
@@ -178,11 +188,28 @@ export function createBot(env: Env): Bot {
       TABLES.TENANCIES,
       TenancySchema,
       {
-        fields: ['Label'],
+        fields: env.RENT_CHANGES_TABLE_ID ? ['Label', 'Tenant'] : ['Label'],
         filterByFormula: `RECORD_ID() = "${tenancyId}"`,
       },
     );
-    const tenancyLabel = tenancyRecords[0]?.fields.Label ?? tenancyId;
+    const selected = tenancyRecords.find(row => row.id === tenancyId)?.fields;
+    const tenancyLabel = selected?.Label ?? tenancyId;
+    let tenantId: string | undefined;
+    let tenantName: string | undefined;
+    if (env.RENT_CHANGES_TABLE_ID) {
+      const links = selected?.Tenant;
+      tenantId = links?.length === 1 ? links[0] : undefined;
+      if (tenantId && /^rec[A-Za-z0-9_-]+$/.test(tenantId)) {
+        const tenants = await airtable.fetchAll(TABLES.TENANTS, TenantSchema, {
+          fields: ['Name'], filterByFormula: `RECORD_ID() = "${tenantId}"`,
+        });
+        tenantName = tenants.find(row => row.id === tenantId)?.fields.Name;
+      }
+      if (!tenantName) {
+        await ctx.reply('Check the linked tenant in Airtable before using /pay.');
+        return;
+      }
+    }
 
     const allCharges = await airtable.fetchAll(
       TABLES.CHARGES,
@@ -217,6 +244,7 @@ export function createBot(env: Env): Bot {
       step: 'select_charge',
       tenancyId,
       tenancyLabel,
+      tenantId, tenantName,
     }, env.SESSION_KV);
 
     await ctx.editMessageText(
@@ -353,12 +381,59 @@ export function createBot(env: Env): Bot {
       return;
     }
 
+    // A portfolio adjustment may have changed the selected bill since the preview.
+    // Keep this check active even when new management actions are switched off.
+    let linkedName: string | undefined;
+    if (env.RENT_CHANGES_TABLE_ID) {
+      try {
+        const chargeId = session.chargeId;
+        const tenancyId = session.tenancyId;
+        if (!tenancyId || !/^rec[a-zA-Z0-9_-]+$/.test(chargeId) || !/^rec[a-zA-Z0-9_-]+$/.test(tenancyId)) {
+          await ctx.editMessageText(PAY_EXPIRED);
+          return;
+        }
+        const [charges, tenancies] = await boundedRead(ctx, () => Promise.all([
+          airtable.fetchAll(TABLES.CHARGES, ChargeSchema, {
+            fields: ['Label', 'Balance', 'Tenancy', 'Status'], filterByFormula: `RECORD_ID() = "${chargeId}"`,
+          }),
+          airtable.fetchAll(TABLES.TENANCIES, TenancySchema, {
+            fields: ['Label', 'Tenant'], filterByFormula: `RECORD_ID() = "${tenancyId}"`,
+          }),
+        ]));
+        const charge = charges.find(row => row.id === chargeId)?.fields;
+        if (charge?.Tenancy?.length !== 1 || charge.Tenancy[0] !== tenancyId ||
+            charge.Status === 'Paid' || !(charge.Balance && charge.Balance > 0) ||
+            charge.Balance !== session.chargeBalance || charge.Label !== session.chargeLabel) {
+          await clearSession(userId, env.SESSION_KV);
+          await ctx.editMessageText('This bill changed. Nothing was saved. Use /pay to review the current balance.');
+          return;
+        }
+        const links = tenancies.find(row => row.id === tenancyId)?.fields.Tenant;
+        if (links?.length !== 1 || !/^rec[a-zA-Z0-9_-]+$/.test(links[0]!)) throw Error('Invalid tenant link');
+        const tenants = await boundedRead(ctx, () => airtable.fetchAll(TABLES.TENANTS, TenantSchema, {
+          fields: ['Name'], filterByFormula: `RECORD_ID() = "${links[0]}"`,
+        }));
+        linkedName = tenants.find(row => row.id === links[0])?.fields.Name;
+        if (links[0] !== session.tenantId || linkedName !== session.tenantName ||
+            tenancies.find(row => row.id === tenancyId)?.fields.Label !== session.tenancyLabel) {
+          await clearSession(userId, env.SESSION_KV);
+          await ctx.editMessageText('The linked renter or agreement changed. Nothing was saved. Review it with /pay.');
+          return;
+        }
+        if (!linkedName || !fitsSave(ctx, 1, 0)) throw Error('Cannot verify payment');
+      } catch (error) {
+        logAirtableFailure('pay', 'verify payment', error);
+        await ctx.reply('Could not verify this payment. Nothing was saved. Check Airtable or try Confirm again.');
+        return;
+      }
+    }
+
     // Only one tap per operation gets past this, even when two arrive at once.
     if (!(await claimSave(ctx, env, opId, 'pay', PAY_SAVING))) return;
     await setSession(userId, { ...session, step: 'saving' }, env.SESSION_KV);
 
     try {
-      const namePart = session.tenancyLabel?.split(' ').slice(1).join(' ')
+      const namePart = linkedName ?? session.tenancyLabel?.split(' ').slice(1).join(' ')
         ?? session.tenancyLabel
         ?? '';
       const label = `${namePart} ${session.date} ${formatAUD(session.amount)}`;
@@ -447,7 +522,7 @@ export function createBot(env: Env): Bot {
       return;
     }
 
-    await ctx.reply(HELP_TEXT, { parse_mode: 'Markdown' });
+    await ctx.reply(help, { parse_mode: 'Markdown' });
   });
 
   return bot;

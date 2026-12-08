@@ -63,3 +63,24 @@ describe('timeouts', () => {
     expect(MOVE_IN_CONFIRM_WORST_CASE_MS + OTHER_CALLS_ALLOWANCE_MS).toBeLessThanOrEqual(WEBHOOK_TIMEOUT_MS);
   });
 });
+
+it('charges elapsed time, each create and each retried patch against the same update', async () => {
+  const { markUpdateStart, fitsSave, boundedRead, ReadDeadlineError } = await import('../src/budget');
+  const ctx = {} as import('grammy').Context;
+  vi.useFakeTimers();
+  try {
+    markUpdateStart(ctx);
+    vi.advanceTimersByTime(1000);
+    expect(fitsSave(ctx, 7, 1)).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(fitsSave(ctx, 7, 1)).toBe(false);
+    expect(fitsSave(ctx, 0, 2)).toBe(true);
+    vi.advanceTimersByTime(15_000);
+    expect(fitsSave(ctx, 0, 2)).toBe(false);
+    const timeout = expect(boundedRead(ctx, () => new Promise(() => {}))).rejects.toBeInstanceOf(ReadDeadlineError);
+    await vi.advanceTimersByTimeAsync(26_000);
+    await timeout;
+  } finally {
+    vi.useRealTimers();
+  }
+});

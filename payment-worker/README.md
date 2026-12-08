@@ -2,6 +2,14 @@
 
 Cloudflare Worker running a single-operator Telegram bot for recording tenant rent payments, moving tenants in, and moving tenants out in Airtable.
 
+## My Portfolio
+
+Once enabled, open `/portfolio` in the authorised owner's private chat. Choose a property, then a space or tenancy. Add a whole property with its rental space, or add rooms and units one at a time. Rename a property, edit a code or default rent, archive a vacant space or restore it. Move tenant in opens the existing wizard with the room selected. A move-out frees the room that day. Billing still includes the end date.
+
+Change rent sets a rate from a regular due date. Adjust one bill replaces one eligible unpaid amount. Review the affected bills before confirming. Rent changes shows history and lets you replace or cancel a future rate. Restore an adjusted bill to its scheduled amount with a reason. Tenancy records includes receipts and former debt remains payable via `/pay`.
+
+Reopen the command to resume an edit within the one-hour session. Cancel leaves completed saves intact. Check Airtable after an uncertain save. See [configuration, limits and recovery](../docs/runbook.md#telegram-portfolio-rollout).
+
 ## Architecture
 
 ```mermaid

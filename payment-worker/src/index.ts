@@ -8,6 +8,7 @@ export { ConfirmLock } from './confirm-lock';
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    const startedAt = Date.now();
     const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/health') {
       return Response.json({
@@ -23,7 +24,7 @@ export default {
     const denied = requireWebhookSecret(request, env.TELEGRAM_WEBHOOK_SECRET);
     if (denied) return denied;
 
-    const bot = createBot(env);
+    const bot = createBot(env, startedAt);
     const handler = webhookCallback(bot, 'cloudflare-mod', { timeoutMilliseconds: WEBHOOK_TIMEOUT_MS });
     return handler(request);
   },

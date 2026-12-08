@@ -188,7 +188,7 @@ describe('/moveout', () => {
     expect(text).not.toContain('Someone Else');
     expect(text).not.toContain('Old Rent');
     expect(text).toContain('$200.00');
-    expect(buttonData([confirm])).toEqual([expect.stringMatching(/^mo:confirm:[0-9a-f]{12}$/), 'mo:cancel']);
+    expect(buttonData([confirm])).toEqual([expect.stringMatching(/^mo:confirm:[0-9a-f]{12}$/), expect.stringMatching(/^mo:cancel:[0-9a-f]{12}$/)]);
     expect((await readSession()).step).toBe('mo_confirm');
   });
 
@@ -416,7 +416,7 @@ describe('/moveout', () => {
     const telegram = stubTelegram(2);
     await seedSession({ ...CONFIRM_SESSION, endDate: melbourneDateISO() });
 
-    await telegramUpdate(callbackUpdate(95, 'mo:cancel'));
+    await telegramUpdate(callbackUpdate(95, `mo:cancel:${OP_ID}`));
 
     expect(String(lastReply(telegram).text)).toContain('cancelled');
     expect(await readSession()).toBeNull();
