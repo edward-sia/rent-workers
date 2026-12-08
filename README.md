@@ -37,4 +37,6 @@ Run `npm run test:walkthrough` to replay the [11 Telegram walkthroughs and three
 
 - Worker setup and local development: [Monthly rent job](./charge-generator/README.md) · [Telegram bot](./payment-worker/README.md)
 - Shared code: [Rent and tenancy rules](./packages/tenancy/) · [Airtable client](./packages/airtable-client/)
+A merge to `main` deploys staging. Release production separately with the manual GitHub Actions workflow after checking the same revision in staging. Automatic Cloudflare production deployment is disabled.
+
 - Deployment and troubleshooting: [Staging](./docs/staging-cicd.md) · [Production](./docs/production-cicd.md) · [Runbook](./docs/runbook.md)

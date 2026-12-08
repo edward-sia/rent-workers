@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status** — Approved 8 December 2026. Local implementation is on `codex/telegram-portfolio` from `c6e6dfb`. Staging schema adoption is complete. The first branch deployment left management off after a read-only billing preview found an older cross-month bill blocking a future charge. The approved correction tolerates only historical period and due-month differences. Compare all three January charges with the original preview before enabling staging. Keep PR #26 open because a separate Cloudflare trigger can deploy the production generator on merge.
+**Status on 9 December 2026** — Staging is enabled and the owner reported completing the phone walkthrough. The [production rollout below](#production-rollout-for-review) is proposed. Keep PR #26 open pending the billing correction and review. No production application release or data adoption has been approved.
 
 ### Local implementation record
 
@@ -11,7 +11,7 @@
 - The navigation, room handoff, payment recheck and rent review share a bot session, so they landed together. Conversation fixtures are consolidated in `payment-worker/test/integration/portfolio.test.ts` and `payment-worker/test/handoff.test.ts`. Portfolio buttons carry an expiring screen token and choice index. The operation ID stays in the corresponding server-side session. Serial portfolio reads use selected columns and may page through a whole table in this single-owner base. Verify capacity before expanding usage. Move-in and move-out Cancel buttons also identify their review.
 - Local checks use simulated Telegram, Airtable and Worker services. They cover the five journeys, duplicate submissions, interrupted creates, changed links and balances, and the regular rent example. The schema checker accepts optional IDs through the existing scheduled workflow. No credentials or live records are required for tests.
 - **Verified locally on 8 December.** At `330210c`, all 493 tests passed across 41 files. Workspace and script type checks, lint, whitespace checks and both Workers’ default, staging and production dry builds passed. The independent reviewer rechecked the fixes for broken links, changed renter identity, stale buttons and navigation. The installed emulator fell back to its supported 2024-12-30 compatibility date. Verify the configured runtime on staging. Existing dependency audit findings remain outside this change.
-- **Before enabling** verify the actual bases and each rental mode, external reports and automation, formula refresh, realistic page counts, KV timing and phone behaviour. Three bill patches plus a rent decision cannot fit one confirmation. The largest move-in can also refuse after slow reads. Review these cases on staging. The existing per-user confirmation claim and retries remain in place. There is no shared writer lock or background queue.
+- **Before production** verify the actual bases and each rental mode, external reports and automation, formula refresh, realistic page counts, KV timing and phone behaviour. Three bill patches plus a rent decision cannot fit one confirmation. The largest move-in can also refuse after slow reads. Review these cases on staging. The existing per-user confirmation claim and retries remain in place. There is no shared writer lock or background queue.
 
 Checked items below describe local outcomes. Suggested filenames and commit boundaries in the original task descriptions are retained for context. Live work stays open.
 
@@ -209,14 +209,44 @@ git diff --check
 
 ### Task 10. Staging, adoption and release
 
-**Separate authorisation required.** These are future operational steps. A successful build does not prove live Telegram delivery, authentication, formulas or timing.
+### Completed on staging
 
-- [ ] Recheck the existing auto-staging trigger before merge. Keep management unavailable until compatible readers and schema are verified. Agree on the smallest way to disable new management writes without disabling correct billing for already-managed agreements.
-- [x] Staging snapshot taken and restore control verified. No restore was performed. Applied Rental Mode, Archived and Rent Changes. Verified schema, links, record IDs, values and formulas against the original base. Set the existing property to By room and left history empty.
-- [ ] With explicit permission for staging messages, use the staging bot on a phone. Walk through all five spec conversations. Test unauthorised and non-private entry using synthetic fixtures or an approved test chat. Verify long lists, date boundaries, partial saves, balances, receipts, payment and reminder regressions. Compare next-generation previews and rehearse rollback.
-- [ ] Before production, present the exact schema and mode changes, staging evidence, timing results and rollback plan. Obtain approval for the reviewed changes, deployment and menu update. Snapshot production. Avoid concurrent manual writes and the monthly run window during adoption. Compare counts, links, balances and next bills before and after. Stop on unexplained differences.
-- [ ] Release through the existing manual production workflow. Enable rate-aware generation before accepting new rate changes. Add only `/portfolio` to the appropriate Telegram command menu while preserving existing entries and scopes. Menu visibility never grants access. Verify existing health and webhook checks. Use only authorised live actions. Report the next scheduled run as pending until observed.
-- [ ] On exposure, incorrect balances, duplicates, timeout regressions or lost bot functionality, disable new management writes, preserve receipts and manually reconcile affected records. Remove the menu entry if necessary. Keep readers that understand Archived and Rent Changes while those records exist. Never silently restore older billing logic over a changed schedule. Require approval before restoring data.
+- [x] Took a staging snapshot and verified that Airtable offered restoration. No restore was performed. Applied the agreed schema, checked links and original records, set the property to By room and started with empty rent history.
+- [x] Deployed both Workers from the feature branch. Matched all three projected January bills, enabled dated pricing and private management, verified the owner menu and received the owner's phone test report.
+- [x] Automated the eleven walkthrough cases and three repeated generation scenarios. GitHub ran 514 passing tests at `3b0af79`. External service behaviour still needs live checks.
+- [x] Disabled Cloudflare automatic production deployment and retained branch previews. Verified all four active Worker versions were unchanged. See [release controls](../../production-cicd.md). No merge was used to test this setting.
+
+### Production rollout for review
+
+**Hold production.** A read-only comparison using the production bot's base and empty simulated history found one missing January charge. One paid historical Bond carries the same period as paid Rent. The candidate rejects that tenancy. Omitting the historical bond from rent coverage in memory restored exact agreement. No live records were changed. Keep record identities and amounts out of shared evidence.
+
+#### 1. Proposed correction, subject to approval
+
+- [ ] Add failing cases to `packages/tenancy/test/rates.test.ts` and `charge-generator/test/integration/scheduled.test.ts`. Use fictional paid Rent and Bond rows sharing a past period. Verify generation and future edits succeed, old debt and receipts remain untouched, and a second run creates nothing.
+- [ ] In `packages/tenancy/src/rates.ts` and `charge-generator/src/charges.ts`, exclude explicitly typed historical bonds from rent coverage when both their valid period and due month precede the relevant window. Keep them visible in records and payment calculations. Keep new bonds periodless. Preserve checks for duplicate rent, uncertain links, ambiguous current or future periods, and invalid rent decisions. No data cleanup or new bond workflow.
+- [ ] Run the focused cases, walkthrough, full tests, type checks, lint and dry builds. Review the diff, update the PR and redeploy the branch to staging. Verify menu, permissions, payment and room browsing. Rehearse disabling management while retaining pricing.
+- [ ] Compare the unmodified candidate with the current generator using the same read-only production inputs. Intercept every write and notification. Require identical tenancy links, periods, dates, amounts, types and labels, zero errors and no duplicate creates on replay. Recalculate expectations if data or the target month changes.
+
+#### 2. Merge and verify staging after approval
+
+- [ ] Check the reviewed PR SHA, passing checks and disabled Cloudflare production trigger. Ensure the staging Telegram queue is empty. Merge only after approval. A merge automatically deploys staging.
+- [ ] Wait for CI and staging on the merged SHA. Verify both staging versions, persistent mappings, health, webhook, private menu and a read-only portfolio visit. Check both production versions remain unchanged. Stop on drift.
+
+#### 3. Prepare production after explicit approval
+
+- [ ] Avoid concurrent edits and the 15th at 00:00 UTC generation window. Finish active bot tasks. Record Worker versions, bindings, schedule, webhook, menus and rollback values. Snapshot the production base, verify the restore option and capture counts, links, balances, formulas and upcoming bills.
+- [ ] Apply only Rental Mode, Archived and the seven-field Rent Changes table with its two reciprocal links. Set all four confirmed properties to By room. Start with empty history. Preserve existing records and formulas. Check reports that read the original Monthly Rent baseline.
+- [ ] Verify the actual production table IDs, link targets, token access and schema. The generator base binding is masked. Confirm its configured destination through trusted provisioning records or explicitly set the verified production base during the approved configuration step. Never copy staging IDs. Recheck the billing comparison against the actual new table.
+- [ ] Confirm the nightly schema check targets the intended base before setting its two repository variables. Verify the upgraded check without exposing private field details.
+
+#### 4. Release, enable and observe
+
+- [ ] Dispatch the manual GitHub production workflow for the reviewed main revision with management off. Check the SHA, tests, deployments, Cloudflare Access health probes and webhook. The two Worker releases are sequential. Stop and inspect both versions on partial failure.
+- [ ] Set the generator's production Rent Changes mapping first. Then set both production bot table mappings together. Verify compatible readers, the unchanged cron, and the exact billing preview from the deployed bundle. Leave management off on any discrepancy.
+- [ ] Enable `PORTFOLIO_ENABLED=true` only on the production bot. Mirror staging's eight shortcuts in the owner's private menu, preserving other entries and scopes. Verify help, portfolio, existing room details, reminders and the payment picker without confirming a real transaction.
+- [ ] Compare IDs, balances, receipts, links and upcoming bills with the snapshot. Report the next real scheduled run as pending until observed. After it runs, compare created and skipped bills and check for duplicates. Never invoke the live generation endpoint for a preview.
+
+**Recovery.** Disable management, restore the previous private menu and inspect in-flight operations. Before any new rent decisions or archives, restore the previous compatible versions if necessary. Once these records exist, retain compatible readers and mappings. Pause further release actions and reconcile uncertain writes individually. Obtain separate approval before restoring data. See the [runbook](../../runbook.md#telegram-portfolio-rollout).
 
 ## Coverage and review gate
 
