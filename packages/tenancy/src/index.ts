@@ -5,3 +5,5 @@ export * from './charge-window';
 export * from './move-in';
 export * from './move-out';
 export * from './bond';
+export * from './occupancy';
+export * from './rates';

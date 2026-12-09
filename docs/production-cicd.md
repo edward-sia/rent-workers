@@ -1,17 +1,24 @@
 # Production CI/CD
 
-Production deployment is intentionally manual and approval-gated.
+For optional Telegram portfolio adoption, follow the [per-environment setup and rollback order](runbook.md#telegram-portfolio-rollout). Verify persistent Worker mappings before enabling management.
 
-Unlike staging, production does not deploy automatically on every `main` push. Run `.github/workflows/deploy-production.yml` manually from `main` after the staging workflow has passed.
+## Release controls
 
-## GitHub Environment: `production`
+Use GitHub Actions for production releases. A push to `main` runs CI and deploys staging. After explicit release approval, dispatch `deploy-production.yml` on the same tested `main` revision with the input `deploy-production`. Check the run SHA against the approved staging SHA. Stop if main advances. The workflow repeats tests and dry builds before either production deployment. It does not check the staging result itself.
 
-Create a GitHub Environment named `production`.
+**Cloudflare automatic production deployment was disabled on 9 December 2026.** This setting lives in Workers Builds outside the repository. Verify it before merging, especially after reconnecting the repository.
 
-Recommended protection:
+| Worker or branch | Expected configuration |
+|---|---|
+| Production charge generator, main | The rule named `Production disabled - GitHub Actions only` excludes all paths (`*`). Its deploy command is `echo Use GitHub Actions`. Keep the build command limited to the dry build. |
+| Charge generator, other branches | Preview rule excludes main and runs `npx wrangler versions upload`. This uploads a version without routing production traffic to it. |
+| Payment bot and staging Workers | No separate Cloudflare production deploy trigger. |
 
-- Required reviewers: enabled.
-- Deployment branches: `main` only.
+Cloudflare can bypass [path filtering](https://developers.cloudflare.com/workers/ci-cd/builds/build-watch-paths/) for some pushes. The harmless deploy command prevents such a build from releasing the Worker. Verify that active production versions stay unchanged after merging. The monthly billing cron remains independent of code deployment.
+
+## GitHub environment
+
+The production environment allows the `main` branch only. As checked on 9 December 2026, it has no required reviewer. The manual dispatch and typed input are the release decision. GitHub will proceed without a second approval unless reviewers are configured later.
 
 Set these environment secrets:
 
@@ -120,7 +127,7 @@ From GitHub Actions:
 2. Choose `Run workflow`.
 3. Select branch `main`.
 4. Enter `deploy-production`.
-5. Approve the `production` environment deployment.
+5. Confirm the run is on the reviewed SHA. If environment reviewers are configured, obtain their approval. Monitor both deploy steps, health checks and webhook verification.
 
 From the GitHub CLI:
 
@@ -141,4 +148,4 @@ npm run build:staging
 npm run build:production
 ```
 
-`npm run deploy:production` deploys both production Workers from a local machine if Cloudflare auth is available. Prefer the GitHub workflow for auditable production releases.
+Direct Wrangler or local production deployment can bypass GitHub checks. Use the GitHub workflow for releases. Access for direct configuration and recovery remains unchanged.

@@ -11,7 +11,7 @@ Use the same repo conventions as `AGENTS.md`.
 - Keep timeout recovery in `packages/airtable-client`, including response-body reads. GET and PATCH can retry. Send POST only once.
 - Follow `payment-worker/AGENTS.md` for the fields allowed in reminder timeout warnings and slow-command timing records.
 - `/movein` and `/moveout` live in `payment-worker/src/movein.ts` and `moveout.ts`.
-- `/movein` records the bond as a Charges record with `Type` = `Bond` and no `Period`, written last. Never give it a `Period`: the charge generator would count it as that month's rent.
+- `/movein` records the bond as a Charges record with `Type` = `Bond` and no `Period`, written last. Keep new bonds periodless. Exclude a legacy Bond with a period from rent coverage only when its link is valid and both its period and due month are valid and strictly earlier than the relevant month. Keep its record, balance and receipts intact.
 - A Confirm's Airtable writes must fit inside the 50 s webhook timeout. Update `payment-worker/src/budget.ts` when a Confirm gains an Airtable call.
 - Keep `/reminder` output charge-level and due-date sorted when changing its filtering, grouping, or formatting.
 - For staging CI/CD, read `docs/staging-cicd.md` before changing GitHub Actions, Wrangler environments, or Cloudflare secrets.
@@ -20,3 +20,9 @@ Use the same repo conventions as `AGENTS.md`.
 - Verify with `npm run typecheck`, `npm run lint`, `npm run test`, `npm run build`, `npm run build:staging`, and `npm run build:production` when the change touches deployment config.
 
 Keep schema-check reports in GitHub Actions and Discord limited to a fixed description and the HTTP status when available. Field-level drift details belong in local output.
+
+Run `npm run test:walkthrough` for the offline Telegram rental lifecycle and January generator checks. Keep it discoverable by the root test suite. When a flow changes, update its numbered assertions and the [walkthrough coverage](docs/runbook.md#automated-portfolio-walkthrough). Never use live credentials or records in these tests.
+
+Use the shared `validateBillPeriod` rule for cross-month bills. Leave historical records alone. Use the manual GitHub Actions production workflow from the verified main revision after explicit release approval. Keep the Cloudflare production deploy trigger disabled. Check the [release controls](docs/production-cicd.md) before merging. For staging alone, dispatch the staging workflow on the reviewed branch.
+
+Keep `/portfolio` private and opt-in. Share due-date pricing in `packages/tenancy` between Telegram reviews and generation. Preserve Monthly Rent as the baseline and keep compatible readers active when management is disabled. See [rollout and recovery](docs/runbook.md#telegram-portfolio-rollout).

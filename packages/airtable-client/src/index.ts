@@ -1,10 +1,12 @@
-export { TABLES, type TableId } from './tables';
+export { TABLES, portfolioTables, rentChangesTable, type TableId, type PortfolioTableEnv } from './tables';
 export {
   TenancySchema, type Tenancy,
   ChargeSchema,  type Charge,
   PaymentSchema, type Payment,
   RoomSchema,    type Room,
   TenantSchema,  type Tenant,
+  PropertySchema, type Property,
+  RentChangeSchema, type RentChange, toRentChange,
 } from './schemas';
 export { formulaString } from './formula';
 export {

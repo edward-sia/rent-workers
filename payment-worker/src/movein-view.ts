@@ -20,6 +20,11 @@ export interface MoveIn {
   roomId: string;
   roomCode: string;
   roomOccupied: boolean;
+  property?: string;
+  lastEnd?: string;
+  vacantDays?: number;
+  statusToday?: 'Occupied' | 'Vacant';
+  keepStatus?: boolean;
   tenantId?: string;
   tenantName: string;
   tenantNotes?: string;
@@ -54,6 +59,22 @@ export function existingTenantPrompt(env: Env, name: string, tenantId: string): 
       'Use that record, or create a new tenant?',
     keyboard: new InlineKeyboard().text('Use existing', 'mi:tenant:existing').text('Create new', 'mi:tenant:new'),
   };
+}
+
+export function matchingTenantPrompt(env: Env, name: string, ids: string[], page: number): Prompt | undefined {
+  const size = 8;
+  const offset = page * size;
+  if (offset < 0 || offset >= ids.length) return;
+  const keyboard = new InlineKeyboard();
+  const links = ids.slice(offset, offset + size).map((id, index) => {
+    const number = offset + index + 1;
+    keyboard.text(`Use tenant ${number}`, `mi:tenant:id:${id}`).row();
+    return link(env, TABLES.TENANTS, id, `Open tenant ${number}`);
+  });
+  if (page > 0) keyboard.text('Previous', `mi:matches:${page - 1}`);
+  if (offset + size < ids.length) keyboard.text('Next', `mi:matches:${page + 1}`);
+  keyboard.row().text('Create new', 'mi:tenant:new');
+  return { text: [`Several tenants match ${esc(name)}. Check their records before choosing.`, ...links].join('\n'), keyboard };
 }
 
 export function notesPrompt(name: string): Prompt {
@@ -134,7 +155,7 @@ export function confirmPrompt(
     text: notice ? `${notice}\n\n${text}` : text,
     keyboard: new InlineKeyboard()
       .text('✅ Confirm', confirmData('mi:confirm', opId))
-      .text('❌ Cancel', 'mi:cancel'),
+      .text('❌ Cancel', confirmData('mi:cancel', opId)),
   };
 }
 
@@ -142,7 +163,13 @@ function confirmText(env: Env, moveIn: MoveIn, plan: PlannedCharge[]): string {
   const code = esc(moveIn.roomCode);
   const name = esc(moveIn.tenantName);
   const lines = ['📋 *Confirm Move-In*', ''];
-  if (moveIn.roomOccupied) {
+  if (moveIn.property) lines.push(`🏠 *Property:* ${esc(moveIn.property)}`);
+  if (moveIn.lastEnd) {
+    lines.push(`Last move-out ${esc(moveIn.lastEnd)} · ${moveIn.vacantDays} full vacant days`);
+    if (moveIn.lastEnd === moveIn.startDate) {
+      lines.push('⚠️ *Same-day handover.* Resolve overlapping rent manually before confirming. Previous bills stay unchanged.');
+    }
+  } else if (moveIn.roomOccupied) {
     lines.push(`⚠️ ${code} is currently Occupied. Check that the last tenancy has ended.`, '');
   }
 
@@ -167,7 +194,9 @@ function confirmText(env: Env, moveIn: MoveIn, plan: PlannedCharge[]): string {
   } else {
     lines.push('', '🔒 *Bond:* none');
   }
-  lines.push('', `🚪 Room ${code} will be marked *Occupied*.`);
+  lines.push('', moveIn.statusToday
+    ? `🚪 Room ${code} today · *${moveIn.statusToday}*. Occupancy follows the agreement dates.`
+    : `🚪 Room ${code} will be marked *Occupied*.`);
   return lines.join('\n');
 }
 

@@ -1,10 +1,7 @@
 import { requireBearer } from './auth';
-import { generateCharges } from './charges';
+import { generateCharges, type ChargesEnv } from './charges';
 
-export interface Env {
-  AIRTABLE_TOKEN: string;
-  AIRTABLE_BASE_ID: string;
-  DISCORD_WEBHOOK_URL: string;
+export interface Env extends ChargesEnv {
   RUN_TOKEN: string;
 }
 

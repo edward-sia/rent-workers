@@ -82,12 +82,13 @@ const SAVING = [
 // Every button the bot sends, except the two that start a new operation on purpose:
 // `/pay`'s tenant list (`tenancy:`) and `/movein`'s room list (`mi:r:`).
 const BUTTONS = [
+  'pf:0123456789ab:0', 'mi:matches:0', 'mi:matches:1', 'mi:tenant:id:recOne',
   'charge:recC1', 'full:recC1:1650', 'method:Cash', 'method:Bank Transfer', 'date:2026-05-01', 'date:manual', 'back:pay',
   `confirm:yes:${OP_ID}`, 'confirm:no',
   'mi:tenant:existing', 'mi:tenant:new', 'mi:notes:skip', 'mi:rent:default', 'mi:s:today', 'mi:s:next1',
   'mi:s:manual', 'mi:f:regular', 'mi:f:part', 'mi:amt:suggested', 'mi:bond:suggested', 'mi:bond:none',
-  `mi:confirm:${OP_ID}`, 'mi:cancel',
-  'mo:t:recT1', 'mo:d:today', 'mo:d:eom', 'mo:d:manual', `mo:confirm:${OP_ID}`, 'mo:cancel',
+  `mi:confirm:${OP_ID}`, 'mi:cancel', `mi:cancel:${OP_ID}`,
+  'mo:t:recT1', 'mo:d:today', 'mo:d:eom', 'mo:d:manual', `mo:confirm:${OP_ID}`, 'mo:cancel', `mo:cancel:${OP_ID}`,
 ];
 const TEXTS = ['1650', '2026-05-01', 'Sun Peng'];
 

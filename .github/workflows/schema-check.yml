@@ -18,6 +18,8 @@ jobs:
       - id: check
         env:
           AIRTABLE_TOKEN: ${{ secrets.AIRTABLE_TOKEN }}
+          PROPERTIES_TABLE_ID: ${{ vars.PROPERTIES_TABLE_ID }}
+          RENT_CHANGES_TABLE_ID: ${{ vars.RENT_CHANGES_TABLE_ID }}
           AIRTABLE_BASE_ID: ${{ secrets.AIRTABLE_BASE_ID }}
         run: npm run --silent check:schema -- --github-actions >/dev/null 2>&1
       - name: Report schema check

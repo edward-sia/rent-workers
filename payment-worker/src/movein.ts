@@ -1,4 +1,8 @@
 import {
+  type AirtableRecord,
+  type Tenancy,
+  PropertySchema,
+  portfolioTables,
   ChargeSchema,
   formulaString,
   type Room,
@@ -12,6 +16,8 @@ import {
   buildRentCharge,
   checkStartDate,
   dueDayFor,
+  occupancy,
+  vacantDays,
   partMonthAmount,
   planMoveInCharges,
   suggestedBond,
@@ -21,6 +27,7 @@ import {
 } from '@rent/tenancy';
 import { Bot, InlineKeyboard, type Context } from 'grammy';
 import { airtableFor } from './airtable';
+import { boundedRead, fitsSave } from './budget';
 import { claimSave, confirmPattern, newOpId } from './confirm';
 import {
   escapeTelegramMarkdown as esc,
@@ -41,6 +48,7 @@ import {
   firstPaymentPrompt,
   isFirstOfMonth,
   link,
+  matchingTenantPrompt,
   type MoveIn,
   notesPrompt,
   partAmountPrompt,
@@ -87,6 +95,103 @@ async function sessionAt(ctx: Context, env: Env, step: WizardStep): Promise<Wiza
 
 function roomChoice(room: Room): SessionChoice {
   return { label: room.Code, defaultRent: room['Default Rent'], occupied: room.Status === 'Occupied' };
+}
+
+type Agreement = AirtableRecord<Tenancy>;
+
+/** A new agreement has no end, so it must follow every linked agreement. */
+export function canStartMoveIn(status: string | undefined, linked: Agreement[], start?: string): boolean {
+  return status !== 'Maintenance' && status !== 'Archived' && linked.every(({ fields }) => {
+    const from = fields['Start Date'];
+    const end = fields['End Date'];
+    return fields.Room?.length === 1 && !!from && !!end && parseDate(from) === from && parseDate(end) === end
+      && from <= end && (!start || end <= start);
+  });
+}
+
+/** Both wizards resolve the room by ID. Never derive its current code from an old bill or agreement. */
+export async function readRooms(env: Env) {
+  const client = airtableFor(env);
+  const [rooms, agreements, properties] = await Promise.all([
+    client.fetchAll(TABLES.ROOMS, RoomSchema, { fields: [...ROOM_FIELDS, 'Property'] }),
+    client.fetchAll(TABLES.TENANCIES, TenancySchema, {
+      fields: ['Label', 'Start Date', 'End Date', 'Room', 'Tenant', 'Balance'],
+    }),
+    client.fetchAll(portfolioTables(env)!.PROPERTIES, PropertySchema, { fields: ['Name', 'Rental Mode'] }),
+  ]);
+  return { rooms, agreements, properties };
+}
+
+type Rooms = Awaited<ReturnType<typeof readRooms>>;
+
+function available(data: Rooms, roomId: string) {
+  const room = data.rooms.find(r => r.id === roomId);
+  const property = data.properties.find(p => p.id === room?.fields.Property?.[0]);
+  if (!room || !property || room.fields.Property?.length !== 1) return;
+  if (data.rooms.some(r => r.id !== roomId && r.fields.Code.trim().toLowerCase() === room.fields.Code.trim().toLowerCase())) return;
+  const linked = data.agreements.filter(a => a.fields.Room?.includes(roomId)).sort((a, b) => a.id.localeCompare(b.id));
+  if (!canStartMoveIn(room.fields.Status, linked)) return;
+  const today = melbourneDateISO();
+  const occupied = linked.some(({ fields }) => occupancy(fields['Start Date']!, fields['End Date'], today) === 'occupied');
+  const lastEnd = linked.map(a => a.fields['End Date']!).sort().at(-1);
+  return { room, property, linked, occupied, lastEnd };
+}
+
+const UNAVAILABLE = 'This room is unavailable or the dates overlap another agreement. Check the room and dates, then use /movein.';
+const SLOW = 'Too little time to save safely. Nothing was written. Tap Confirm again.';
+
+/** The portfolio caller has already checked its current button and answered the callback. */
+export async function startMoveInForRoom(
+  ctx: Context, env: Env, roomId: string, source: 'portfolio' | 'picker' = 'portfolio',
+): Promise<void> {
+  const userId = ctx.from!.id;
+  const session = await getSession(userId, env.SESSION_KV);
+  const handoff = source === 'portfolio';
+  const validSource = handoff
+    ? session.flow === 'portfolio' && ctx.chat?.type === 'private' && session.privateChatId === ctx.chat.id
+      && session.portfolio?.propertyId && session.portfolio.roomId === roomId
+      && env.PORTFOLIO_ENABLED === 'true' && env.PROPERTIES_TABLE_ID
+    : session.flow !== 'portfolio' && session.privateChatId === undefined;
+  if (session.step === 'saving' || !validSource) {
+    await ctx.reply(EXPIRED);
+    return;
+  }
+  const listed = session.flow === 'movein' && session.step === 'mi_select_room' ? session.choices?.[roomId] : undefined;
+  let room = listed;
+  let roomPropertyId: string | undefined;
+  try {
+    if (env.PROPERTIES_TABLE_ID) {
+      const current = available(await boundedRead(ctx, () => readRooms(env)), roomId);
+      if (!current || (handoff && current.property.id !== session.portfolio?.propertyId)) {
+        await ctx.reply(UNAVAILABLE);
+        return;
+      }
+      room = { ...roomChoice(current.room.fields), occupied: current.occupied };
+      roomPropertyId = current.property.id;
+    } else if (!room) {
+      const rows = await airtableFor(env).fetchAll(TABLES.ROOMS, RoomSchema, {
+        fields: ROOM_FIELDS, filterByFormula: `RECORD_ID() = ${formulaString(roomId)}`,
+      });
+      const found = rows.find(r => r.id === roomId);
+      room = found && roomChoice(found.fields);
+    }
+  } catch (e) {
+    logFailure('read Rooms', e);
+    await ctx.reply('Failed to load the room. Check Worker logs, then use /movein to try again.');
+    return;
+  }
+  if (!room) {
+    await ctx.reply('Room not found. Use /movein to pick a room.');
+    return;
+  }
+  await setSession(userId, {
+    flow: 'movein', step: 'mi_enter_name', roomId, roomCode: room.label,
+    roomOccupied: room.occupied, defaultRent: room.defaultRent, roomPropertyId,
+    privateChatId: handoff ? session.privateChatId : undefined,
+  }, env.SESSION_KV);
+  const text = `🚪 Room ${esc(room.label)}\n\n👤 Type the tenant's name:`;
+  if (listed || handoff) await ctx.editMessageText(text, MARKDOWN);
+  else await ctx.reply(text, MARKDOWN);
 }
 
 function moveInOf(session: WizardSession): MoveIn | null {
@@ -143,46 +248,102 @@ function samePlan(a: PlannedCharge[], b: PlannedCharge[] | undefined): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
-/**
- * Show the confirm screen with a new operation ID. The session keeps the charges shown,
- * so Confirm can tell when they would no longer match what gets saved.
- */
-async function showConfirm(ctx: Context, env: Env, session: WizardSession, notice?: string): Promise<void> {
-  const opId = newOpId();
-  const updated: WizardSession = { ...session, step: 'mi_confirm', opId };
-  const moveIn = moveInOf(updated);
-  if (!moveIn) {
+/** Run this both before showing the effects and before claiming the save. */
+async function prepare(ctx: Context, env: Env, session: WizardSession) {
+  const moveIn = moveInOf(session);
+  const reject = async (text: string) => {
     await clearSession(ctx.from!.id, env.SESSION_KV);
-    await (ctx.callbackQuery ? ctx.editMessageText(EXPIRED) : ctx.reply(EXPIRED));
-    return;
+    await (ctx.callbackQuery ? ctx.editMessageText(text) : ctx.reply(text));
+    return null;
+  };
+  if (!moveIn) return reject(EXPIRED);
+  if (!env.PROPERTIES_TABLE_ID) {
+    if (session.roomPropertyId || session.privateChatId !== undefined) return reject(EXPIRED);
+    return { session, moveIn, plan: planFor(moveIn) };
   }
-  const plan = planFor(moveIn);
-  await ask(ctx, env, { ...updated, plannedCharges: plan }, confirmPrompt(env, moveIn, plan, opId, notice));
+  try {
+    const [data, tenants] = await boundedRead(ctx, () => Promise.all([
+      readRooms(env),
+      matchingTenants(env, moveIn.tenantName),
+    ]));
+    if (moveIn.tenantId && !tenants.includes(moveIn.tenantId)) return reject(EXPIRED);
+    if (!moveIn.tenantId && tenants.some(id => !session.tenantMatches?.includes(id))) {
+      await chooseTenant(ctx, env, { ...session, opId: undefined, tenantNotes: undefined }, moveIn.tenantName, tenants);
+      return null;
+    }
+    const today = melbourneDateISO();
+    const current = available(data, moveIn.roomId);
+    if (!current || (session.roomPropertyId && session.roomPropertyId !== current.property.id)) return reject(UNAVAILABLE);
+    const { room, property, linked, occupied, lastEnd } = current;
+    const problem = checkStartDate(moveIn.startDate, today) ??
+      (!canStartMoveIn(room.fields.Status, linked, moveIn.startDate) ? `Choose ${lastEnd} or later to avoid an overlap.` : null);
+    if (problem) {
+      const prompt = startPrompt(moveIn.monthlyRent, today);
+      await ask(ctx, env, { ...session, step: 'mi_select_start', opId: undefined, plannedCharges: undefined },
+        { ...prompt, text: `${esc(problem)}\n\n${prompt.text}` });
+      return null;
+    }
+    moveIn.roomCode = room.fields.Code;
+    moveIn.roomOccupied = occupied;
+    moveIn.property = property.fields.Name;
+    moveIn.lastEnd = lastEnd;
+    moveIn.vacantDays = lastEnd ? vacantDays(lastEnd, moveIn.startDate) : undefined;
+    moveIn.statusToday = occupied || moveIn.startDate <= today ? 'Occupied' : 'Vacant';
+    moveIn.keepStatus = room.fields.Status === moveIn.statusToday;
+    const roomReview = JSON.stringify([room, property, linked, moveIn.statusToday]);
+    return {
+      moveIn, plan: planFor(moveIn),
+      session: { ...session, roomCode: moveIn.roomCode, roomPropertyId: property.id, roomReview },
+    };
+  } catch (e) {
+    logFailure('verify move-in', e);
+    await ctx.reply('Could not verify the room and renter. Nothing was written. Try again.');
+    return null;
+  }
+}
+
+async function present(ctx: Context, env: Env, review: NonNullable<Awaited<ReturnType<typeof prepare>>>, notice?: string) {
+  const opId = newOpId();
+  const { session, moveIn, plan } = review;
+  await ask(ctx, env, { ...session, step: 'mi_confirm', opId, plannedCharges: plan },
+    confirmPrompt(env, moveIn, plan, opId, notice));
+}
+
+async function showConfirm(ctx: Context, env: Env, session: WizardSession): Promise<void> {
+  const review = await prepare(ctx, env, session);
+  if (review) await present(ctx, env, review);
+}
+
+async function matchingTenants(env: Env, name: string) {
+  const matches = await airtableFor(env).fetchAll(TABLES.TENANTS, TenantSchema, {
+    fields: ['Name'], filterByFormula: `{Name} = ${formulaString(name)}`,
+  });
+  return matches.filter(t => t.fields.Name.toLowerCase() === name.toLowerCase()).map(t => t.id);
+}
+
+async function chooseTenant(ctx: Context, env: Env, session: WizardSession, name: string, ids: string[]) {
+  const tenantId = ids.length === 1 ? ids[0] : undefined;
+  const prompt = tenantId ? existingTenantPrompt(env, name, tenantId) : matchingTenantPrompt(env, name, ids, 0)!;
+  await ask(ctx, env, {
+    ...session, step: 'mi_choose_tenant', tenantName: name, tenantMatches: ids, tenantId,
+  }, prompt);
 }
 
 async function handleName(ctx: Context, env: Env, session: WizardSession, name: string): Promise<void> {
   let matches;
   try {
-    matches = await airtableFor(env).fetchAll(TABLES.TENANTS, TenantSchema, {
-      fields: ['Name'],
-      filterByFormula: `{Name} = ${formulaString(name)}`,
-    });
+    matches = await boundedRead(ctx, () => matchingTenants(env, name));
   } catch (e) {
     logFailure('read Tenants', e);
     await clearSession(ctx.from!.id, env.SESSION_KV);
     await ctx.reply('Failed to look up tenants. Check Worker logs, then use /movein to try again.');
     return;
   }
-
-  const match = matches[0];
-  if (!match) {
+  if (!matches.length) {
     await askNotes(ctx, env, { ...session, tenantName: name, tenantId: undefined });
     return;
   }
-  await ask(
-    ctx, env, { ...session, step: 'mi_choose_tenant', tenantName: name, tenantId: match.id },
-    existingTenantPrompt(env, name, match.id),
-  );
+  await chooseTenant(ctx, env, session, name, matches);
 }
 
 /** Do the Confirm writes in order and report which ones finished. There is no rollback. */
@@ -242,13 +403,14 @@ async function saveMoveIn(ctx: Context, env: Env, moveIn: MoveIn, plan: PlannedC
       },
     });
   }
-  steps.push({
-    todo: `set room ${code} to Occupied`,
+  const status = moveIn.statusToday ?? 'Occupied';
+  if (!moveIn.keepStatus) steps.push({
+    todo: `set room ${code} to ${status}`,
     check: link(env, TABLES.ROOMS, moveIn.roomId, 'room in Airtable'),
     action: 'update Rooms',
     run: async () => {
-      await airtable.update(TABLES.ROOMS, RoomSchema, moveIn.roomId, { Status: 'Occupied' });
-      return `🚪 Room ${code} marked Occupied: ${link(env, TABLES.ROOMS, moveIn.roomId, 'Open')}`;
+      await airtable.update(TABLES.ROOMS, RoomSchema, moveIn.roomId, { Status: status });
+      return `🚪 Room ${code} marked ${status}: ${link(env, TABLES.ROOMS, moveIn.roomId, 'Open')}`;
     },
   });
   // Last, so a failed bond write still leaves the tenancy, its rent and the room done.
@@ -297,7 +459,17 @@ export function registerMoveIn(bot: Bot, env: Env): void {
 
     let rooms;
     try {
-      rooms = await airtableFor(env).fetchAll(TABLES.ROOMS, RoomSchema, { fields: ROOM_FIELDS });
+      if (env.PROPERTIES_TABLE_ID) {
+        const data = await boundedRead(ctx, () => readRooms(env));
+        rooms = data.rooms.flatMap(room => {
+          const choice = available(data, room.id);
+          if (!choice) return [];
+          const status = choice.occupied ? 'Occupied' as const : 'Vacant' as const;
+          return [{ ...room, fields: { ...room.fields, Status: status }, lastEnd: choice.lastEnd }];
+        });
+      } else {
+        rooms = await airtableFor(env).fetchAll(TABLES.ROOMS, RoomSchema, { fields: ROOM_FIELDS });
+      }
     } catch (e) {
       logFailure('read Rooms', e);
       await ctx.reply('Failed to load rooms. Check Worker logs.');
@@ -313,7 +485,9 @@ export function registerMoveIn(bot: Bot, env: Env): void {
     const keyboard = new InlineKeyboard();
     const choices: Record<string, SessionChoice> = {};
     for (const room of rooms) {
-      keyboard.text(`${room.fields.Code} · ${room.fields.Status ?? 'no status'}`, `mi:r:${room.id}`).row();
+      const earliest = 'lastEnd' in room && typeof room.lastEnd === 'string' && room.lastEnd >= melbourneDateISO()
+        ? ` · start from ${room.lastEnd}` : '';
+      keyboard.text(`${room.fields.Code} · ${room.fields.Status ?? 'no status'}${earliest}`, `mi:r:${room.id}`).row();
       choices[room.id] = roomChoice(room.fields);
     }
 
@@ -321,56 +495,37 @@ export function registerMoveIn(bot: Bot, env: Env): void {
     await ctx.reply('🏠 *Which room is the tenant moving into?*', { ...MARKDOWN, reply_markup: keyboard });
   });
 
-  // Always starts a fresh move-in. The move-out handover button arrives with no room list in the session.
   bot.callbackQuery(/^mi:r:(.+)$/, async (ctx) => {
     await ctx.answerCallbackQuery();
-    const userId = ctx.from.id;
-    const roomId = ctx.match[1] ?? '';
-    const session = await getSession(userId, env.SESSION_KV);
-    const listed = session.flow === 'movein' ? session.choices?.[roomId] : undefined;
-
-    let room = listed;
-    if (!room) {
-      try {
-        const records = await airtableFor(env).fetchAll(TABLES.ROOMS, RoomSchema, {
-          fields: ROOM_FIELDS,
-          filterByFormula: `RECORD_ID() = ${formulaString(roomId)}`,
-        });
-        room = records[0] ? roomChoice(records[0].fields) : undefined;
-      } catch (e) {
-        logFailure('read Rooms', e);
-        await clearSession(userId, env.SESSION_KV);
-        await ctx.reply('Failed to load the room. Check Worker logs, then use /movein to try again.');
-        return;
-      }
-    }
-    if (!room) {
-      await clearSession(userId, env.SESSION_KV);
-      await ctx.reply('Room not found. Use /movein to pick a room.');
-      return;
-    }
-
-    await setSession(userId, {
-      flow: 'movein',
-      step: 'mi_enter_name',
-      roomId,
-      roomCode: room.label,
-      roomOccupied: room.occupied,
-      defaultRent: room.defaultRent,
-    }, env.SESSION_KV);
-    // A pick from the room list edits that list. The handover button gets a new message,
-    // so the move-out summary it sits under stays readable.
-    const text = `🚪 Room ${esc(room.label)}\n\n👤 Type the tenant's name:`;
-    if (listed) await ctx.editMessageText(text, MARKDOWN);
-    else await ctx.reply(text, MARKDOWN);
+    await startMoveInForRoom(ctx, env, ctx.match[1] ?? '', 'picker');
   });
 
-  bot.callbackQuery(/^mi:tenant:(existing|new)$/, async (ctx) => {
+  bot.callbackQuery(/^mi:matches:(\d+)$/, async (ctx) => {
     await ctx.answerCallbackQuery();
     const session = await sessionAt(ctx, env, 'mi_choose_tenant');
     if (!session) return;
-    if (ctx.match[1] === 'new') await askNotes(ctx, env, { ...session, tenantId: undefined });
-    else await askRent(ctx, env, session);
+    const prompt = matchingTenantPrompt(env, session.tenantName!, session.tenantMatches ?? [], Number(ctx.match[1]));
+    if (!prompt) {
+      await ctx.reply(EXPIRED);
+      return;
+    }
+    await ask(ctx, env, session, prompt);
+  });
+
+  bot.callbackQuery(/^mi:tenant:(existing|new|id:(.+))$/, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    const session = await sessionAt(ctx, env, 'mi_choose_tenant');
+    if (!session) return;
+    if (ctx.match[1] === 'new') {
+      await askNotes(ctx, env, { ...session, tenantId: undefined });
+      return;
+    }
+    const id = ctx.match[2];
+    if (id ? !session.tenantMatches?.includes(id) : !session.tenantId) {
+      await ctx.reply(EXPIRED);
+      return;
+    }
+    await askRent(ctx, env, { ...session, tenantId: id ?? session.tenantId });
   });
 
   bot.callbackQuery('mi:notes:skip', async (ctx) => {
@@ -455,16 +610,21 @@ export function registerMoveIn(bot: Bot, env: Env): void {
       await ctx.editMessageText(SAVING);
       return;
     }
-    const moveIn = ours && session.step === 'mi_confirm' ? moveInOf(session) : null;
-    if (!opId || !moveIn) {
-      await ctx.editMessageText(EXPIRED);
+    if (!opId || !ours || session.step !== 'mi_confirm') {
+      await ctx.reply(EXPIRED);
       return;
     }
-
-    // The charges depend on today's UTC date. Show the screen again if they changed.
-    const plan = planFor(moveIn);
-    if (!samePlan(plan, session.plannedCharges)) {
-      await showConfirm(ctx, env, session, PLAN_CHANGED);
+    const review = await prepare(ctx, env, session);
+    if (!review) return;
+    const { moveIn, plan } = review;
+    if (!samePlan(plan, session.plannedCharges) || review.session.roomReview !== session.roomReview) {
+      await present(ctx, env, review, !samePlan(plan, session.plannedCharges)
+        ? PLAN_CHANGED : 'The room or agreements changed. Review these details and confirm again.');
+      return;
+    }
+    const creates = 1 + Number(!moveIn.tenantId) + plan.length + Number(moveIn.bond > 0);
+    if (env.PROPERTIES_TABLE_ID && !fitsSave(ctx, creates, Number(!moveIn.keepStatus))) {
+      await ctx.reply(SLOW);
       return;
     }
 
@@ -475,14 +635,19 @@ export function registerMoveIn(bot: Bot, env: Env): void {
     await saveMoveIn(ctx, env, moveIn, plan);
   });
 
-  bot.callbackQuery('mi:cancel', async (ctx) => {
+  bot.callbackQuery(confirmPattern('mi:cancel'), async (ctx) => {
     await ctx.answerCallbackQuery();
     const session = await getSession(ctx.from.id, env.SESSION_KV);
     if (session.step === 'saving') {
       await ctx.editMessageText(session.flow === 'movein' ? SAVING : EXPIRED);
       return;
     }
-    if (session.flow === 'movein') await clearSession(ctx.from.id, env.SESSION_KV);
+    if (session.flow !== 'movein' || session.step !== 'mi_confirm' ||
+        !ctx.match[1] || ctx.match[1] !== session.opId) {
+      await ctx.reply(EXPIRED);
+      return;
+    }
+    await clearSession(ctx.from.id, env.SESSION_KV);
     await ctx.editMessageText('❌ Move-in cancelled. Nothing was changed.');
   });
 }

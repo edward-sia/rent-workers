@@ -2,6 +2,95 @@
 
 Operational notes for the productionized Workers.
 
+## Automated portfolio walkthrough
+
+Run this from the repository root after installing dependencies with `npm ci`.
+
+```sh
+npm run test:walkthrough
+npm run test:walkthrough -- -t '09 move out'
+```
+
+The first command runs the whole walkthrough. The second runs one numbered case with its prerequisites. The normal `npm test` command discovers the same file in PR checks and in both GitHub deployment workflows. A failing test stops those workflows before their deploy steps. Cloudflare automatic production deployment is disabled. Verify the external settings in the [production guide](production-cicd.md) before merging.
+
+The [suite](../payment-worker/test/integration/portfolio-lifecycle.test.ts) fixes the date at 9 December 2026. Every case starts with a fresh fictional base and local Worker storage. It sends authenticated webhook requests, follows the returned Telegram buttons and checks the writes after every interaction. An unexpected write during browsing, input, review or cancellation fails the case.
+
+| Case | What a passing result establishes |
+|---|---|
+| 01 Browse | Existing rooms, receipts and history open without writes. |
+| 02 Property | Demo Lane appears only after confirmation, with By room selected. |
+| 03 Room | DEMO-R1 links to the property. Cancelling a second room preserves the first. |
+| 04 Move in | Demo Alex gets a monthly agreement, one $900 December bill, an occupied room and no bond charge. |
+| 05 Ongoing rent | January is scheduled at $950. December, the baseline and the room default stay at $900. |
+| 06 One-off | December falls to $850 on the same bill. January remains $950. |
+| 07 Reverse | Restore returns December to $900. Cancel removes the January increase. All four decisions remain linked. |
+| 08 Partial payment | A typed $300 receipt leaves $600 in reminders. The bill is protected against further adjustments. |
+| 09 Move out | The room becomes vacant. The ended agreement, receipt and $600 debt remain accessible. |
+| 10 Settlement | The full-balance button records $600. The former tenant clears from reminders and the payment picker. |
+| 11 Maintenance | Changing default rent, renaming, archiving and restoring preserve financial history. |
+
+The full journey checks the original records after each step and ends with 2 properties, 4 rooms, 5 tenants, 5 tenancies, 16 charges, 6 payments and 4 rent decisions. Three additional cases run the 15 December generator twice on separate copies of the journey. Expect one $950 January bill after the discount, one $900 bill after cancellation, or no January bill after departure. Repeating a run must leave the same bills.
+
+**If a case fails**, start with the earliest failing step named in the error. Later cases replay that step and can fail for the same reason. Compare the expected buttons, record links and writes with the intended behaviour before changing an assertion.
+
+**Limits.** The [fixture](../payment-worker/test/integration/portfolio-lifecycle-fixture.ts) intercepts outbound requests, simulates the specific Airtable filters and rollups used here, and captures Telegram replies and Discord summaries. No service credentials or cleanup are needed. Keep the existing timing, failure and schema checks. Use staging to verify actual Airtable formulas and permissions, the Telegram menu and phone rendering, and deployment configuration. The walkthrough never sends a live message or creates a real bill.
+
+## Telegram portfolio rollout
+
+`/portfolio` is off by default. One authorised Telegram user manages one Airtable base per environment. The command and its move-in handoff require that user's private chat. Existing independent commands retain their audience. Telegram can retain chat history. Review the [V1 rules](superpowers/specs/2026-12-06-personal-property-onboarding-design.md) and [release checklist](superpowers/plans/2026-12-07-personal-property-onboarding.md) before adoption.
+
+### Prepare each base separately
+
+1. Obtain approval for staging changes and test messages. Repeat the approval and backup process separately for production. Snapshot the base, verify restoration and record counts, links, outstanding balances, upcoming bills, reminders and existing menu scopes. Avoid the monthly run window and simultaneous edits.
+2. Keep existing records and IDs. Add **Rental Mode** to Properties as a single select with Entire property, By room and By unit. Confirm each existing property's mode with the owner. Add **Archived** to Rooms.Status. Keep Maintenance separate. Verify unique space-free codes including archived rooms, one property per space and one space for each whole-property rental.
+3. Create **Rent Changes** with the seven fields below. Check the two Airtable-created reverse links, creation timestamps and field permissions. Never seed changes for existing agreements. Leave Monthly Rent, Health and existing formulas intact.
+
+| Field | Airtable setup |
+|---|---|
+| Effective Date | Primary date, date only |
+| Tenancy | Single link to Tenancies |
+| Type | Single select with Ongoing, One-off, Cancel and Restore |
+| Previous Amount, New Amount | Two AUD currency fields, two decimal places, full amounts |
+| Charge | Single link to Charges for One-off and Restore only |
+| Reason | Text, required for One-off and Restore |
+
+4. Review actual monthly baselines, due days, part-month bills, periodless bonds, legacy manual overrides, links, payment rollups and any external billing automation. Resolve ambiguous records before enabling writes. Health and any report reading Monthly Rent still show the original baseline. Effective rent comes from dated history. Check Airtable capacity, pagination and response times with representative data.
+5. Run `npm run check:schema` separately per base with its metadata reader, base ID and both table IDs below. With neither table ID the checker covers the original schema. The scheduled check uses its existing base and optional matching repository variables. Never put tokens, exports or detailed schema errors in CI logs.
+
+### Enable in order
+
+Use separate persistent Worker bindings for each environment (the existing Worker secret provisioning path works for these strings). Do not rely on a temporary shell export at deploy time. Verify values survive deployment. The scheduled GitHub schema check reads repository variables independently of Worker bindings.
+
+| Binding | Where to set it |
+|---|---|
+| RENT_CHANGES_TABLE_ID | Actual Rent Changes table ID on both Workers and for the upgraded schema check |
+| PROPERTIES_TABLE_ID | Actual Properties table ID on the payment Worker and for the upgraded schema check |
+| PORTFOLIO_ENABLED | Payment Worker only. Leave absent or false until ready, then set the string true |
+
+Deploy compatible code first. Configure the generator to read dated history. Configure both bot table IDs together to enable compatible room and payment checks. Verify generation against known future bills before enabling the command. Each run reads projected charge and history pages, skips existing rent periods and flags ambiguous records. Check the next scheduled run separately. The schedule stays on the 15th at 00:00 UTC. A push to main deploys staging automatically. Production requires a separate [GitHub Actions release](production-cicd.md). Check the staging Telegram queue before merging or dispatching staging because that workflow drops pending updates. The production workflow preserves pending updates.
+
+**Forward billing check.** Compare the old and new generator against the same staging data and scheduled date with all creates and notifications intercepted. Compare each tenancy link, period, due date, amount, type and label. Stop on differences. A valid period and due month may differ when both precede the generation target. In Telegram both must precede the current Melbourne month. Leave those historical bills and payments unchanged. The same month boundary applies to a legacy Bond carrying a period. For example, a valid August bond may share August with paid rent without blocking January. Keep it in the tenancy records and payment totals. Continue to reject ambiguous current or future coverage, malformed dates, duplicate rent periods and invalid links. Replay generation against the simulated first run and expect zero additional creates.
+
+After separate authorisation, enable management and configure the authorised owner’s private Telegram menu. Match the tested staging shortcuts (`/portfolio`, `/pay`, `/reminder`, `/movein`, `/moveout`, `/cancel`, `/help`, `/start`). Preserve existing commands, languages and other scopes. Save the prior menu for rollback. The Worker does not change the menu. Verify health, webhook authentication, private access and all five conversations on a phone with approved test records. Compare balances, IDs, receipts, scheduling, archiving and existing commands before promoting. Rehearse disabling management. The local emulator and mocked responses cannot establish live API timings, formula refresh or delivery.
+
+### Saving and recovery
+
+A private edit resumes with `/portfolio`. Use Back to correct input or Cancel to discard the unfinished operation. Previously confirmed items remain. Sessions expire one hour after their last KV write. Open a fresh menu after expiry. While saving, wait and inspect Airtable if delivery is uncertain. A stranded saving session may need to expire. Allow for KV propagation and per-key write limits on rapid taps.
+
+The existing per-user confirmation claim protects one operation from duplicate taps. Separate operations, manual edits and cron can still race. Airtable saves are sequential. On a partial or uncertain result stop, compare returned IDs and inspect the live records before trying anything again. A timeout may follow a successful create. Never replay the entire flow automatically.
+
+- If the property exists, open it and add only a verified missing space. Check renter, agreement, first charges and room before restarting an interrupted move-in.
+- For a rent edit, inspect the appended decision first, then each listed charge ID, due date, period, amount, payments and balance. Check for missing or duplicate bills. Resolve discrepancies manually before further edits. Restore a conflicting one-off before changing its schedule. Preserve earlier history and receipts.
+- For exposure, incorrect bills or lost functionality, set PORTFOLIO_ENABLED to false and remove the menu entry if authorised. This stops new portfolio interactions. Check in-flight saves and existing move-in handoffs separately. Retain both bot mappings and the compatible generator while archived rooms or dated changes exist. Do not roll billing back to baseline-only code. Obtain approval before restoring data.
+
+### Telegram timing limits
+
+The webhook allows 50 seconds. The bot reserves eight seconds for other work and checks elapsed time after fresh reads, before claiming a save. Each create gets one four-second attempt. Reads and patches can take 13 seconds with retries. A rent decision costs one create plus one patch per changed bill and one create per reviewed missing bill. Three patches plus the decision already exceed the 42-second allowance. Split only independent operations. Review oversized changes manually. No automatic queue runs later.
+
+A portfolio tap reads each needed table once per update, plus pagination. Home reads properties and rooms. A tenancy review can also read agreements, renters, history and charges. Receipts add payments. Serial calls are spaced within the update. Other requests can still cause throttling. A configured payment checks the bill, agreement and renter before one create. Move-out can read rooms, properties, agreements and charges before up to two patches. Move-in checks rooms, properties, agreements and renter matches before up to seven creates and one patch.
+
+The longest move-in leaves one second for revalidation under this conservative model. In the simulated clock tests the original maximum used 40.9 seconds of Airtable time. With parallel reads at 450 ms per page over two pages the upgraded path used 41.8 seconds. At 501 ms per page it refused before writing. Measure actual pages and latency on staging. If the largest move-in repeatedly cannot fit, review that case before enabling it. The timeout, retries and hosting remain unchanged.
+
 ## Staging deploy failed
 
 The staging deploy workflow is `.github/workflows/deploy-staging.yml`.

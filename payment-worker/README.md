@@ -2,6 +2,14 @@
 
 Cloudflare Worker running a single-operator Telegram bot for recording tenant rent payments, moving tenants in, and moving tenants out in Airtable.
 
+## My Portfolio
+
+Once enabled, open `/portfolio` in the authorised owner's private chat. Choose a property, then a space or tenancy. Add a whole property with its rental space, or add rooms and units one at a time. Rename a property, edit a code or default rent, archive a vacant space or restore it. Move tenant in opens the existing wizard with the room selected. A move-out frees the room that day. Billing still includes the end date.
+
+Change rent sets a rate from a regular due date. Adjust one bill replaces one eligible unpaid amount. Review the affected bills before confirming. Rent changes shows history and lets you replace or cancel a future rate. Restore an adjusted bill to its scheduled amount with a reason. Tenancy records includes receipts and former debt remains payable via `/pay`.
+
+Reopen the command to resume an edit within the one-hour session. Cancel leaves completed saves intact. Check Airtable after an uncertain save. See [configuration, limits and recovery](../docs/runbook.md#telegram-portfolio-rollout).
+
 ## Architecture
 
 ```mermaid
@@ -307,6 +315,7 @@ Test coverage includes:
 | Unit | `test/auth.test.ts` | webhook secret fail-closed behavior |
 | Unit | `test/timeouts.test.ts` | the 50 second webhook timeout, the 4 second Airtable request timeout, and that the slowest move-in Confirm fits inside the webhook timeout |
 | Unit | `test/confirm.test.ts` | operation IDs, Confirm callback matching, and the claimed, taken and failed results |
+| Integration | `test/integration/portfolio-lifecycle.test.ts` | [Complete rental walkthrough](../docs/runbook.md#automated-portfolio-walkthrough) with webhook requests, linked records, payment balances, reminders, move-out and repeat generation |
 | Integration | `test/integration/confirm-lock.test.ts` | `ConfirmLock` gives one claim per operation, including many claims at once, and keeps users apart |
 | Integration | `test/integration/saving-session.test.ts` | every button and some typed text, against a `saving` session of each flow, leave the session, Airtable and the shown buttons unchanged |
 | Integration | `test/integration/session-steps.test.ts` | an earlier `/pay` date button during a slow save, a charge button from another tenant's list, and a lock failure that keeps the confirm screen's buttons in all three flows |
@@ -321,6 +330,7 @@ Run from the repo root:
 
 ```bash
 npm run test
+npm run test:walkthrough
 npm run test -- payment-worker
 ```
 

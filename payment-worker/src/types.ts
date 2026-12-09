@@ -1,8 +1,12 @@
 import type { FirstPaymentOption, PlannedCharge } from '@rent/tenancy';
+import type { PortfolioState } from './portfolio-view';
 import type { ConfirmLock } from './confirm-lock';
 
 // ── Cloudflare Worker env bindings ───────────────────────
 export interface Env {
+  PORTFOLIO_ENABLED?: string;
+  PROPERTIES_TABLE_ID?: string;
+  RENT_CHANGES_TABLE_ID?: string;
   TELEGRAM_BOT_TOKEN: string;   // from @BotFather
   TELEGRAM_WEBHOOK_SECRET: string;
   AIRTABLE_TOKEN: string;      // PAT: data.records:read + write
@@ -15,6 +19,7 @@ export interface Env {
 // ── Wizard session — persisted in KV between Telegram messages ──
 export type WizardStep =
   | 'idle'
+  | 'portfolio'
   | 'select_charge'
   | 'enter_amount'
   | 'select_method'
@@ -37,9 +42,10 @@ export type WizardStep =
   | 'mi_confirm'
   | 'saving';
 
-export type Flow = 'pay' | 'movein' | 'moveout';
+export type Flow = 'portfolio' | 'pay' | 'movein' | 'moveout';
 
 export interface SessionChoice {
+  roomCode?: string;
   label: string;
   startDate?: string;
   roomId?: string;
@@ -48,6 +54,13 @@ export interface SessionChoice {
 }
 
 export interface WizardSession {
+  privateChatId?: number;
+  roomPropertyId?: string;
+  roomReview?: string;
+  roomAction?: 'Vacant' | 'Occupied' | 'preserve';
+  handoverAllowed?: boolean;
+  tenantMatches?: string[];
+  portfolio?: PortfolioState;
   step: WizardStep;
   flow?: Flow;
   tenancyId?: string;

@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import { buildQS } from './qs';
+import type { PortfolioTableEnv } from './tables';
 
-export interface AirtableEnv {
+export interface AirtableEnv extends PortfolioTableEnv {
   AIRTABLE_TOKEN:   string;
   AIRTABLE_BASE_ID: string;
 }
@@ -9,6 +10,7 @@ export interface AirtableEnv {
 export interface AirtableRecord<T> {
   id:     string;
   fields: T;
+  createdTime?: string;
 }
 
 export type QueryParams = Record<string, string | string[]>;
@@ -31,6 +33,8 @@ export interface AirtableClientOptions {
   timeoutMs?: number;
   /** Max retries on 5xx / network error / timeout, for GET and PATCH only. Default 2. */
   retries?: number;
+  /** Optional pacing for callers doing many serial requests, including pages. */
+  beforeAttempt?: () => Promise<void>;
 }
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -55,18 +59,31 @@ export function worstCaseCallMs(method: 'GET' | 'POST' | 'PATCH', opts: Airtable
 }
 
 interface AirtableListResponse {
-  records: { id: string; fields: unknown }[];
+  records: AirtableRecord<unknown>[];
   offset?: string;
+}
+
+function checkedRecordId(id: string): string {
+  if (typeof id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('Invalid Airtable record ID');
+  return id;
+}
+
+function parsedRecord<T>(record: AirtableRecord<unknown>, fields: T): AirtableRecord<T> {
+  const id = checkedRecordId(record.id);
+  if (record.createdTime === undefined) return { id, fields };
+  return { id, fields, createdTime: z.string().datetime().parse(record.createdTime) };
 }
 
 export class AirtableClient {
   private readonly timeoutMs: number;
+  private readonly beforeAttempt?: () => Promise<void>;
   private readonly retries:   number;
 
   constructor(
     private readonly env: AirtableEnv,
     opts: AirtableClientOptions = {},
   ) {
+    this.beforeAttempt = opts.beforeAttempt;
     this.timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.retries   = opts.retries   ?? DEFAULT_RETRIES;
   }
@@ -78,12 +95,13 @@ export class AirtableClient {
     observer?: ReadTimeoutHandler | AirtableReadHooks,
   ): Promise<AirtableRecord<T>[]> {
     const out: AirtableRecord<T>[] = [];
+    const seen = new Set<string>();
     let offset: string | undefined;
     let page = 1;
     const hooks = typeof observer === 'function' ? { onTimeout: observer } : observer;
 
     do {
-      const url = `${this.baseUrl()}/${tableId}?${buildQS(params, offset)}`;
+      const url = `${this.tableUrl(tableId)}?${buildQS(params, offset)}`;
       let data: AirtableListResponse;
       try {
         data = await this.requestJson<AirtableListResponse>(url, {}, hooks && { page, ...hooks });
@@ -98,7 +116,9 @@ export class AirtableClient {
             `Airtable schema mismatch [${tableId}/${r.id}] at ${issue?.path.join('.')}: ${issue?.message}`,
           );
         }
-        out.push({ id: r.id, fields: result.data });
+        if (seen.has(r.id)) throw new Error('Duplicate Airtable record ID');
+        seen.add(r.id);
+        out.push(parsedRecord(r, result.data));
       }
       offset = data.offset;
       page += 1;
@@ -112,7 +132,7 @@ export class AirtableClient {
     schema:  z.ZodType<T>,
     fields:  Partial<T>,
   ): Promise<AirtableRecord<T>> {
-    const url = `${this.baseUrl()}/${tableId}`;
+    const url = `${this.tableUrl(tableId)}`;
     let data: AirtableRecord<unknown>;
     try {
       data = await this.requestJson<AirtableRecord<unknown>>(url, {
@@ -129,7 +149,7 @@ export class AirtableClient {
         `Airtable schema mismatch on create [${tableId}/${data.id}] at ${issue?.path.join('.')}: ${issue?.message}`,
       );
     }
-    return { id: data.id, fields: parsed.data };
+    return parsedRecord(data, parsed.data);
   }
 
   async update<T>(
@@ -138,7 +158,7 @@ export class AirtableClient {
     recordId: string,
     fields:   Partial<T>,
   ): Promise<AirtableRecord<T>> {
-    const url = `${this.baseUrl()}/${tableId}/${recordId}`;
+    const url = `${this.tableUrl(tableId)}/${checkedRecordId(recordId)}`;
     let data: AirtableRecord<unknown>;
     try {
       data = await this.requestJson<AirtableRecord<unknown>>(url, {
@@ -148,6 +168,7 @@ export class AirtableClient {
     } catch (e) {
       throw new Error(`Airtable update [${tableId}]: ${(e as Error).message}`);
     }
+    if (data.id !== recordId) throw new Error('Unexpected Airtable update record ID');
     const parsed = schema.safeParse(data.fields);
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
@@ -155,11 +176,14 @@ export class AirtableClient {
         `Airtable schema mismatch on update [${tableId}/${data.id}] at ${issue?.path.join('.')}: ${issue?.message}`,
       );
     }
-    return { id: data.id, fields: parsed.data };
+    return parsedRecord(data, parsed.data);
   }
 
-  private baseUrl(): string {
-    return `https://api.airtable.com/v0/${this.env.AIRTABLE_BASE_ID}`;
+  private tableUrl(tableId: string): string {
+    if (!/^app[A-Za-z0-9]+$/.test(this.env.AIRTABLE_BASE_ID) || !/^tbl[A-Za-z0-9]+$/.test(tableId)) {
+      throw new Error('Invalid Airtable base or table ID');
+    }
+    return `https://api.airtable.com/v0/${this.env.AIRTABLE_BASE_ID}/${tableId}`;
   }
 
   private headers(): Record<string, string> {
@@ -187,6 +211,7 @@ export class AirtableClient {
     let lastErr: unknown;
     for (let attempt = 0; attempt <= retries; attempt++) {
       if (attempt > 0) read?.onRetry?.();
+      if (this.beforeAttempt) await this.beforeAttempt();
       const signal = AbortSignal.timeout(this.timeoutMs);
       let headersReceived = false;
       try {

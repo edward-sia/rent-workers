@@ -1,5 +1,7 @@
 # Staging CI/CD
 
+For optional Telegram portfolio adoption, follow the [per-environment setup and rollback order](runbook.md#telegram-portfolio-rollout). Verify persistent Worker mappings before enabling management.
+
 This repo now has a staging deployment lane for the two Cloudflare Workers.
 
 ## Staging Resources
@@ -96,4 +98,4 @@ npm run build:staging
 
 ## Production Policy
 
-Production deploy is manual and approval-gated. See `docs/production-cicd.md`.
+A successful staging run does not promote code automatically. Use the [manual GitHub production workflow](production-cicd.md) only after the tested revision is approved.

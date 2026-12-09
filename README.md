@@ -13,11 +13,16 @@ flowchart TD
 
 | To do this | Use |
 |---|---|
+| Manage properties, rooms, tenancies and rent in private chat, once enabled | `/portfolio` |
 | See overdue charges and those due in the next 14 days | `/reminder` |
 | Record a payment against a charge | `/pay` |
 | Move a tenant in and record their first rent and optional bond | `/movein` |
 | Set a tenant’s move-out date | `/moveout` |
 | Show commands or cancel the current task | `/help` or `/cancel` |
+
+[Portfolio setup and rollback](./docs/runbook.md#telegram-portfolio-rollout) are separate for staging and production. Management is off by default.
+
+A historical bill can have a due date in a different month from its recorded rent period. When both months are safely in the past, that difference alone does not block future rent. An older bond sharing a past rent period also stays outside rent calculations. The existing bills and their payments stay unchanged.
 
 For example, if December rent is due on the 5th, the November 15 run creates the charge. On December 1, use `/reminder` to see it. When the tenant pays, use `/pay`, tap the outstanding amount or type what they paid, then review and confirm.
 
@@ -28,6 +33,10 @@ Operators can check how much time a slow reminder spent reading Airtable and sen
 
 Use Node.js 22. From the repo root, run `npm ci` to install dependencies. Run `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build` to check your changes.
 
+Run `npm run test:walkthrough` to replay the [11 Telegram walkthroughs and three January billing scenarios](./docs/runbook.md#automated-portfolio-walkthrough) with fictional records. They also run automatically in `npm test`, including the GitHub staging and production workflows.
+
 - Worker setup and local development: [Monthly rent job](./charge-generator/README.md) · [Telegram bot](./payment-worker/README.md)
 - Shared code: [Rent and tenancy rules](./packages/tenancy/) · [Airtable client](./packages/airtable-client/)
+A merge to `main` deploys staging. Release production separately with the manual GitHub Actions workflow after checking the same revision in staging. Automatic Cloudflare production deployment is disabled.
+
 - Deployment and troubleshooting: [Staging](./docs/staging-cicd.md) · [Production](./docs/production-cicd.md) · [Runbook](./docs/runbook.md)
