@@ -151,6 +151,38 @@ beforeEach(async () => {
 });
 afterEach(() => fetchMock.deactivate());
 describe('/portfolio', { timeout: 60000 }, () => {
+  it('shows a historical bond and its receipt while adjusting only the future rent bill', async () => {
+    tables[TENANCIES]![0]!.fields['Start Date'] = '2020-08-01';
+    const paid = {
+      Tenancy: ['recL'], Period: '2020-08', 'Due Date': '2020-08-01', Balance: 0, Status: 'Paid',
+    };
+    tables[CHARGES]!.push(
+      { id: 'recOld', fields: { ...paid, Label: 'August rent', Type: 'Rent', Amount: 900, Payments: ['recPaid'] } },
+      { id: 'recBond', fields: { ...paid, Label: 'Bond', Type: 'Bond', Amount: 700, Payments: ['recReceipt'] } },
+    );
+    tables[PAYMENTS]!.push(
+      { id: 'recPaid', fields: { Label: 'Rent paid', Charge: ['recOld'], Amount: 900 } },
+      { id: 'recReceipt', fields: { Label: 'Bond paid', Charge: ['recBond'], Amount: 700 } },
+    );
+    const oldBills = structuredClone(tables[CHARGES]!.slice(1));
+    const receipts = structuredClone(tables[PAYMENTS]);
+    await openAlex();
+    await tap('Tenancy records');
+    expect(last().text).toContain('2020-08-01 Bond');
+    expect(last().text).toContain('Received $700.00');
+    await tap('Back');
+    await tap('Adjust one bill');
+    await tap('$900');
+    await say('850');
+    await say('Discount');
+    await tap('Confirm adjustment');
+    expect(writes).toEqual(['POST ' + CHANGES, 'PATCH ' + CHARGES]);
+    expect(tables[CHANGES]![0]!.fields.Charge).toEqual(['recC']);
+    expect(tables[CHARGES]![0]!.fields.Amount).toBe(850);
+    expect(tables[CHARGES]!.slice(1)).toEqual(oldBills);
+    expect(tables[PAYMENTS]).toEqual(receipts);
+  });
+
   it('browses from a private property to the current tenancy without writing', async () => {
     await say('/help');
     expect(last().text).toContain('/portfolio');

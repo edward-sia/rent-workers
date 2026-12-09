@@ -68,7 +68,7 @@ The [offline walkthrough](../docs/runbook.md#automated-portfolio-walkthrough) ex
 
 The adopted reader also checks Frequency when present and reads paginated charge links, types, periods and dates across the base, plus the seven decision fields and creation metadata. Check page counts, runtime and legacy data before adoption. The wider read catches bills a period filter would miss and verifies links to earlier one-off adjustments.
 
-The latest decision for each effective date sets or removes that boundary. A January run can therefore apply February's new rate. A one-off never changes another bill. The generator leaves issued charges, including part-month first rent, untouched. A periodless bond cannot suppress rent. No monthly baseline, payment or formula is rewritten.
+The latest decision for each effective date sets or removes that boundary. A January run can therefore apply February's new rate. A one-off never changes another bill. The generator leaves issued charges, including part-month first rent, untouched. A periodless bond cannot suppress rent. A legacy Bond with a period can share a month with Rent if its ownership is unambiguous and both months fall strictly before the target. This exception applies only to the dated reader. New bonds remain periodless. No monthly baseline, payment or formula is rewritten.
 
 A valid rent period and due month may differ when both are earlier than the month being generated. For example, a June bill due on 31 May cannot cover the following January. Leave it untouched. If either month reaches January or later, stop that tenancy for review. Invalid dates, duplicate periods and invalid decision links still block generation.
 

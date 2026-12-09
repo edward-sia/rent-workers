@@ -60,6 +60,37 @@ describe('dated rents', () => {
 });
 
 describe('review once before any writes', () => {
+  const paidRent = { ...bill, id: 'old', period: '2026-08', due: '2026-08-01',
+    status: 'Paid', balanceCents: 0, hasPayments: true };
+  const oldBond = { ...paidRent, id: 'bond', type: 'Bond' };
+
+  it.each([oldBond, { ...oldBond, period: undefined }, { ...oldBond, balanceCents: 300, status: 'Partial' }])(
+    'keeps a historical bond outside rent coverage and preserves its balance %o', bond => {
+      const state = { ...snapshot, bills: [paidRent, bond, bill] };
+      const before = structuredClone(state);
+      expect(eligibleBill(state, bond, today)).toBe(false);
+      expect(eligibleBill(state, bill, today)).toBe(true);
+      for (const intent of [rise, discount]) {
+        expect(review(intent, state)).toMatchObject({ conflicts: [], missing: [], updates: [{ id: bill.id }] });
+      }
+      expect(state).toEqual(before);
+    },
+  );
+
+  it.each([
+    { period: '2027-01' }, { due: '2027-01-01' }, { period: '2026-13' }, { due: '2026-02-30' },
+    { due: undefined }, { tenancyId: 'other' }, { type: 'Rent' }, { type: 'Fee' }, { type: '' },
+  ])('still blocks ambiguous bonds, foreign links and duplicate rent %o', fields => {
+    const state = { ...snapshot, bills: [paidRent, { ...oldBond, ...fields }, bill] };
+    expect(eligibleBill(state, bill, today)).toBe(false);
+    expect(review(rise, state).conflicts.length).toBeGreaterThan(0);
+  });
+
+  it('rejects a one-off history entry linked to a historical bond', () => {
+    const changes = [row(1, { ...discount, effectiveDate: paidRent.due, chargeId: oldBond.id })];
+    expect(review(rise, { bills: [paidRent, oldBond, bill], changes }).conflicts.length).toBeGreaterThan(0);
+  });
+
   it('leaves an older cross-month bill and its payments alone during future edits', () => {
     const old = { ...bill, id: 'old', period: '2026-06', due: '2026-05-31', hasPayments: true, balanceCents: 500 };
     const state = { ...snapshot, bills: [old, bill] };

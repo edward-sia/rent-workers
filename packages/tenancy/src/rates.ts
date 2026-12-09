@@ -148,17 +148,29 @@ export function validateBillPeriod(period: string, due: string, firstPeriod: str
   }
 }
 
+/** Some older bonds carry a rent period. Only exclude them when both months are safely past. */
+export function isHistoricalBond(
+  type: string | undefined, period: string | undefined, due: string | undefined, firstPeriod: string,
+): boolean {
+  if (type !== 'Bond' || !period || !due) return false;
+  calendarTime(period + '-01');
+  calendarTime(due);
+  return period < firstPeriod && periodOf(due) < firstPeriod;
+}
+
 function checkSnapshot(snapshot: RentSnapshot, today: string) {
   const { tenancyId, changes, bills, start, dueDay } = snapshot;
   const history = latestChanges(changes);
+  const firstPeriod = periodOf(today);
   const periods = new Map<string, RentBill>();
   for (const bill of bills) {
     if (!bill.id || bill.tenancyId !== tenancyId) throw new Error('Check the bill links in Airtable.');
     if (bill.type !== 'Rent' && bill.type && !bill.period) continue;
+    if (isHistoricalBond(bill.type, bill.period, bill.due, firstPeriod)) continue;
     if (bill.type !== 'Rent' || !bill.period || !bill.due || periods.has(bill.period)) {
       throw new Error('Check duplicate, missing or inconsistent rent periods in Airtable.');
     }
-    validateBillPeriod(bill.period, bill.due, periodOf(today));
+    validateBillPeriod(bill.period, bill.due, firstPeriod);
     periods.set(bill.period, bill);
   }
   for (const change of changes) {

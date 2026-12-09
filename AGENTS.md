@@ -23,7 +23,7 @@ Keep due-date, charge and tenancy rules in `packages/tenancy`; it stays free of 
 Keep Airtable timeout retries in `packages/airtable-client`. The attempt includes reading the response body. GET and PATCH can retry. Send a create (POST) only once.
 The payment Worker logs timeout warnings and a timing summary for slow `/reminder` commands. Keep the log fields limited to those listed in `payment-worker/AGENTS.md`.
 
-`/movein` and `/moveout` live in `payment-worker/src/movein.ts` and `moveout.ts`. `/movein` also records the bond as a Charges record with `Type` = `Bond` and no `Period`, written last. The charge generator treats any charge with next month's `Period` as that month's rent, so a bond must never get one.
+`/movein` and `/moveout` live in `payment-worker/src/movein.ts` and `moveout.ts`. `/movein` also records the bond as a Charges record with `Type` = `Bond` and no `Period`, written last. Keep new bonds periodless. Exclude a legacy Bond with a period from rent coverage only when its link is valid and both its period and due month are valid and strictly earlier than the relevant month. Keep its record, balance and receipts intact.
 
 A Confirm's Airtable writes must fit inside the bot's 50 s webhook timeout. `payment-worker/src/budget.ts` adds up the slowest move-in Confirm, and a test checks it. Update it when a Confirm gains an Airtable call.
 

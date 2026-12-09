@@ -451,6 +451,56 @@ describe('adopted rent schedule', () => {
     id, fields: { Label: 'Existing', Period: '2027-02', Tenancy: [tenancy], Type: 'Rent', 'Due Date': due, Amount: amount },
   });
 
+  it.each(['2026-08', undefined])('generates January exactly once with a paid historical bond (period %s)', async period => {
+    const rent = { ...issued('recOldRent', 'recA', '2026-08-03', 900).fields,
+      Period: '2026-08', Status: 'Paid', Balance: 0, Payments: ['recRentReceipt'] };
+    const history = [
+      { id: 'recOldBond', fields: { ...rent, Type: 'Bond', Period: period, Payments: ['recBondReceipt'] } },
+      { id: 'recOldRent', fields: rent },
+    ];
+    const bills: unknown[] = structuredClone(history);
+    fetchMock.get(AT_ORIGIN).intercept({ path: `/v0/appTEST/${CHARGES}`, method: 'POST' })
+      .reply(opts => {
+        const data = { id: 'recJanuary', fields: parseBody(opts.body).fields };
+        bills.push(data);
+        return { statusCode: 200, data };
+      });
+    for (const pass of [1, 2]) {
+      read(TENANCIES, [tenancyRec('recA', 'Example', 900, 3, { start: '2026-08-03' })]);
+      read(CHARGES, bills);
+      read(changesTable, []);
+      const sent = mockDiscord();
+      const ctx = createExecutionContext();
+      await worker.scheduled(createScheduledController({ scheduledTime: Date.UTC(2026, 11, 15) }), adopted, ctx);
+      await waitOnExecutionContext(ctx);
+      expect(embedField(sent[0], '❌')).toBeUndefined();
+      expect(embedField(sent[0], '✅')?.name).toBe(`✅ Created (${pass === 1 ? 1 : 0})`);
+      expect(bills).toHaveLength(3);
+      expect(bills[2]).toMatchObject({ fields: {
+        Type: 'Rent', Tenancy: ['recA'], Period: '2027-01', 'Due Date': '2027-01-03', Amount: 900,
+      } });
+    }
+    expect(bills.slice(0, 2)).toEqual(history);
+  });
+
+  it('blocks a bond touching the generated month, ambiguous ownership and duplicate historical rent', async () => {
+    const ids = ['recPeriod', 'recDue', 'recLinked', 'recOther', 'recDuplicate'];
+    read(TENANCIES, ids.map(id => tenancyRec(id, 'Example', 900, 1)));
+    const bond = { Type: 'Bond', Label: 'Bond', Period: '2026-08', 'Due Date': '2026-08-01' };
+    read(CHARGES, [
+      { id: 'recB1', fields: { ...bond, Tenancy: ['recPeriod'], Period: '2027-02' } },
+      { id: 'recB2', fields: { ...bond, Tenancy: ['recDue'], 'Due Date': '2027-02-01' } },
+      { id: 'recB3', fields: { ...bond, Tenancy: ['recLinked', 'recOther'] } },
+      ...['recR1', 'recR2'].map(id => ({ id, fields: { ...bond, Type: 'Rent', Tenancy: ['recDuplicate'] } })),
+    ]);
+    read(changesTable, []);
+    const sent = mockDiscord();
+    await run();
+    expect(embedField(sent[0], '✅')?.name).toBe('✅ Created (0)');
+    expect(embedField(sent[0], '❌')?.name).toBe('❌ Errors (5)');
+    expect(embedField(sent[0], '❌')?.value).not.toContain('create failed');
+  });
+
   it('generates January despite a historical mismatch but blocks either date overlapping January', async () => {
     const ids = ['recOld', 'recPeriod', 'recDue'];
     const old = issued('recHistorical', ids[0]!, '2026-05-31', 900);

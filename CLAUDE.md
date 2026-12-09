@@ -11,7 +11,7 @@ Use the same repo conventions as `AGENTS.md`.
 - Keep timeout recovery in `packages/airtable-client`, including response-body reads. GET and PATCH can retry. Send POST only once.
 - Follow `payment-worker/AGENTS.md` for the fields allowed in reminder timeout warnings and slow-command timing records.
 - `/movein` and `/moveout` live in `payment-worker/src/movein.ts` and `moveout.ts`.
-- `/movein` records the bond as a Charges record with `Type` = `Bond` and no `Period`, written last. Never give it a `Period`: the charge generator would count it as that month's rent.
+- `/movein` records the bond as a Charges record with `Type` = `Bond` and no `Period`, written last. Keep new bonds periodless. Exclude a legacy Bond with a period from rent coverage only when its link is valid and both its period and due month are valid and strictly earlier than the relevant month. Keep its record, balance and receipts intact.
 - A Confirm's Airtable writes must fit inside the 50 s webhook timeout. Update `payment-worker/src/budget.ts` when a Confirm gains an Airtable call.
 - Keep `/reminder` output charge-level and due-date sorted when changing its filtering, grouping, or formatting.
 - For staging CI/CD, read `docs/staging-cicd.md` before changing GitHub Actions, Wrangler environments, or Cloudflare secrets.

@@ -20,7 +20,7 @@ Keep the optional `RENT_CHANGES_TABLE_ID` reader active once an environment has 
 
 Run the root `npm run test:walkthrough` when changing pricing or generation. It passes the records created by the Telegram flow to the scheduled handler and runs each January scenario twice.
 
-Use the generation target month as the boundary for `validateBillPeriod`. Keep duplicate and linked-decision checks even for older bills.
+Use the generation target month as the boundary for `validateBillPeriod`. Apply `isHistoricalBond` after checking ownership. Keep duplicate rent and linked-decision checks even for older bills.
 
 Airtable I/O lives in the shared workspace package `@rent/airtable-client`; do not reintroduce local Airtable fetch helpers in this worker.
 

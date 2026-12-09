@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status on 9 December 2026** — Staging is enabled and the owner reported completing the phone walkthrough. The [production rollout below](#production-rollout-for-review) is proposed. Keep PR #26 open pending the billing correction and review. No production application release or data adoption has been approved.
+**Status on 9 December 2026** — Staging is enabled and the owner reported completing the phone walkthrough. The [production rollout below](#production-rollout-for-review) is proposed. Phase 1 is authorised for regression coverage and staging only. Keep PR #26 open pending review of the January comparison. No production application release or data adoption has been approved.
 
 ### Local implementation record
 
@@ -218,13 +218,14 @@ git diff --check
 
 ### Production rollout for review
 
-**Hold production.** A read-only comparison using the production bot's base and empty simulated history found one missing January charge. One paid historical Bond carries the same period as paid Rent. The candidate rejects that tenancy. Omitting the historical bond from rent coverage in memory restored exact agreement. No live records were changed. Keep record identities and amounts out of shared evidence.
+**Hold production for review.** The first preview skipped an agreement because paid rent and a historical bond shared a period. The owner cleared the bond period and both payments remain linked. The regression covers both versions. For the release comparison use the production bot’s verified base, read-only inputs and an empty simulated Rent Changes table. Repeat the comparison with the old overlap recreated in memory. Keep identities and amounts out of shared evidence.
 
-#### 1. Proposed correction, subject to approval
+#### 1. Historical bond correction and staging verification
 
-- [ ] Add failing cases to `packages/tenancy/test/rates.test.ts` and `charge-generator/test/integration/scheduled.test.ts`. Use fictional paid Rent and Bond rows sharing a past period. Verify generation and future edits succeed, old debt and receipts remain untouched, and a second run creates nothing.
-- [ ] In `packages/tenancy/src/rates.ts` and `charge-generator/src/charges.ts`, exclude explicitly typed historical bonds from rent coverage when both their valid period and due month precede the relevant window. Keep them visible in records and payment calculations. Keep new bonds periodless. Preserve checks for duplicate rent, uncertain links, ambiguous current or future periods, and invalid rent decisions. No data cleanup or new bond workflow.
-- [ ] Run the focused cases, walkthrough, full tests, type checks, lint and dry builds. Review the diff, update the PR and redeploy the branch to staging. Verify menu, permissions, payment and room browsing. Rehearse disabling management while retaining pricing.
+- [x] Add failing cases to `packages/tenancy/test/rates.test.ts` and `charge-generator/test/integration/scheduled.test.ts`. Use fictional paid Rent and Bond rows sharing a past period. Verify generation and future edits succeed, old debt and receipts remain untouched, and a second run creates nothing.
+- [x] In `packages/tenancy/src/rates.ts` and `charge-generator/src/charges.ts`, exclude explicitly typed historical bonds from rent coverage when both their valid period and due month precede the relevant window. Keep them visible in records and payment calculations. Keep new bonds periodless. Preserve checks for duplicate rent, uncertain links, ambiguous current or future periods, and invalid rent decisions. No data cleanup or new bond workflow.
+- [x] Verified the focused cases, walkthrough, all 531 tests, type checks, lint and dry builds locally. The first comparison matched all proposed bills with the corrected inputs and with the historical overlap recreated. Repeat against the deployed bundle.
+- [ ] Review the diff, update the PR and redeploy the branch to staging. Verify menu, permissions, payment and room browsing. Rehearse disabling management with isolated sessions while retaining pricing. See [PR #26](https://github.com/edward-sia/rent-workers/pull/26) for deployment and comparison results after this revision.
 - [ ] Compare the unmodified candidate with the current generator using the same read-only production inputs. Intercept every write and notification. Require identical tenancy links, periods, dates, amounts, types and labels, zero errors and no duplicate creates on replay. Recalculate expectations if data or the target month changes.
 
 #### 2. Merge and verify staging after approval

@@ -11,7 +11,7 @@ import {
   TenancySchema,
 } from '@rent/airtable-client';
 import {
-  buildRentCharge, calendarTime, effectiveRent, isWithinTenancy, periodOf,
+  buildRentCharge, calendarTime, effectiveRent, isHistoricalBond, isWithinTenancy, periodOf,
   resolveDueDate, resolveSchedule, validateBillPeriod, type RentChange,
 } from '@rent/tenancy';
 import { notifyDiscord } from './discord';
@@ -158,14 +158,17 @@ function scheduledAmount(tenancy: Tenancy, due: string, bills: AirtableRecord<Ch
   if (start && end && end < start) throw new Error('Inverted dates');
 
   const periods = new Set<string>();
+  const targetPeriod = periodOf(due);
   const rentById = new Map<string, string>();
   for (const { id, fields } of bills) {
     if (fields.Type && fields.Type !== 'Rent' && !fields.Period) continue;
     const date = fields['Due Date'];
     const period = fields.Period;
-    if (fields.Tenancy?.length !== 1 || fields.Type !== 'Rent' || !date || !period
+    if (fields.Tenancy?.length !== 1) throw new Error('Ambiguous bill link');
+    if (isHistoricalBond(fields.Type, period, date, targetPeriod)) continue;
+    if (fields.Type !== 'Rent' || !date || !period
       || periods.has(period)) throw new Error('Ambiguous bill');
-    validateBillPeriod(period, date, periodOf(due));
+    validateBillPeriod(period, date, targetPeriod);
     periods.add(period);
     // A tolerated historical mismatch still cannot substantiate a linked one-off decision.
     if (periodOf(date) === period) rentById.set(id, date);
