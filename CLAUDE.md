@@ -6,7 +6,7 @@ Use the same repo conventions as `AGENTS.md`.
 - Keep Airtable access in `packages/airtable-client` or existing worker modules that use it; do not add one-off Airtable fetch helpers.
 - For `charge-generator`, read `charge-generator/AGENTS.md` before changing cron behavior, Discord notifications, or Wrangler config.
 - For `payment-worker`, read `payment-worker/AGENTS.md` before changing Telegram commands, the `/pay`, `/movein` and `/moveout` flows, or the `/reminder` outstanding-payment output.
-- In `/pay`, keep the outstanding balance shortcut and typed amounts on the same method, date and Confirm path.
+- In `/pay`, list positive balances by earliest outstanding charge, then other tenancies by next scheduled rent date. Refresh charges on selection. Keep the outstanding balance shortcut and typed amounts on the same method, date and Confirm path.
 - Keep due-date, charge and tenancy rules in `packages/tenancy`; it stays free of I/O.
 - Keep timeout recovery in `packages/airtable-client`, including response-body reads. GET and PATCH can retry. Send POST only once.
 - Follow `payment-worker/AGENTS.md` for the fields allowed in reminder timeout warnings and slow-command timing records.

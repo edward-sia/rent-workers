@@ -6,9 +6,9 @@ import {
   type Tenancy,
   TenancySchema,
 } from '@rent/airtable-client';
-import { addDaysISO } from '@rent/tenancy';
+import { addDaysISO, dueDayFor, nextDueDates, resolveDueDate } from '@rent/tenancy';
 import { airtableFor } from './airtable';
-import { melbourneDateISO } from './format';
+import { melbourneDateISO, parseDate } from './format';
 import { ReminderTiming } from './reminder-timing';
 import type { Env } from './types';
 
@@ -137,6 +137,47 @@ export function groupReminderChargesByTenant(charges: ReminderCharge[]): Reminde
       charges: [...group.charges].sort(compareReminderCharges),
     }))
     .sort(compareReminderTenantGroups);
+}
+
+function nextRentDate(fields: Tenancy, today: string): string | undefined {
+  const start = fields['Start Date'];
+  const end = fields['End Date'] || undefined;
+  if ((start && parseDate(start) !== start) || (end && parseDate(end) !== end)) return;
+  const day = fields['Due Day'] ?? (start ? dueDayFor('regular', start) : undefined);
+  if (!day) return;
+
+  // With only a due day, start the search at this month's scheduled date.
+  const first = start || resolveDueDate(fields, Number(today.slice(0, 4)), today.slice(5, 7));
+  if (end && end < first) return;
+  return nextDueDates(first, end, day, today, 1)[0];
+}
+
+export function sortPaymentTenancies(
+  tenancies: AirtableRecord<Tenancy>[],
+  charges: AirtableRecord<Charge>[],
+  today: string,
+): AirtableRecord<Tenancy>[] {
+  const earliest = new Map<string, string>();
+  for (const { fields } of charges) {
+    const due = fields['Due Date'];
+    if (fields.Status === 'Paid' || (fields.Balance ?? 0) <= 0 || !due || parseDate(due) !== due) continue;
+    for (const id of fields.Tenancy ?? []) {
+      const previous = earliest.get(id);
+      if (!previous || due < previous) earliest.set(id, due);
+    }
+  }
+
+  return tenancies.map(tenancy => {
+    const owing = (tenancy.fields.Balance ?? 0) > 0;
+    const due = owing ? earliest.get(tenancy.id) : nextRentDate(tenancy.fields, today);
+    return { tenancy, owing, due };
+  }).sort((a, b) =>
+    Number(b.owing) - Number(a.owing) ||
+    Number(!a.due) - Number(!b.due) ||
+    (a.due ?? '').localeCompare(b.due ?? '') ||
+    a.tenancy.fields.Label.localeCompare(b.tenancy.fields.Label) ||
+    a.tenancy.id.localeCompare(b.tenancy.id),
+  ).map(row => row.tenancy);
 }
 
 export function listOutstandingChargesForTenancy(

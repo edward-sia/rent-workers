@@ -341,6 +341,14 @@ After selecting a charge in `/pay`, tap **Use $1,520.00** (for example) to use t
 
 The button uses the balance shown when you selected the charge. If another payment has come in since then, restart `/pay` to refresh the balance.
 
+### How the payment list is ordered
+
+The picker reads Tenancies and outstanding Charges in parallel. Opening `/pay` costs one additional bulk Charges query, with more requests for extra pages or retries. Selecting a tenant reads charges again so the payment uses fresh data.
+
+Positive balances come first, ordered by the oldest unpaid or partially paid charge across all dates and charge types. Other tenants follow by their next regular rent date, including today in Melbourne, even if that date was prepaid. Missing dates sort last within each group. Ties use the tenant label.
+
+If the Charges read fails, the list still opens with positive balances in label order. Check Worker logs for `sort by outstanding charges` and reopen `/pay` to refresh.
+
 ## `/pay` does not list a tenant
 
 `/pay` lists tenancies with no `End Date`, tenancies whose `End Date` is after today, and ended tenancies that still have a positive `Balance`. "Today" here is Airtable's `TODAY()` in the filter formula, not the Melbourne date. A tenant who moved out and still owes money stays in the list until the balance is paid. If a tenancy is missing, check its `End Date` and `Balance` in Airtable.

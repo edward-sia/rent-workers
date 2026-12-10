@@ -1,5 +1,6 @@
 import { ChargeSchema, PaymentSchema, TABLES, TenancySchema, TenantSchema } from '@rent/airtable-client';
 import { Bot, InlineKeyboard, type Context } from 'grammy';
+import { z } from 'zod';
 import { portfolioEnabled, registerPortfolio } from './portfolio';
 import { markUpdateStart, boundedRead, fitsSave } from './budget';
 import { airtableFor } from './airtable';
@@ -17,11 +18,16 @@ import {
 } from './format';
 import { handleMoveInText, registerMoveIn } from './movein';
 import { handleMoveOutText, registerMoveOut } from './moveout';
-import { fetchReminderBuckets, listOutstandingChargesForTenancy } from './outstanding';
+import { fetchReminderBuckets, listOutstandingChargesForTenancy, sortPaymentTenancies } from './outstanding';
 import { formatReminderMessages } from './reminder';
 import { ReminderTiming } from './reminder-timing';
 import { clearSession, getSession, setSession } from './session';
 import type { Env, WizardSession, WizardStep } from './types';
+
+// A bad optional schedule must not hide anyone from the payment picker.
+const PaymentTenancySchema = TenancySchema.extend({
+  'Due Day': z.number().optional().transform(day => TenancySchema.shape['Due Day'].safeParse(day).data),
+});
 
 const PAY_EXPIRED = '❌ Session expired. Use /pay to start again.';
 /** Plain text. */
@@ -145,17 +151,25 @@ export function createBot(env: Env, startedAt?: number): Bot {
   registerMoveIn(bot, env);
   registerMoveOut(bot, env);
 
+  const readPaymentCharges = () => airtable.fetchAll(TABLES.CHARGES, ChargeSchema, {
+    fields: ['Label', 'Balance', 'Status', 'Due Date', 'Tenancy'],
+    filterByFormula: 'NOT({Status} = "Paid")',
+  });
+
   bot.command('pay', async (ctx) => {
     if (!portfolioEnabled(env)) await clearSession(ctx.from!.id, env.SESSION_KV);
 
-    const tenancies = await airtable.fetchAll(
-      TABLES.TENANCIES,
-      TenancySchema,
-      {
-        fields: ['Label', 'Balance'],
+    const [tenancies, charges] = await Promise.all([
+      airtable.fetchAll(TABLES.TENANCIES, PaymentTenancySchema, {
+        fields: ['Label', 'Balance', 'Due Day', 'Start Date', 'End Date'],
         filterByFormula: 'OR({End Date} = BLANK(), IS_AFTER({End Date}, TODAY()), {Balance} > 0)',
-      },
-    );
+      }),
+      readPaymentCharges().catch(error => {
+        // Ordering is optional. Selecting a tenant still reads fresh charges.
+        logAirtableFailure('pay', 'sort by outstanding charges', error);
+        return [];
+      }),
+    ]);
 
     if (tenancies.length === 0) {
       if (portfolioEnabled(env)) await clearSession(ctx.from!.id, env.SESSION_KV);
@@ -163,10 +177,8 @@ export function createBot(env: Env, startedAt?: number): Bot {
       return;
     }
 
-    tenancies.sort((a, b) => a.fields.Label.localeCompare(b.fields.Label));
-
     const keyboard = new InlineKeyboard();
-    for (const tenancy of tenancies) {
+    for (const tenancy of sortPaymentTenancies(tenancies, charges, melbourneDateISO())) {
       const balance = tenancy.fields.Balance ?? 0;
       const tag = balance > 0 ? ` 🔴 ${formatAUD(balance)}` : ' ✅';
       keyboard.text(`${tenancy.fields.Label}${tag}`, `tenancy:${tenancy.id}`).row();
@@ -211,15 +223,7 @@ export function createBot(env: Env, startedAt?: number): Bot {
       }
     }
 
-    const allCharges = await airtable.fetchAll(
-      TABLES.CHARGES,
-      ChargeSchema,
-      {
-        fields: ['Label', 'Balance', 'Status', 'Due Date', 'Tenancy'],
-        filterByFormula: 'NOT({Status} = "Paid")',
-      },
-    );
-
+    const allCharges = await readPaymentCharges();
     const charges = listOutstandingChargesForTenancy(allCharges, tenancyId);
 
     if (charges.length === 0) {

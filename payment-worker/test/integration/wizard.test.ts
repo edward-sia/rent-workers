@@ -154,7 +154,7 @@ describe('payment wizard', () => {
         Label: 'May rent', Balance: 1520.25, Status: 'Partial',
         'Due Date': '2026-05-01', Tenancy: ['recT1'],
       },
-    }]);
+    }], 3);
 
     let createBody: any = null;
     fetchMock
@@ -274,8 +274,42 @@ describe('payment wizard', () => {
     expect(telegramPayloads.some(payload => String(payload.text).includes('Invalid date'))).toBe(true);
   });
 
+  it('/pay orders the actual buttons by balance group and earliest outstanding charge', async () => {
+    const replies = stubTelegram(1);
+    fetchMock.get(AIRTABLE_ORIGIN).intercept({ path: path => path.includes(TENANCIES) })
+      .reply(200, { records: [
+        { id: 'recA', fields: { Label: 'Anne', Balance: 0, 'Due Day': 31 } },
+        { id: 'recB', fields: { Label: 'Ben', Balance: 100 } },
+        { id: 'recC', fields: { Label: 'Cal', Balance: 50, 'End Date': '2025-12-31' } },
+      ] });
+    mockCharges([
+      { id: 'rec1', fields: { Label: 'Rent', Balance: 100, Status: 'Due', 'Due Date': '2026-01-01', Tenancy: ['recB'] } },
+      { id: 'rec2', fields: { Label: 'Rent', Balance: 25, Status: 'Due', 'Due Date': '2026-02-01', Tenancy: ['recC'] } },
+      { id: 'rec3', fields: { Label: 'Bond', Balance: 25, Status: 'Partial', 'Due Date': '2025-12-01', Tenancy: ['recC'] } },
+    ], 1);
+    await telegramUpdate(messageUpdate(69, '/pay'));
+    expect(buttonData(replies)).toEqual(['tenancy:recC', 'tenancy:recB', 'tenancy:recA']);
+    expect(JSON.stringify(replies)).toContain('Cal 🔴 $50.00');
+    expect(JSON.stringify(replies)).toContain('Anne ✅');
+  });
+
+  it('keeps the picker usable when the extra charge read fails', async () => {
+    const replies = stubTelegram(1);
+    fetchMock.get(AIRTABLE_ORIGIN).intercept({ path: path => path.includes(TENANCIES) })
+      .reply(200, { records: [
+        { id: 'recA', fields: { Label: 'Anne' } },
+        { id: 'recC', fields: { Label: 'Cal', Balance: 50 } },
+        { id: 'recB', fields: { Label: 'Ben', Balance: 100 } },
+      ] });
+    fetchMock.get(AIRTABLE_ORIGIN).intercept({ path: path => path.includes(CHARGES) }).reply(422, 'private');
+    await telegramUpdate(messageUpdate(68, '/pay'));
+    expect(buttonData(replies)).toEqual(['tenancy:recB', 'tenancy:recC', 'tenancy:recA']);
+    expect(JSON.stringify(replies)).not.toContain('private');
+  });
+
   it('/pay asks Airtable for active tenancies and ended ones that still owe', async () => {
     stubTelegram(1);
+    mockCharges([], 1);
     let requestPath = '';
     fetchMock
       .get(AIRTABLE_ORIGIN)
@@ -287,7 +321,9 @@ describe('payment wizard', () => {
 
     await telegramUpdate(messageUpdate(70, '/pay'));
 
-    const formula = new URL(requestPath, 'https://api.airtable.com').searchParams.get('filterByFormula');
+    const params = new URL(requestPath, AIRTABLE_ORIGIN).searchParams;
+    expect(params.getAll('fields[]')).toEqual(expect.arrayContaining(['Label', 'Balance', 'Start Date', 'End Date', 'Due Day']));
+    const formula = params.get('filterByFormula');
     expect(formula).toBe('OR({End Date} = BLANK(), IS_AFTER({End Date}, TODAY()), {Balance} > 0)');
   });
 
@@ -387,6 +423,11 @@ describe('payment wizard', () => {
   it('does not advance to charge selection when the tenant has no outstanding charges', async () => {
     const telegramPayloads = stubTelegram(3);
     mockTenancy('6B Sun Peng', 1650, 2);
+    mockCharges([{
+      id: 'recC1',
+      fields: { Label: 'Rent', Balance: 1650, Status: 'Due', 'Due Date': '2026-05-01', Tenancy: ['recT1'] },
+    }], 1);
+    // The charge was settled after the picker opened.
     mockCharges([], 1);
 
     await telegramUpdate(messageUpdate(60, '/pay'));
@@ -408,7 +449,7 @@ describe('payment wizard', () => {
         'Due Date': '2026-05-01',
         Tenancy: ['recT1'],
       },
-    }], 2);
+    }], 3);
 
     await telegramUpdate(messageUpdate(70, '/pay'));
     await telegramUpdate(callbackUpdate(71, 'tenancy:recT1'));
