@@ -15,7 +15,7 @@ flowchart TD
 |---|---|
 | Manage properties, rooms, tenancies and rent in private chat, once enabled | `/portfolio` |
 | See overdue charges and those due in the next 14 days | `/reminder` |
-| Record a payment against a charge | `/pay` |
+| Record a payment (outstanding balances first, earliest due first) | `/pay` |
 | Move a tenant in and record their first rent and optional bond | `/movein` |
 | Set a tenant’s move-out date | `/moveout` |
 | Show commands or cancel the current task | `/help` or `/cancel` |

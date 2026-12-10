@@ -4,6 +4,7 @@ import {
   bucketOutstandingCharges,
   groupReminderChargesByTenant,
   listOutstandingChargesForTenancy,
+  sortPaymentTenancies,
 } from '../src/outstanding';
 
 function charge(
@@ -16,6 +17,35 @@ function charge(
 function tenancy(id: string, label: string): AirtableRecord<Tenancy> {
   return { id, fields: { Label: label } };
 }
+
+describe('/pay tenant order', () => {
+  it('sorts clear balances by the next scheduled date including today, across New Year', () => {
+    const rows = sortPaymentTenancies([
+      { id: 'jan', fields: { Label: 'A', 'Due Day': 2 } },
+      { id: 'ended', fields: { Label: 'B', 'Start Date': '2025-01-05', 'End Date': '2026-12-25' } },
+      { id: 'later', fields: { Label: 'C', 'Start Date': '2025-01-31' } },
+      { id: 'today', fields: { Label: 'D', 'Start Date': '2025-01-01', 'Due Day': 10 } },
+      { id: 'short', fields: { Label: 'E', 'Due Day': 25, 'End Date': '2026-12-20' } },
+      tenancy('unknown', 'Z'),
+    ], [], '2026-12-10');
+    expect(rows.map(row => row.id)).toEqual(['today', 'later', 'jan', 'ended', 'short', 'unknown']);
+  });
+
+  it('breaks ties by label, ignores settled and invalid dates, and keeps undated debt above clear balances', () => {
+    const rows = sortPaymentTenancies([
+      { id: 'b', fields: { Label: 'B', Balance: 1 } },
+      { id: 'a', fields: { Label: 'A', Balance: 2 } },
+      { id: 'missing', fields: { Label: 'AA', Balance: 3 } },
+      { id: 'clear', fields: { Label: 'C', Balance: 0, 'Due Day': 10 } },
+    ], [
+      charge('shared', { Label: 'Rent', Balance: 1, Tenancy: ['b', 'a'], 'Due Date': '2027-02-01' }),
+      charge('settled', { Label: 'Rent', Balance: 0, Tenancy: ['b'], 'Due Date': '2026-01-01' }),
+      charge('paid', { Label: 'Rent', Balance: 1, Status: 'Paid', Tenancy: ['b'], 'Due Date': '2026-01-01' }),
+      charge('invalid', { Label: 'Rent', Balance: 3, Tenancy: ['missing'], 'Due Date': '2026-99-01' }),
+    ], '2026-12-10');
+    expect(rows.map(row => row.id)).toEqual(['a', 'b', 'missing', 'clear']);
+  });
+});
 
 describe('outstanding charge filtering', () => {
   const today = '2026-05-18';

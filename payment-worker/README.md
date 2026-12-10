@@ -67,6 +67,8 @@ The bot also has two flows for tenant changes. `/movein` creates a tenancy and `
   -> Payment record created in Airtable
 ```
 
+The picker shows 🔴 positive balances first, ordered by the earliest outstanding charge, including partial payments and bonds. ✅ tenants follow in order of their next regular rent date on or after today in Melbourne. This is a calendar date and can include rent already paid in advance. Missing dates come last in each group. Ties use the tenant label.
+
 ### Move-Out Flow
 
 ```text

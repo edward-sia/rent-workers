@@ -16,7 +16,7 @@ Use `npm run build:production` after changing production deploy workflows or top
 
 `payment-worker` owns the Telegram payment-recording webhook, the `/pay` wizard, the read-only due-date-sorted `/reminder` outstanding-payment summary, the `/movein` and `/moveout` flows, and its staging KV binding. Its worker-specific guidance lives in `payment-worker/AGENTS.md`.
 
-In `/pay`, keep the outstanding balance shortcut and typed amounts on the same method, date and Confirm path.
+In `/pay`, list positive balances by earliest outstanding charge, then other tenancies by next scheduled rent date. Refresh charges on selection. Keep the outstanding balance shortcut and typed amounts on the same method, date and Confirm path.
 
 Keep due-date, charge and tenancy rules in `packages/tenancy`; it stays free of I/O.
 
