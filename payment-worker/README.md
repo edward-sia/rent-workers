@@ -67,6 +67,10 @@ The bot also has two flows for tenant changes. `/movein` creates a tenancy and `
   -> Payment record created in Airtable
 ```
 
+Enter a positive amount with up to two decimal places, such as `29.95` or `$1,200.50`. For `1.005` the bot asks for a corrected amount. The full-balance shortcut is available only for a positive balance in whole cents.
+
+If **Payment status uncertain** appears, match the charge, amount, method and date against Airtable Payments. If you find the receipt, stop. If you confirm it is missing, start a new `/pay`. There is no automatic retry. When Telegram cannot edit the confirmation screen after a successful save, the bot tries to send the receipt as a separate message.
+
 The picker shows 🔴 positive balances first, ordered by the earliest outstanding charge, including partial payments and bonds. ✅ tenants follow in order of their next regular rent date on or after today in Melbourne. This is a calendar date and can include rent already paid in advance. Missing dates come last in each group. Ties use the tenant label.
 
 ### Move-Out Flow
@@ -305,6 +309,8 @@ npm run build
 ```
 
 ## Testing
+
+`financial-parity.test.ts` and `history-scale.test.ts` exercise payment links, webhook replays, balances and long histories. See the [offline regression matrix](../docs/regression-coverage.md).
 
 Test coverage includes:
 

@@ -373,6 +373,68 @@ describe('payment wizard', () => {
     expect(await testEnv.SESSION_KV.get(`session:${USER_ID}`)).toBeNull();
   });
 
+  it('rejects an old Confirm with fractional cents before submitting any payment', async () => {
+    const telegram = stubTelegram(2);
+    await testEnv.SESSION_KV.put(`session:${USER_ID}`, JSON.stringify({ ...PAY_CONFIRM_SESSION, amount: 1.005 }));
+    await telegramUpdate(callbackUpdate(51, `confirm:yes:${OP_ID}`));
+    expect(telegram.at(-1).text).toContain('Session expired. Use /pay');
+    expect(await testEnv.SESSION_KV.get(`session:${USER_ID}`)).toBeNull();
+  });
+
+  it.each([408, 503, 200])('requires a manual check after an ambiguous HTTP %i response', async status => {
+    const telegram = stubTelegram(2);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await testEnv.SESSION_KV.put(`session:${USER_ID}`, JSON.stringify(PAY_CONFIRM_SESSION));
+    let posts = 0;
+    fetchMock.get(AIRTABLE_ORIGIN).intercept({ path: `/v0/appTEST/${PAYMENTS}`, method: 'POST' })
+      .reply(() => {
+        posts++;
+        return { statusCode: status, data: 'private unreadable body' };
+      });
+    await telegramUpdate(callbackUpdate(52, `confirm:yes:${OP_ID}`));
+    expect(posts).toBe(1);
+    const reply = telegram.at(-1);
+    expect(reply.text).toContain('Payment status uncertain');
+    expect(reply.text).toContain('Check Airtable');
+    expect(reply.text).toContain('Only retry with /pay');
+    expect(reply.reply_markup).toBeUndefined();
+    expect(JSON.stringify([telegram, error.mock.calls])).not.toContain('private unreadable body');
+    expect(await testEnv.SESSION_KV.get(`session:${USER_ID}`)).toBeNull();
+  });
+
+  it('leaves a network failure for manual verification without exposing the error', async () => {
+    const telegram = stubTelegram(2);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await testEnv.SESSION_KV.put(`session:${USER_ID}`, JSON.stringify(PAY_CONFIRM_SESSION));
+    fetchMock.get(AIRTABLE_ORIGIN).intercept({ path: `/v0/appTEST/${PAYMENTS}`, method: 'POST' })
+      .replyWithError(new TypeError('private network detail'));
+    await telegramUpdate(callbackUpdate(54, `confirm:yes:${OP_ID}`));
+    expect(telegram.at(-1).text).toContain('Payment status uncertain');
+    expect(telegram.at(-1).text).toContain('Only retry with /pay');
+    expect(JSON.stringify([telegram, error.mock.calls])).not.toContain('private network detail');
+    expect(await testEnv.SESSION_KV.get(`session:${USER_ID}`)).toBeNull();
+  });
+
+  it('does not report a failed payment when Telegram cannot edit the saved receipt', async () => {
+    await testEnv.SESSION_KV.put(`session:${USER_ID}`, JSON.stringify(PAY_CONFIRM_SESSION));
+    let posts = 0;
+    fetchMock.get(AIRTABLE_ORIGIN).intercept({ path: `/v0/appTEST/${PAYMENTS}`, method: 'POST' })
+      .reply(() => {
+        posts++;
+        return { statusCode: 200, data: { id: 'recSaved', fields: { Label: 'Receipt' } } };
+      });
+    const api = fetchMock.get(TELEGRAM_ORIGIN);
+    api.intercept({ path: /answerCallbackQuery$/, method: 'POST' }).reply(200, { ok: true, result: true });
+    api.intercept({ path: /editMessageText$/, method: 'POST' })
+      .reply(400, { ok: false, error_code: 400, description: 'Cannot edit' });
+    const fallback = stubTelegram(1);
+    await telegramUpdate(callbackUpdate(53, `confirm:yes:${OP_ID}`));
+    expect(fallback[0].text).toContain('Payment recorded');
+    expect(fallback[0].text).toContain('recSaved');
+    expect(await testEnv.SESSION_KV.get(`session:${USER_ID}`)).toBeNull();
+    expect(posts).toBe(1);
+  });
+
   it('two Confirm taps at the same time record one payment', async () => {
     const telegramPayloads = stubTelegram(4);
     await testEnv.SESSION_KV.put(`session:${USER_ID}`, JSON.stringify(PAY_CONFIRM_SESSION), { expirationTtl: 3600 });

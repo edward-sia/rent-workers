@@ -6,7 +6,7 @@ Use the same repo conventions as `AGENTS.md`.
 - Keep Airtable access in `packages/airtable-client` or existing worker modules that use it; do not add one-off Airtable fetch helpers.
 - For `charge-generator`, read `charge-generator/AGENTS.md` before changing cron behavior, Discord notifications, or Wrangler config.
 - For `payment-worker`, read `payment-worker/AGENTS.md` before changing Telegram commands, the `/pay`, `/movein` and `/moveout` flows, or the `/reminder` outstanding-payment output.
-- In `/pay`, list positive balances by earliest outstanding charge, then other tenancies by next scheduled rent date. Refresh charges on selection. Keep the outstanding balance shortcut and typed amounts on the same method, date and Confirm path.
+- In `/pay`, list positive balances by earliest outstanding charge, then other tenancies by next scheduled rent date. Refresh charges on selection. Keep the outstanding balance shortcut and typed amounts on the same method, date and Confirm path. Reject fractional cents in `/pay`, including old Confirm sessions. Report uncertain creates and ask the operator to check Airtable before manually retrying.
 - Keep due-date, charge and tenancy rules in `packages/tenancy`; it stays free of I/O.
 - Keep timeout recovery in `packages/airtable-client`, including response-body reads. GET and PATCH can retry. Send POST only once.
 - Follow `payment-worker/AGENTS.md` for the fields allowed in reminder timeout warnings and slow-command timing records.
@@ -20,6 +20,8 @@ Use the same repo conventions as `AGENTS.md`.
 - Verify with `npm run typecheck`, `npm run lint`, `npm run test`, `npm run build`, `npm run build:staging`, and `npm run build:production` when the change touches deployment config.
 
 Keep schema-check reports in GitHub Actions and Discord limited to a fixed description and the HTTP status when available. Field-level drift details belong in local output.
+
+Use the [offline regression matrix](docs/regression-coverage.md) to compare test discovery against the original 535 cases. Keep existing IDs stable and report new safety failures explicitly.
 
 Run `npm run test:walkthrough` for the offline Telegram rental lifecycle and January generator checks. Keep it discoverable by the root test suite. When a flow changes, update its numbered assertions and the [walkthrough coverage](docs/runbook.md#automated-portfolio-walkthrough). Never use live credentials or records in these tests.
 

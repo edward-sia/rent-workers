@@ -2,7 +2,7 @@ import { createExecutionContext, createScheduledController, waitOnExecutionConte
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import generator from '../../../charge-generator/src/index';
 import { CHARGES, PAYMENTS, ROOMS, TENANCIES, TENANTS } from './helpers';
-import { CHANGES, PROPERTIES, walkthrough } from './portfolio-lifecycle-fixture';
+import { CHANGES, PROPERTIES, useWalkthroughClock, walkthrough } from './portfolio-lifecycle-fixture';
 
 const today = '2026-12-09';
 const january = '2027-01-09';
@@ -11,13 +11,7 @@ const label = 'DEMO-R1 Demo Alex';
 let t: ReturnType<typeof walkthrough>;
 
 beforeEach(() => {
-  // Fix the calendar before the 15th. Skip only the bot's 210 ms Airtable spacing and
-  // 1050 ms KV spacing. Separate timeout tests exercise real retry and deadline logic.
-  vi.useFakeTimers({ toFake: ['Date'], now: new Date(today + 'T01:00:00Z') });
-  const timer = globalThis.setTimeout;
-  vi.stubGlobal('setTimeout', (fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) =>
-    timer(() => fn(...args), ms === 210 || ms === 1050 ? 0 : ms),
-  );
+  useWalkthroughClock();
   t = walkthrough();
 });
 

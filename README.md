@@ -26,12 +26,16 @@ A historical bill can have a due date in a different month from its recorded ren
 
 For example, if December rent is due on the 5th, the November 15 run creates the charge. On December 1, use `/reminder` to see it. When the tenant pays, use `/pay`, tap the outstanding amount or type what they paid, then review and confirm.
 
+Enter up to two decimal places in `/pay`. If the bot says **Payment status uncertain**, [check Airtable Payments](./docs/runbook.md#recording-a-full-or-partial-payment) before retrying manually. The bot sends a payment only once per confirmation.
+
 If Airtable is slow, wait for the bot to reply. `/reminder` automatically retries a timed-out read up to twice.
 Operators can check how much time a slow reminder spent reading Airtable and sending the Telegram reply. See the [reminder troubleshooting guide](./docs/runbook.md#reminder-fails-to-load).
 
 ## Working on the repo
 
 Use Node.js 22. From the repo root, run `npm ci` to install dependencies. Run `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build` to check your changes.
+
+The [offline regression matrix](docs/regression-coverage.md) lists the original 535 cases, new financial and billing checks, and the known risk of overlapping billing runs.
 
 Run `npm run test:walkthrough` to replay the [11 Telegram walkthroughs and three January billing scenarios](./docs/runbook.md#automated-portfolio-walkthrough) with fictional records. They also run automatically in `npm test`, including the GitHub staging and production workflows.
 

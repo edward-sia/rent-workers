@@ -4,6 +4,8 @@ STOP. Cloudflare Workers APIs, Wrangler config, and platform limits change over 
 
 ## Current Worker Shape
 
+C03 is an explicit Vitest expected failure until overlapping runs are coordinated. Keep setup, routing and charge-content checks outside `it.fails`. Keep the simultaneous billing test independent of the sequential rerun. Exercise the real scheduled and authenticated manual handlers with intercepted I/O. See the [regression matrix](../docs/regression-coverage.md).
+
 `charge-generator` is a TypeScript Cloudflare Worker.
 
 | File | Responsibility |

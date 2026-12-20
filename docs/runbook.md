@@ -2,6 +2,10 @@
 
 Operational notes for the productionized Workers.
 
+## Offline regression checks
+
+See the [case matrix and baseline](regression-coverage.md) for full verification and known failures. Run `npm test -- financial-parity history-scale billing-race` for receipt precision, replay, long histories and overlapping generation. Keep manual generation separate from cron. If a payment response is lost, verify the receipt before attempting another save.
+
 ## Automated portfolio walkthrough
 
 Run this from the repository root after installing dependencies with `npm ci`.
@@ -162,13 +166,14 @@ If the smoke test logs show `Expected JSON` with an HTML body or a 302 login res
    0 0 15 * *
    ```
 3. If the cron fired but failed, look for log lines containing `[YYYY-MM] ERRORS:`.
-4. Rerun manually with the bearer token:
+4. Confirm the scheduled job and any manual run have finished. Inspect Airtable Charges for the target period and tenancy IDs. If a job might still be running, wait and check its outcome first. Overlapping jobs can both create the same rent.
+5. Only if charges are still missing, rerun manually with the bearer token:
    ```bash
    curl -H "Authorization: Bearer $RUN_TOKEN" \
      https://charge-generator.<subdomain>.workers.dev/run
    ```
 
-Manual reruns are idempotent. Existing charges for the same tenancy and period are skipped.
+Sequential reruns skip existing charges for the same tenancy and period. Check for duplicates after recovery.
 
 The generator also skips a tenancy when the period's due date is before its `Start Date` or after its `End Date`. The Discord summary lists these as `tenancy <id>` under their own "⏭ Skipped: outside tenancy dates" heading. "Already existed" lists only tenancies that already had a charge for the period. The log line counts them as `outside=<n>`. That is expected for a tenancy that has ended or has not started. If a tenancy that should get a charge shows up there, check its `Start Date`, `End Date` and `Due Day`.
 
@@ -268,7 +273,7 @@ Check:
 2. The Worker secret `DISCORD_WEBHOOK_URL`.
 3. The Discord channel webhook still exists.
 
-After fixing the webhook, you can manually rerun `/run`; duplicate charges should be skipped.
+A failed Discord notification can follow a successful save. Verify completion in Worker logs and check the issued charges before considering a [manual rerun](#charge-generator-did-not-run-on-the-15th).
 
 ## Telegram bot returns 401 or stops responding
 
@@ -338,6 +343,10 @@ If Airtable field names or status values changed, update `packages/airtable-clie
 ## Recording a full or partial payment
 
 After selecting a charge in `/pay`, tap **Use $1,520.00** (for example) to use the outstanding balance shown, or type the amount received. Both choices ask for the method and date. Only **Confirm** records the payment.
+
+Use a positive amount with at most two decimal places. If you enter `1.005`, the bot asks you to correct it before proceeding.
+
+**Payment status uncertain** means the create request may have committed. The bot makes no second payment request. In Airtable Payments, look for the matching charge link, amount, method and paid date. If present, stop. If the outcome is still unclear, wait and verify again. Only after confirming that the receipt is absent should you manually restart `/pay`. An explicit rejection such as HTTP 422 still reports a failed save.
 
 The button uses the balance shown when you selected the charge. If another payment has come in since then, restart `/pay` to refresh the balance.
 

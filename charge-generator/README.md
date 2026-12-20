@@ -117,6 +117,8 @@ npm run test -- charge-generator
 
 ## Manual Trigger
 
+Before calling `/run`, confirm in Worker logs that no automatic or manual job is still running. Check Airtable for charges already issued for the target period. If the status is unclear, wait and investigate. Overlapping runs can both create rent for the same tenancy. A missing Discord message alone does not mean generation failed.
+
 ```bash
 curl -H "Authorization: Bearer $RUN_TOKEN" \
   https://charge-generator.<your-subdomain>.workers.dev/run
@@ -167,6 +169,8 @@ npx wrangler secret put RUN_TOKEN --env staging
 Discord summaries and Cloudflare logs are intentionally minimized. They include the period, the created, already-existed, outside-dates and error counts, status codes, and stable Airtable record IDs such as tenancy or charge IDs. They do not include tenant labels, rent amounts, or raw upstream response bodies.
 
 ## Testing
+
+`billing-race.test.ts` exercises overlapping cron and manual runs plus sequential retries after a failed Discord notification. See the [offline regression matrix](../docs/regression-coverage.md).
 
 Unit tests cover:
 

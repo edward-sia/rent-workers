@@ -16,7 +16,7 @@ Use `npm run build:production` after changing production deploy workflows or top
 
 `payment-worker` owns the Telegram payment-recording webhook, the `/pay` wizard, the read-only due-date-sorted `/reminder` outstanding-payment summary, the `/movein` and `/moveout` flows, and its staging KV binding. Its worker-specific guidance lives in `payment-worker/AGENTS.md`.
 
-In `/pay`, list positive balances by earliest outstanding charge, then other tenancies by next scheduled rent date. Refresh charges on selection. Keep the outstanding balance shortcut and typed amounts on the same method, date and Confirm path.
+In `/pay`, list positive balances by earliest outstanding charge, then other tenancies by next scheduled rent date. Refresh charges on selection. Keep the outstanding balance shortcut and typed amounts on the same method, date and Confirm path. Reject fractional cents in `/pay`, including old Confirm sessions. Report uncertain creates and ask the operator to check Airtable before manually retrying.
 
 Keep due-date, charge and tenancy rules in `packages/tenancy`; it stays free of I/O.
 
@@ -30,6 +30,8 @@ A Confirm's Airtable writes must fit inside the bot's 50 s webhook timeout. `pay
 When behavior, configuration, secrets, commands, file layout, or operations change, update the relevant README plus `docs/runbook.md` in the same change. Keep `CLAUDE.md` aligned with this file when adding agent-facing instructions.
 
 Keep schema-check reports in GitHub Actions and Discord limited to a fixed description and the HTTP status when available. Field-level drift details belong in local output.
+
+Use the [offline regression matrix](docs/regression-coverage.md) to compare test discovery against the original 535 cases. Keep existing IDs stable and report new safety failures explicitly.
 
 Run `npm run test:walkthrough` for the offline Telegram rental lifecycle and January generator checks. Keep it discoverable by the root test suite. When a flow changes, update its numbered assertions and the [walkthrough coverage](docs/runbook.md#automated-portfolio-walkthrough). Never use live credentials or records in these tests.
 

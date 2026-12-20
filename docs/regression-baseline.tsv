@@ -1,0 +1,536 @@
+ID	Layer	File	Vitest full name
+E001	Worker	charge-generator/test/auth.test.ts	requireBearer returns null when header matches
+E002	Worker	charge-generator/test/auth.test.ts	requireBearer returns 401 when header missing
+E003	Worker	charge-generator/test/auth.test.ts	requireBearer returns 401 when scheme is wrong
+E004	Worker	charge-generator/test/auth.test.ts	requireBearer returns 401 when same-length token does not match
+E005	Worker	charge-generator/test/auth.test.ts	requireBearer returns 401 when expected secret is empty
+E006	Worker	charge-generator/test/auth.test.ts	requireBearer returns 401 when expected secret is too short
+E007	Worker	charge-generator/test/discord.test.ts	notifyDiscord returns true on 2xx
+E008	Worker	charge-generator/test/discord.test.ts	notifyDiscord uses red color when there are errors
+E009	Worker	charge-generator/test/discord.test.ts	notifyDiscord uses green when only created and no errors
+E010	Worker	charge-generator/test/discord.test.ts	notifyDiscord uses yellow when nothing created and no errors
+E011	Worker	charge-generator/test/discord.test.ts	notifyDiscord returns false on non-2xx without throwing
+E012	Worker	charge-generator/test/discord.test.ts	notifyDiscord returns false on network error without throwing
+E013	Worker	charge-generator/test/discord.test.ts	notifyDiscord lists date-window skips in their own field, apart from already existed
+E014	Worker	charge-generator/test/discord.test.ts	notifyDiscord leaves out the outside-dates field when nothing was skipped for dates
+E015	Worker	charge-generator/test/integration/fetch.test.ts	fetch handler GET / returns banner
+E016	Worker	charge-generator/test/integration/fetch.test.ts	fetch handler GET /health returns a non-mutating health payload
+E017	Worker	charge-generator/test/integration/fetch.test.ts	fetch handler GET /run without bearer returns 401
+E018	Worker	charge-generator/test/integration/fetch.test.ts	fetch handler GET /run with wrong bearer returns 401
+E019	Worker	charge-generator/test/integration/fetch.test.ts	fetch handler authenticated manual generation also uses the dated rate when configured
+E020	Worker	charge-generator/test/integration/fetch.test.ts	fetch handler GET /run with correct bearer triggers generateCharges
+E021	Worker	charge-generator/test/integration/scheduled.test.ts	scheduled handler happy path: creates charges for all active tenancies and posts a green summary
+E022	Worker	charge-generator/test/integration/scheduled.test.ts	scheduled handler tenancy date window skips a tenancy whose due date is before Start Date
+E023	Worker	charge-generator/test/integration/scheduled.test.ts	scheduled handler tenancy date window skips a tenancy whose due date is after End Date
+E024	Worker	charge-generator/test/integration/scheduled.test.ts	scheduled handler tenancy date window logs the outside count with the other counts
+E025	Worker	charge-generator/test/integration/scheduled.test.ts	scheduled handler tenancy date window creates the charge when the due date equals End Date
+E026	Worker	charge-generator/test/integration/scheduled.test.ts	scheduled handler tenancy date window creates the charge when the due date equals Start Date
+E027	Worker	charge-generator/test/integration/scheduled.test.ts	scheduled handler idempotency: skips tenancies already covered for the period
+E028	Worker	charge-generator/test/integration/scheduled.test.ts	scheduled handler all-covered idempotency posts yellow and creates nothing
+E029	Worker	charge-generator/test/integration/scheduled.test.ts	scheduled handler partial failure: records one create error, creates the rest, and posts red
+E030	Worker	charge-generator/test/integration/scheduled.test.ts	scheduled handler Discord webhook 502 does not throw after charges are created
+E031	Worker	charge-generator/test/integration/scheduled.test.ts	scheduled handler Airtable 503 on read retries and succeeds
+E032	Worker	charge-generator/test/integration/scheduled.test.ts	adopted rent schedule generates January exactly once with a paid historical bond (period 2026-08)
+E033	Worker	charge-generator/test/integration/scheduled.test.ts	adopted rent schedule generates January exactly once with a paid historical bond (period undefined)
+E034	Worker	charge-generator/test/integration/scheduled.test.ts	adopted rent schedule blocks a bond touching the generated month, ambiguous ownership and duplicate historical rent
+E035	Worker	charge-generator/test/integration/scheduled.test.ts	adopted rent schedule generates January despite a historical mismatch but blocks either date overlapping January
+E036	Worker	charge-generator/test/integration/scheduled.test.ts	adopted rent schedule prices February in January, respects an inclusive end, cancellation and replacement, and skips a sequential rerun
+E037	Worker	charge-generator/test/integration/scheduled.test.ts	adopted rent schedule preserves a reviewed one-off and flags ambiguous periods, invalid baselines, foreign links and tied decisions
+E038	Worker	charge-generator/test/integration/scheduled.test.ts	adopted rent schedule fails closed before writing if change metadata is missing
+E039	Airtable	packages/airtable-client/test/client-create.test.ts	AirtableClient.create POSTs the fields and returns the created record parsed
+E040	Airtable	packages/airtable-client/test/client-create.test.ts	AirtableClient.create does not retry POST on 503
+E041	Airtable	packages/airtable-client/test/client-create.test.ts	AirtableClient.create does not retry POST on a network error
+E042	Airtable	packages/airtable-client/test/client-create.test.ts	AirtableClient.create does not retry POST on a timeout
+E043	Airtable	packages/airtable-client/test/client-create.test.ts	AirtableClient.create does NOT retry on 422
+E044	Airtable	packages/airtable-client/test/client-fetch.test.ts	AirtableClient.fetchAll — happy path returns parsed records on a single page
+E045	Airtable	packages/airtable-client/test/client-fetch.test.ts	AirtableClient.fetchAll — happy path sends Authorization and Content-Type headers
+E046	Airtable	packages/airtable-client/test/client-fetch.test.ts	AirtableClient.fetchAll — happy path encodes params as fields[]= bracket notation
+E047	Airtable	packages/airtable-client/test/client-fetch.test.ts	AirtableClient.fetchAll — happy path paginates using offset until exhausted
+E048	Airtable	packages/airtable-client/test/client-fetch.test.ts	AirtableClient.fetchAll — schema validation throws an error mentioning the field path on parse failure
+E049	Airtable	packages/airtable-client/test/client-retry.test.ts	AirtableClient — retry retries on 503 and succeeds on attempt 2
+E050	Airtable	packages/airtable-client/test/client-retry.test.ts	AirtableClient — retry does NOT retry on 422
+E051	Airtable	packages/airtable-client/test/client-retry.test.ts	AirtableClient — retry gives up after retries exhausted
+E052	Airtable	packages/airtable-client/test/client-retry.test.ts	AirtableClient — retry retries on network error
+E053	Airtable	packages/airtable-client/test/client-timeout.test.ts	AirtableClient — timeout passes an AbortSignal to fetch
+E054	Airtable	packages/airtable-client/test/client-timeout.test.ts	AirtableClient — timeout stops retrying a timed-out read at the configured limit
+E055	Airtable	packages/airtable-client/test/client-timeout.test.ts	AirtableClient — timeout recovers when a page times out after the response headers arrive
+E056	Airtable	packages/airtable-client/test/client-update.test.ts	AirtableClient.update PATCHes the fields and returns the updated record parsed
+E057	Airtable	packages/airtable-client/test/client-update.test.ts	AirtableClient.update retries on 503 then succeeds
+E058	Airtable	packages/airtable-client/test/client-update.test.ts	AirtableClient.update does NOT retry on 422
+E059	Airtable	packages/airtable-client/test/client-update.test.ts	AirtableClient.update does NOT retry on 429
+E060	Airtable	packages/airtable-client/test/formula.test.ts	formulaString wraps a plain value in double quotes
+E061	Airtable	packages/airtable-client/test/formula.test.ts	formulaString escapes backslashes first, then double quotes
+E062	Airtable	packages/airtable-client/test/formula.test.ts	formulaString keeps non-ASCII characters
+E063	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio table mappings keeps legacy environments optional and the generator independent of Properties
+E064	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio table mappings rejects incomplete, unsafe or overlapping mappings
+E065	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio table mappings rejects incomplete, unsafe or overlapping mappings
+E066	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio table mappings rejects incomplete, unsafe or overlapping mappings
+E067	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio table mappings rejects incomplete, unsafe or overlapping mappings
+E068	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio table mappings rejects incomplete, unsafe or overlapping mappings
+E069	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio table mappings rejects incomplete, unsafe or overlapping mappings
+E070	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio table mappings rejects paths that could address a different base or record before sending
+E071	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio records preserves parent and payment IDs and distinguishes unavailable room statuses
+E072	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio records maps schedule rows and optional blanks without rounding or inventing a timestamp
+E073	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio records requires a reason and exactly one bill for One-off
+E074	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio records requires a reason and exactly one bill for Restore
+E075	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio records rejects malformed history
+E076	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio records rejects malformed history
+E077	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio records rejects malformed history
+E078	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio records rejects malformed history
+E079	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio records rejects malformed history
+E080	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio records rejects malformed history
+E081	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio records rejects malformed history
+E082	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio records rejects malformed history
+E083	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio records rejects malformed history
+E084	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio records retains creation metadata across pages and write responses
+E085	Airtable	packages/airtable-client/test/portfolio.test.ts	portfolio records treats a missing create ID as an uncertain result and never retries
+E086	Airtable	packages/airtable-client/test/portfolio.test.ts	ambiguous Airtable responses rejects a duplicate record across pages
+E087	Airtable	packages/airtable-client/test/portfolio.test.ts	ambiguous Airtable responses rejects an update response for a different record
+E088	Airtable	packages/airtable-client/test/qs.test.ts	buildQS serializes scalar params with key=value
+E089	Airtable	packages/airtable-client/test/qs.test.ts	buildQS serializes array params with bracket notation
+E090	Airtable	packages/airtable-client/test/qs.test.ts	buildQS combines scalar and array params
+E091	Airtable	packages/airtable-client/test/qs.test.ts	buildQS appends offset last when provided
+E092	Airtable	packages/airtable-client/test/qs.test.ts	buildQS omits offset when undefined
+E093	Airtable	packages/airtable-client/test/schemas.test.ts	TenancySchema accepts a minimal valid tenancy
+E094	Airtable	packages/airtable-client/test/schemas.test.ts	TenancySchema rejects when Label is missing
+E095	Airtable	packages/airtable-client/test/schemas.test.ts	TenancySchema accepts optional Monthly Rent and Due Day
+E096	Airtable	packages/airtable-client/test/schemas.test.ts	TenancySchema rejects Due Day above 28
+E097	Airtable	packages/airtable-client/test/schemas.test.ts	ChargeSchema accepts a minimal valid charge
+E098	Airtable	packages/airtable-client/test/schemas.test.ts	ChargeSchema accepts linked Tenancy as array of strings
+E099	Airtable	packages/airtable-client/test/schemas.test.ts	ChargeSchema accepts Airtable Due status for unpaid charges
+E100	Airtable	packages/airtable-client/test/schemas.test.ts	PaymentSchema accepts a payment with Charge link and amount
+E101	Airtable	packages/airtable-client/test/schemas.test.ts	RoomSchema parses a room with default rent and status
+E102	Airtable	packages/airtable-client/test/schemas.test.ts	TenantSchema parses a tenant with notes
+E103	Airtable	packages/airtable-client/test/schemas.test.ts	TenancySchema links parses Room, Tenant and Frequency
+E104	Airtable	packages/airtable-client/test/worst-case.test.ts	worstCaseCallMs a POST is sent once, so it costs one timeout
+E105	Airtable	packages/airtable-client/test/worst-case.test.ts	worstCaseCallMs a PATCH or GET costs every attempt plus the waits between them
+E106	Airtable	packages/airtable-client/test/worst-case.test.ts	worstCaseCallMs uses the client defaults
+E107	shared	packages/tenancy/test/bond.test.ts	suggestedBond is one month of rent
+E108	shared	packages/tenancy/test/bond.test.ts	buildBondCharge builds a Bond charge due on the start date
+E109	shared	packages/tenancy/test/bond.test.ts	buildBondCharge has no Period, so the charge generator does not count it as rent
+E110	shared	packages/tenancy/test/charge-window.test.ts	isWithinTenancy includes the Start Date
+E111	shared	packages/tenancy/test/charge-window.test.ts	isWithinTenancy includes the End Date
+E112	shared	packages/tenancy/test/charge-window.test.ts	isWithinTenancy excludes the day before Start Date
+E113	shared	packages/tenancy/test/charge-window.test.ts	isWithinTenancy excludes the day after End Date
+E114	shared	packages/tenancy/test/charge-window.test.ts	isWithinTenancy has no bounds when both dates are missing
+E115	shared	packages/tenancy/test/charge-window.test.ts	isWithinTenancy has no upper bound when End Date is missing
+E116	shared	packages/tenancy/test/charge-window.test.ts	isWithinTenancy has no lower bound when Start Date is missing
+E117	shared	packages/tenancy/test/dates.test.ts	dates periodOf returns YYYY-MM
+E118	shared	packages/tenancy/test/dates.test.ts	dates addMonths rolls over the year forwards
+E119	shared	packages/tenancy/test/dates.test.ts	dates addMonths rolls over the year backwards
+E120	shared	packages/tenancy/test/dates.test.ts	dates daysInMonth handles leap years
+E121	shared	packages/tenancy/test/dates.test.ts	dates addDaysISO crosses year boundaries
+E122	shared	packages/tenancy/test/dates.test.ts	dates endOfMonthISO returns the last day of the month
+E123	shared	packages/tenancy/test/due-date.test.ts	resolveDueDate uses Due Day override when set and within 1..28
+E124	shared	packages/tenancy/test/due-date.test.ts	resolveDueDate falls back to Start Date day when Due Day not set
+E125	shared	packages/tenancy/test/due-date.test.ts	resolveDueDate caps day at 28 to avoid invalid February dates
+E126	shared	packages/tenancy/test/due-date.test.ts	resolveDueDate falls back to 1st when neither field present
+E127	shared	packages/tenancy/test/due-date.test.ts	resolveDueDate ignores Due Day above 28 and uses Start Date
+E128	shared	packages/tenancy/test/due-date.test.ts	resolveDueDate ignores Due Day below 1 and uses Start Date
+E129	shared	packages/tenancy/test/move-in.test.ts	tenancyLabel trims both parts and joins with one space
+E130	shared	packages/tenancy/test/move-in.test.ts	dueDayFor caps the start day at 28 for regular
+E131	shared	packages/tenancy/test/move-in.test.ts	dueDayFor uses the start day for regular
+E132	shared	packages/tenancy/test/move-in.test.ts	dueDayFor is 1 for part_month
+E133	shared	packages/tenancy/test/move-in.test.ts	partMonthAmount prorates by days left in the month, rounded to cents
+E134	shared	packages/tenancy/test/move-in.test.ts	partMonthAmount handles the last day of the month
+E135	shared	packages/tenancy/test/move-in.test.ts	partMonthAmount handles the 1st (whole month)
+E136	shared	packages/tenancy/test/move-in.test.ts	checkStartDate accepts exactly 60 days back
+E137	shared	packages/tenancy/test/move-in.test.ts	checkStartDate rejects 61 days back
+E138	shared	packages/tenancy/test/move-in.test.ts	checkStartDate accepts a future date
+E139	shared	packages/tenancy/test/move-in.test.ts	generatedThrough is this month before the 15th
+E140	shared	packages/tenancy/test/move-in.test.ts	generatedThrough is next month from the 15th
+E141	shared	packages/tenancy/test/move-in.test.ts	planMoveInCharges creates only the start month before the 15th
+E142	shared	packages/tenancy/test/move-in.test.ts	planMoveInCharges adds next month after the 15th
+E143	shared	packages/tenancy/test/move-in.test.ts	planMoveInCharges uses the 1st and the prorated first amount for part_month
+E144	shared	packages/tenancy/test/move-in.test.ts	planMoveInCharges creates only the first charge for a start date past what the generator covers
+E145	shared	packages/tenancy/test/move-in.test.ts	planMoveInCharges rolls the periods over into the next year
+E146	shared	packages/tenancy/test/move-in.test.ts	planMoveInCharges keeps a start on the 30th as the first due date and uses the 28th after it
+E147	shared	packages/tenancy/test/move-in.test.ts	MAX_MOVE_IN_RENT_CHARGES is the most rent charges any allowed start date can give
+E148	shared	packages/tenancy/test/move-out.test.ts	checkEndDate rejects an end date before the start date
+E149	shared	packages/tenancy/test/move-out.test.ts	checkEndDate accepts an end date equal to the start date
+E150	shared	packages/tenancy/test/move-out.test.ts	checkEndDate accepts any date when there is no start date
+E151	shared	packages/tenancy/test/move-out.test.ts	chargesAfter keeps charges due after the end date, in due-date order
+E152	shared	packages/tenancy/test/move-out.test.ts	owedThrough sums unpaid balances due on or before the end date
+E153	shared	packages/tenancy/test/move-out.test.ts	error messages contain no Telegram Markdown characters
+E154	shared	packages/tenancy/test/occupancy.test.ts	physical occupancy on Melbourne dates distinguishes a reservation, current stay and departure, including same-day turnover
+E155	shared	packages/tenancy/test/occupancy.test.ts	physical occupancy on Melbourne dates counts only complete days and rejects overlaps and invalid ranges
+E156	shared	packages/tenancy/test/rates.test.ts	dated rents replaces in recording order, cancels a boundary and preserves earlier insertions and later changes
+E157	shared	packages/tenancy/test/rates.test.ts	dated rents rejects same-target timestamp ties, mixed agreements and malformed amounts
+E158	shared	packages/tenancy/test/rates.test.ts	dated rents offers actual due dates, skips part-month first rent and respects an inclusive end
+E159	shared	packages/tenancy/test/rates.test.ts	review once before any writes keeps a historical bond outside rent coverage and preserves its balance { id: 'bond', tenancyId: 't', type: 'Bond', period: '2026-08', due: '2026-08-01', amountCents: 90000, balanceCents: +0, status: 'Paid', hasPayments: true }
+E160	shared	packages/tenancy/test/rates.test.ts	review once before any writes keeps a historical bond outside rent coverage and preserves its balance { id: 'bond', tenancyId: 't', type: 'Bond', period: undefined, due: '2026-08-01', amountCents: 90000, balanceCents: +0, status: 'Paid', hasPayments: true }
+E161	shared	packages/tenancy/test/rates.test.ts	review once before any writes keeps a historical bond outside rent coverage and preserves its balance { id: 'bond', tenancyId: 't', type: 'Bond', period: '2026-08', due: '2026-08-01', amountCents: 90000, balanceCents: 300, status: 'Partial', hasPayments: true }
+E162	shared	packages/tenancy/test/rates.test.ts	review once before any writes still blocks ambiguous bonds, foreign links and duplicate rent { period: '2027-01' }
+E163	shared	packages/tenancy/test/rates.test.ts	review once before any writes still blocks ambiguous bonds, foreign links and duplicate rent { due: '2027-01-01' }
+E164	shared	packages/tenancy/test/rates.test.ts	review once before any writes still blocks ambiguous bonds, foreign links and duplicate rent { period: '2026-13' }
+E165	shared	packages/tenancy/test/rates.test.ts	review once before any writes still blocks ambiguous bonds, foreign links and duplicate rent { due: '2026-02-30' }
+E166	shared	packages/tenancy/test/rates.test.ts	review once before any writes still blocks ambiguous bonds, foreign links and duplicate rent { due: undefined }
+E167	shared	packages/tenancy/test/rates.test.ts	review once before any writes still blocks ambiguous bonds, foreign links and duplicate rent { tenancyId: 'other' }
+E168	shared	packages/tenancy/test/rates.test.ts	review once before any writes still blocks ambiguous bonds, foreign links and duplicate rent { type: 'Rent' }
+E169	shared	packages/tenancy/test/rates.test.ts	review once before any writes still blocks ambiguous bonds, foreign links and duplicate rent { type: 'Fee' }
+E170	shared	packages/tenancy/test/rates.test.ts	review once before any writes still blocks ambiguous bonds, foreign links and duplicate rent { type: '' }
+E171	shared	packages/tenancy/test/rates.test.ts	review once before any writes rejects a one-off history entry linked to a historical bond
+E172	shared	packages/tenancy/test/rates.test.ts	review once before any writes leaves an older cross-month bill and its payments alone during future edits
+E173	shared	packages/tenancy/test/rates.test.ts	review once before any writes blocks ambiguous or invalid coverage for 2027-02 due 2026-12-31
+E174	shared	packages/tenancy/test/rates.test.ts	review once before any writes blocks ambiguous or invalid coverage for 2026-12 due 2027-02-01
+E175	shared	packages/tenancy/test/rates.test.ts	review once before any writes blocks ambiguous or invalid coverage for 2027-01 due 2026-12-31
+E176	shared	packages/tenancy/test/rates.test.ts	review once before any writes blocks ambiguous or invalid coverage for 2026-13 due 2026-05-31
+E177	shared	packages/tenancy/test/rates.test.ts	review once before any writes blocks ambiguous or invalid coverage for 2026-06 due 2026-02-30
+E178	shared	packages/tenancy/test/rates.test.ts	review once before any writes walks the rise, override, restore and cancel without changing the baseline
+E179	shared	packages/tenancy/test/rates.test.ts	review once before any writes allows explicit cancellation and restore even when their amounts coincide
+E180	shared	packages/tenancy/test/rates.test.ts	review once before any writes limits missing creates to the affected horizon at the UTC cutoff
+E181	shared	packages/tenancy/test/rates.test.ts	review once before any writes stops at an independent boundary and shows the actual following issued amount
+E182	shared	packages/tenancy/test/rates.test.ts	review once before any writes includes every affected issued bill even beyond the normal horizon
+E183	shared	packages/tenancy/test/rates.test.ts	review once before any writes protects unsafe bills { balanceCents: +0 }
+E184	shared	packages/tenancy/test/rates.test.ts	review once before any writes protects unsafe bills { balanceCents: 500 }
+E185	shared	packages/tenancy/test/rates.test.ts	review once before any writes protects unsafe bills { hasPayments: true }
+E186	shared	packages/tenancy/test/rates.test.ts	review once before any writes protects unsafe bills { status: 'Paid' }
+E187	shared	packages/tenancy/test/rates.test.ts	review once before any writes protects unsafe bills { type: 'Bond' }
+E188	shared	packages/tenancy/test/rates.test.ts	review once before any writes protects unsafe bills { type: 'Fee' }
+E189	shared	packages/tenancy/test/rates.test.ts	review once before any writes protects unsafe bills { type: '', period: undefined }
+E190	shared	packages/tenancy/test/rates.test.ts	review once before any writes protects unsafe bills { tenancyId: 'other' }
+E191	shared	packages/tenancy/test/rates.test.ts	review once before any writes protects unsafe bills { period: undefined }
+E192	shared	packages/tenancy/test/rates.test.ts	review once before any writes protects unsafe bills { due: '2027-02-02' }
+E193	shared	packages/tenancy/test/rates.test.ts	review once before any writes protects unsafe bills { amountCents: 88000, balanceCents: 88000 }
+E194	shared	packages/tenancy/test/rates.test.ts	review once before any writes protects part-month first rent, prior debt and periodless bonds while reviewing February
+E195	shared	packages/tenancy/test/rates.test.ts	review once before any writes rejects unsupported decisions { type: 'Ongoing', effectiveDate: '2027-02-01', newCents: 90000 }
+E196	shared	packages/tenancy/test/rates.test.ts	review once before any writes rejects unsupported decisions { type: 'One-off', effectiveDate: '2027-02-01', chargeId: 'b', newCents: 90000, reason: 'Discount' }
+E197	shared	packages/tenancy/test/rates.test.ts	review once before any writes rejects unsupported decisions { type: 'Ongoing', effectiveDate: '2027-02-01', newCents: -1 }
+E198	shared	packages/tenancy/test/rates.test.ts	review once before any writes rejects unsupported decisions { type: 'Ongoing', effectiveDate: '2027-02-01', newCents: 1.5 }
+E199	shared	packages/tenancy/test/rates.test.ts	review once before any writes rejects unsupported decisions { type: 'Ongoing', effectiveDate: '2027-02-01', newCents: +0 }
+E200	shared	packages/tenancy/test/rates.test.ts	review once before any writes rejects unsupported decisions { type: 'Ongoing', effectiveDate: '2027-02-02', newCents: 95000 }
+E201	shared	packages/tenancy/test/rates.test.ts	review once before any writes rejects unsupported decisions { type: 'Ongoing', effectiveDate: '2027-01-01', newCents: 95000 }
+E202	shared	packages/tenancy/test/rates.test.ts	review once before any writes rejects unsupported decisions { type: 'One-off', effectiveDate: '2027-02-01', chargeId: 'b', newCents: 85000, reason: '   ' }
+E203	shared	packages/tenancy/test/rates.test.ts	review once before any writes rejects unsupported decisions { type: 'Restore', effectiveDate: '2027-02-01', chargeId: 'b', reason: '' }
+E204	shared	packages/tenancy/test/rates.test.ts	review once before any writes rejects unsupported decisions { type: 'Restore', effectiveDate: '2027-02-01', chargeId: 'b', reason: 'Ended' }
+E205	shared	packages/tenancy/test/rates.test.ts	review once before any writes rejects unsupported decisions { type: 'Cancel', effectiveDate: '2027-02-01' }
+E206	shared	packages/tenancy/test/rent-charge.test.ts	buildRentCharge builds the Airtable charge fields for a rent charge
+E207	Worker	payment-worker/test/auth.test.ts	requireWebhookSecret returns null when header matches
+E208	Worker	payment-worker/test/auth.test.ts	requireWebhookSecret returns 401 when header is missing
+E209	Worker	payment-worker/test/auth.test.ts	requireWebhookSecret returns 401 when header does not match
+E210	Worker	payment-worker/test/auth.test.ts	requireWebhookSecret returns 401 when expected secret is empty
+E211	Worker	payment-worker/test/auth.test.ts	requireWebhookSecret returns 401 when expected secret is too short
+E212	Worker	payment-worker/test/confirm.test.ts	confirm makes 12-character hex operation IDs that the pattern accepts
+E213	Worker	payment-worker/test/confirm.test.ts	confirm accepts a button with no operation ID so the handler can say it is out of date
+E214	Worker	payment-worker/test/confirm.test.ts	confirm rejects other callback data
+E215	Worker	payment-worker/test/confirm.test.ts	confirm reports claimed, taken, or failed
+E216	Worker	payment-worker/test/format.test.ts	formatAUD formats with $ and 2 dp
+E217	Worker	payment-worker/test/format.test.ts	formatAUD groups thousands
+E218	Worker	payment-worker/test/format.test.ts	escapeTelegramMarkdown escapes Markdown control characters in dynamic values
+E219	Worker	payment-worker/test/format.test.ts	parseAmount parses 1650 as 1650
+E220	Worker	payment-worker/test/format.test.ts	parseAmount parses 1650.00 as 1650
+E221	Worker	payment-worker/test/format.test.ts	parseAmount parses $1,650 as 1650
+E222	Worker	payment-worker/test/format.test.ts	parseAmount parses $1,650.50 as 1650.5
+E223	Worker	payment-worker/test/format.test.ts	parseAmount rejects abc
+E224	Worker	payment-worker/test/format.test.ts	parseAmount rejects [empty input]
+E225	Worker	payment-worker/test/format.test.ts	parseAmount rejects -5
+E226	Worker	payment-worker/test/format.test.ts	parseAmount rejects 0
+E227	Worker	payment-worker/test/format.test.ts	parseAmount rejects NaN
+E228	Worker	payment-worker/test/format.test.ts	parseDate accepts YYYY-MM-DD
+E229	Worker	payment-worker/test/format.test.ts	parseDate converts DD/MM/YYYY
+E230	Worker	payment-worker/test/format.test.ts	parseDate rejects garbage
+E231	Worker	payment-worker/test/format.test.ts	parseDate rejects invalid calendar dates
+E232	Worker	payment-worker/test/format.test.ts	melbourneDateISO / melbourneYesterdayISO uses the Melbourne calendar day, not the UTC day
+E233	Worker	payment-worker/test/format.test.ts	melbourneDateISO / melbourneYesterdayISO defaults to the current time
+E234	Worker	payment-worker/test/format.test.ts	httpStatusOf keeps only the HTTP status from an Airtable error
+E235	Worker	payment-worker/test/format.test.ts	httpStatusOf falls back when the error has no HTTP status
+E236	Worker	payment-worker/test/format.test.ts	failureSummary keeps only the HTTP status
+E237	Worker	payment-worker/test/format.test.ts	failureSummary names a schema mismatch without the field details
+E238	Worker	payment-worker/test/format.test.ts	failureSummary names a timeout
+E239	Worker	payment-worker/test/format.test.ts	failureSummary falls back for anything else
+E240	Worker	payment-worker/test/handoff.test.ts	measures the legacy maximum through the bot, including two failed PATCH attempts and backoff
+E241	Worker	payment-worker/test/handoff.test.ts	uses current room details on a direct pick, and distinguishes duplicate people by record
+E242	Worker	payment-worker/test/handoff.test.ts	rejects a stale handover for Maintenance
+E243	Worker	payment-worker/test/handoff.test.ts	rejects a stale handover for Archived
+E244	Worker	payment-worker/test/handoff.test.ts	blocks an open reservation, and withdraws confirmation when one appears after review
+E245	Worker	payment-worker/test/handoff.test.ts	requires fresh review for a changed gap, then preserves previous debt on same-day handover
+E246	Worker	payment-worker/test/handoff.test.ts	leaves the review retryable when a second read page consumes the last second
+E247	Worker	payment-worker/test/handoff.test.ts	keeps a vacant room vacant for a future reservation
+E248	Worker	payment-worker/test/handoff.test.ts	uses the linked room on move-out, preserves Maintenance, and keeps the later-bill warning
+E249	Worker	payment-worker/test/handoff.test.ts	keeps private ownership at every handoff step including duplicate matches, review and saving
+E250	Worker	payment-worker/test/handoff.test.ts	rejects a portfolio handoff if its session disappeared or the selected property changed
+E251	Worker	payment-worker/test/handoff.test.ts	rechecks move-out changes and rejects slow reads before two retried patches
+E252	Worker	payment-worker/test/handoff.test.ts	asks again if a matching renter appears before saving and pages all matches
+E253	Worker	payment-worker/test/handoff.test.ts	keeps renter and rent while correcting a conflicting start before review
+E254	Worker	payment-worker/test/handoff.test.ts	refuses a room that changed to Archived after review
+E255	Worker	payment-worker/test/handoff.test.ts	refuses a room that changed to Maintenance after review
+E256	Worker	payment-worker/test/integration/confirm-lock.test.ts	ConfirmLock lets the first claim of an operation through and refuses the rest
+E257	Worker	payment-worker/test/integration/confirm-lock.test.ts	ConfirmLock gives one claim to one of many claims made at once
+E258	Worker	payment-worker/test/integration/confirm-lock.test.ts	ConfirmLock keeps each user separate
+E259	Worker	payment-worker/test/integration/movein.test.ts	/movein full move-in with a new tenant
+E260	Worker	payment-worker/test/integration/movein.test.ts	/movein reuses an existing tenant
+E261	Worker	payment-worker/test/integration/movein.test.ts	/movein create new after a name match asks for notes
+E262	Worker	payment-worker/test/integration/movein.test.ts	/movein typed notes are saved on the new tenant
+E263	Worker	payment-worker/test/integration/movein.test.ts	/movein handover button starts with the room set
+E264	Worker	payment-worker/test/integration/movein.test.ts	/movein handover button for a missing room says so
+E265	Worker	payment-worker/test/integration/movein.test.ts	/movein rent text goes to move-in, not /pay
+E266	Worker	payment-worker/test/integration/movein.test.ts	/movein bad rent is rejected and nothing is written
+E267	Worker	payment-worker/test/integration/movein.test.ts	/movein 1st of next month and today buttons set the start date
+E268	Worker	payment-worker/test/integration/movein.test.ts	/movein part month with the suggested amount
+E269	Worker	payment-worker/test/integration/movein.test.ts	/movein part month with a typed amount
+E270	Worker	payment-worker/test/integration/movein.test.ts	/movein a start this month confirmed on or after the 15th UTC saves this month and next month
+E271	Worker	payment-worker/test/integration/movein.test.ts	/movein 429 after the tenant is created
+E272	Worker	payment-worker/test/integration/movein.test.ts	/movein says a step may have saved when the room PATCH gets a 5xx
+E273	Worker	payment-worker/test/integration/movein.test.ts	/movein a 4xx on the first write says nothing was changed
+E274	Worker	payment-worker/test/integration/movein.test.ts	/movein occupied room warning
+E275	Worker	payment-worker/test/integration/movein.test.ts	/movein start date too far in the past is rejected
+E276	Worker	payment-worker/test/integration/movein.test.ts	/movein /cancel mid-flow writes nothing
+E277	Worker	payment-worker/test/integration/movein.test.ts	/movein cancel button clears a move-in session
+E278	Worker	payment-worker/test/integration/movein.test.ts	/movein second confirm writes nothing and says to check Airtable
+E279	Worker	payment-worker/test/integration/movein.test.ts	/movein cancel during a save says the save may have finished
+E280	Worker	payment-worker/test/integration/movein.test.ts	/movein two Confirm taps at the same time save once
+E281	Worker	payment-worker/test/integration/movein.test.ts	/movein a Confirm from an older screen does not save the current move-in
+E282	Worker	payment-worker/test/integration/movein.test.ts	/movein a Confirm button with no operation ID is out of date
+E283	Worker	payment-worker/test/integration/movein.test.ts	/movein shows the confirm screen again when the charges changed since it was shown
+E284	Worker	payment-worker/test/integration/movein.test.ts	/movein a typed bond amount goes on the confirm screen and is saved
+E285	Worker	payment-worker/test/integration/movein.test.ts	/movein a bad bond amount is rejected and the bond step stays
+E286	Worker	payment-worker/test/integration/movein.test.ts	/movein No bond saves no Bond charge
+E287	Worker	payment-worker/test/integration/movein.test.ts	/movein a failed bond write comes last and leaves the rest of the move-in done
+E288	Worker	payment-worker/test/integration/movein.test.ts	/movein a confirm screen saved before the bond step existed has expired
+E289	Worker	payment-worker/test/integration/movein.test.ts	/movein stale confirm during /pay writes nothing
+E290	Worker	payment-worker/test/integration/movein.test.ts	/movein reports a rooms read failure without the Airtable body
+E291	Worker	payment-worker/test/integration/movein.test.ts	/movein reports a name lookup failure and ends the flow
+E292	Worker	payment-worker/test/integration/moveout.test.ts	/moveout full move-out with end date today
+E293	Worker	payment-worker/test/integration/moveout.test.ts	/moveout future end date leaves the room alone
+E294	Worker	payment-worker/test/integration/moveout.test.ts	/moveout confirm screen lists charges due after the end date
+E295	Worker	payment-worker/test/integration/moveout.test.ts	/moveout end date before start date is rejected
+E296	Worker	payment-worker/test/integration/moveout.test.ts	/moveout stale confirm writes nothing
+E297	Worker	payment-worker/test/integration/moveout.test.ts	/moveout second confirm writes nothing and says to check Airtable
+E298	Worker	payment-worker/test/integration/moveout.test.ts	/moveout two Confirm taps at the same time save once
+E299	Worker	payment-worker/test/integration/moveout.test.ts	/moveout a Confirm from an older screen does not end a different tenancy
+E300	Worker	payment-worker/test/integration/moveout.test.ts	/moveout cancel during a save says the save may have finished
+E301	Worker	payment-worker/test/integration/moveout.test.ts	/moveout lists tenancies by label with balance and end-date tags
+E302	Worker	payment-worker/test/integration/moveout.test.ts	/moveout reports a tenancy read failure without the Airtable body
+E303	Worker	payment-worker/test/integration/moveout.test.ts	/moveout shows only the HTTP status when the tenancy PATCH fails
+E304	Worker	payment-worker/test/integration/moveout.test.ts	/moveout says the move-out may have saved when the tenancy PATCH gets a 5xx
+E305	Worker	payment-worker/test/integration/moveout.test.ts	/moveout says the move-out may have saved when the PATCH response is unreadable
+E306	Worker	payment-worker/test/integration/moveout.test.ts	/moveout names the room step when only the room PATCH fails
+E307	Worker	payment-worker/test/integration/moveout.test.ts	/moveout end of month picks the last day of the Melbourne month
+E308	Worker	payment-worker/test/integration/moveout.test.ts	/moveout escapes Airtable values on the confirm screen
+E309	Worker	payment-worker/test/integration/moveout.test.ts	/moveout cancel clears a move-out session
+E310	Worker	payment-worker/test/integration/portfolio-lifecycle.test.ts	Telegram portfolio walkthrough 01 browse the existing property, room, records and rent history without writes
+E311	Worker	payment-worker/test/integration/portfolio-lifecycle.test.ts	Telegram portfolio walkthrough 02 create a property only after review
+E312	Worker	payment-worker/test/integration/portfolio-lifecycle.test.ts	Telegram portfolio walkthrough 03 save one linked room and cancel a second without losing the first
+E313	Worker	payment-worker/test/integration/portfolio-lifecycle.test.ts	Telegram portfolio walkthrough 04 move in with regular rent and no bond
+E314	Worker	payment-worker/test/integration/portfolio-lifecycle.test.ts	Telegram portfolio walkthrough 05 schedule January at $950 without billing early or changing the baseline
+E315	Worker	payment-worker/test/integration/portfolio-lifecycle.test.ts	Telegram portfolio walkthrough 06 discount only the issued December bill and retain the January rate
+E316	Worker	payment-worker/test/integration/portfolio-lifecycle.test.ts	Telegram portfolio walkthrough 07 restore December, cancel January and retain all four decisions
+E317	Worker	payment-worker/test/integration/portfolio-lifecycle.test.ts	Telegram portfolio walkthrough 08 record $300, show $600 in reminders and protect the partially paid bill
+E318	Worker	payment-worker/test/integration/portfolio-lifecycle.test.ts	Telegram portfolio walkthrough 09 move out today, free the room and preserve debt and history
+E319	Worker	payment-worker/test/integration/portfolio-lifecycle.test.ts	Telegram portfolio walkthrough 10 settle former debt using the full-balance button and clear the reminder
+E320	Worker	payment-worker/test/integration/portfolio-lifecycle.test.ts	Telegram portfolio walkthrough 11 change the default, rename, archive and restore without rewriting history
+E321	Worker	payment-worker/test/integration/portfolio-lifecycle.test.ts	Telegram portfolio walkthrough January generation after step 6 'honours the future rate despite the D…'
+E322	Worker	payment-worker/test/integration/portfolio-lifecycle.test.ts	Telegram portfolio walkthrough January generation after step 7 'uses the baseline after cancellation'
+E323	Worker	payment-worker/test/integration/portfolio-lifecycle.test.ts	Telegram portfolio walkthrough January generation after step 9 'skips the departed tenant despite out…'
+E324	Worker	payment-worker/test/integration/portfolio.test.ts	/portfolio shows a historical bond and its receipt while adjusting only the future rent bill
+E325	Worker	payment-worker/test/integration/portfolio.test.ts	/portfolio browses from a private property to the current tenancy without writing
+E326	Worker	payment-worker/test/integration/portfolio.test.ts	/portfolio rejects non-owner, group entry, forwarded buttons and cross-chat text without changing the draft
+E327	Worker	payment-worker/test/integration/portfolio.test.ts	/portfolio keeps an existing wizard and hides the command when disabled
+E328	Worker	payment-worker/test/integration/portfolio.test.ts	/portfolio saves a property then one room, never replays a stale confirmation and leaves saved rows on cancel
+E329	Worker	payment-worker/test/integration/portfolio.test.ts	/portfolio preserves a partially saved entire property and reports an uncertain room create
+E330	Worker	payment-worker/test/integration/portfolio.test.ts	/portfolio archives a vacant space and restores the same record
+E331	Worker	payment-worker/test/integration/portfolio.test.ts	/portfolio rejects a stale archive review if someone booked the room
+E332	Worker	payment-worker/test/integration/portfolio.test.ts	/portfolio hands off into the existing private move-in flow for the selected room
+E333	Worker	payment-worker/test/integration/portfolio.test.ts	/portfolio schedules, adjusts, restores and cancels while preserving the baseline and bill ID
+E334	Worker	payment-worker/test/integration/portfolio.test.ts	/portfolio blocks an adjustment if a payment appeared after review
+E335	Worker	payment-worker/test/integration/portfolio.test.ts	does not save a payment when a previously displayed balance changes
+E336	Worker	payment-worker/test/integration/portfolio.test.ts	preserves the move-out picker even though its step is idle
+E337	Worker	payment-worker/test/integration/portfolio.test.ts	retains valid amount and reason while editing the same bill and invalidates the old review
+E338	Worker	payment-worker/test/integration/portfolio.test.ts	paginates duplicate labels, distinguishes them and refuses expired taps
+E339	Worker	payment-worker/test/integration/portfolio.test.ts	keeps the private restriction during the move-in handoff including misaddressed commands
+E340	Worker	payment-worker/test/integration/portfolio.test.ts	finishes a missing whole-property space without recreating the property
+E341	Worker	payment-worker/test/integration/portfolio.test.ts	saves edits independently and rejects duplicates including archived codes
+E342	Worker	payment-worker/test/integration/portfolio.test.ts	returns to rental mode from a whole-property code and supports units
+E343	Worker	payment-worker/test/integration/portfolio.test.ts	requires another rent review after a same-name renter relink
+E344	Worker	payment-worker/test/integration/portfolio.test.ts	refuses to treat an unlinked rent bill as a missing period
+E345	Worker	payment-worker/test/integration/portfolio.test.ts	rejects stale mi cancellation without erasing a newer review
+E346	Worker	payment-worker/test/integration/portfolio.test.ts	rejects stale mo cancellation without erasing a newer review
+E347	Worker	payment-worker/test/integration/portfolio.test.ts	checks linked identity before recording a partial receipt (relinked true)
+E348	Worker	payment-worker/test/integration/portfolio.test.ts	checks linked identity before recording a partial receipt (relinked false)
+E349	Worker	payment-worker/test/integration/portfolio.test.ts	keeps two independent saves, suggests the next code and discards only the unfinished room
+E350	Worker	payment-worker/test/integration/portfolio.test.ts	shows a former agreement and linked receipt without rent edit actions
+E351	Worker	payment-worker/test/integration/portfolio.test.ts	creates only the missing rent explicitly reviewed inside the normal horizon
+E352	Worker	payment-worker/test/integration/portfolio.test.ts	refuses an oversized review before appending history
+E353	Worker	payment-worker/test/integration/portfolio.test.ts	does not replay a duplicate-label create when Airtable saved but returned a gateway timeout
+E354	Worker	payment-worker/test/integration/portfolio.test.ts	rejects delayed text and a failed confirmation claim without losing the draft
+E355	Worker	payment-worker/test/integration/reminder.test.ts	/reminder command returns the summary on the same command when the first Airtable read times out
+E356	Worker	payment-worker/test/integration/reminder.test.ts	/reminder command times the actual Telegram reply and applies the slow threshold at 3999 ms
+E357	Worker	payment-worker/test/integration/reminder.test.ts	/reminder command times the actual Telegram reply and applies the slow threshold at 4000 ms
+E358	Worker	payment-worker/test/integration/reminder.test.ts	/reminder command lists overdue and due-soon charges without changing the wizard session
+E359	Worker	payment-worker/test/integration/reminder.test.ts	/reminder command includes a failed Telegram send and the fallback reply in one slow-command record
+E360	Worker	payment-worker/test/integration/reminder.test.ts	/reminder command logs only the HTTP status when Airtable fails
+E361	Worker	payment-worker/test/integration/reminder.test.ts	/reminder command rejects non-authorized users before reading Airtable
+E362	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'pf:0123456789ab:0' leaves it alone
+E363	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mi:matches:0' leaves it alone
+E364	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mi:matches:1' leaves it alone
+E365	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mi:tenant:id:recOne' leaves it alone
+E366	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'charge:recC1' leaves it alone
+E367	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'full:recC1:1650' leaves it alone
+E368	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'method:Cash' leaves it alone
+E369	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'method:Bank Transfer' leaves it alone
+E370	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'date:2026-05-01' leaves it alone
+E371	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'date:manual' leaves it alone
+E372	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'back:pay' leaves it alone
+E373	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'confirm:yes:0123456789ab' leaves it alone
+E374	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'confirm:no' leaves it alone
+E375	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mi:tenant:existing' leaves it alone
+E376	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mi:tenant:new' leaves it alone
+E377	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mi:notes:skip' leaves it alone
+E378	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mi:rent:default' leaves it alone
+E379	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mi:s:today' leaves it alone
+E380	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mi:s:next1' leaves it alone
+E381	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mi:s:manual' leaves it alone
+E382	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mi:f:regular' leaves it alone
+E383	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mi:f:part' leaves it alone
+E384	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mi:amt:suggested' leaves it alone
+E385	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mi:bond:suggested' leaves it alone
+E386	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mi:bond:none' leaves it alone
+E387	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mi:confirm:0123456789ab' leaves it alone
+E388	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mi:cancel' leaves it alone
+E389	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mi:cancel:0123456789ab' leaves it alone
+E390	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mo:t:recT1' leaves it alone
+E391	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mo:d:today' leaves it alone
+E392	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mo:d:eom' leaves it alone
+E393	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mo:d:manual' leaves it alone
+E394	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mo:confirm:0123456789ab' leaves it alone
+E395	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mo:cancel' leaves it alone
+E396	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': button 'mo:cancel:0123456789ab' leaves it alone
+E397	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'pf:0123456789ab:0' leaves it alone
+E398	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mi:matches:0' leaves it alone
+E399	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mi:matches:1' leaves it alone
+E400	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mi:tenant:id:recOne' leaves it alone
+E401	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'charge:recC1' leaves it alone
+E402	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'full:recC1:1650' leaves it alone
+E403	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'method:Cash' leaves it alone
+E404	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'method:Bank Transfer' leaves it alone
+E405	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'date:2026-05-01' leaves it alone
+E406	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'date:manual' leaves it alone
+E407	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'back:pay' leaves it alone
+E408	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'confirm:yes:0123456789ab' leaves it alone
+E409	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'confirm:no' leaves it alone
+E410	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mi:tenant:existing' leaves it alone
+E411	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mi:tenant:new' leaves it alone
+E412	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mi:notes:skip' leaves it alone
+E413	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mi:rent:default' leaves it alone
+E414	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mi:s:today' leaves it alone
+E415	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mi:s:next1' leaves it alone
+E416	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mi:s:manual' leaves it alone
+E417	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mi:f:regular' leaves it alone
+E418	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mi:f:part' leaves it alone
+E419	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mi:amt:suggested' leaves it alone
+E420	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mi:bond:suggested' leaves it alone
+E421	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mi:bond:none' leaves it alone
+E422	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mi:confirm:0123456789ab' leaves it alone
+E423	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mi:cancel' leaves it alone
+E424	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mi:cancel:0123456789ab' leaves it alone
+E425	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mo:t:recT1' leaves it alone
+E426	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mo:d:today' leaves it alone
+E427	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mo:d:eom' leaves it alone
+E428	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mo:d:manual' leaves it alone
+E429	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mo:confirm:0123456789ab' leaves it alone
+E430	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mo:cancel' leaves it alone
+E431	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': button 'mo:cancel:0123456789ab' leaves it alone
+E432	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'pf:0123456789ab:0' leaves it alone
+E433	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mi:matches:0' leaves it alone
+E434	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mi:matches:1' leaves it alone
+E435	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mi:tenant:id:recOne' leaves it alone
+E436	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'charge:recC1' leaves it alone
+E437	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'full:recC1:1650' leaves it alone
+E438	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'method:Cash' leaves it alone
+E439	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'method:Bank Transfer' leaves it alone
+E440	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'date:2026-05-01' leaves it alone
+E441	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'date:manual' leaves it alone
+E442	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'back:pay' leaves it alone
+E443	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'confirm:yes:0123456789ab' leaves it alone
+E444	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'confirm:no' leaves it alone
+E445	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mi:tenant:existing' leaves it alone
+E446	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mi:tenant:new' leaves it alone
+E447	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mi:notes:skip' leaves it alone
+E448	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mi:rent:default' leaves it alone
+E449	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mi:s:today' leaves it alone
+E450	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mi:s:next1' leaves it alone
+E451	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mi:s:manual' leaves it alone
+E452	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mi:f:regular' leaves it alone
+E453	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mi:f:part' leaves it alone
+E454	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mi:amt:suggested' leaves it alone
+E455	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mi:bond:suggested' leaves it alone
+E456	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mi:bond:none' leaves it alone
+E457	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mi:confirm:0123456789ab' leaves it alone
+E458	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mi:cancel' leaves it alone
+E459	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mi:cancel:0123456789ab' leaves it alone
+E460	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mo:t:recT1' leaves it alone
+E461	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mo:d:today' leaves it alone
+E462	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mo:d:eom' leaves it alone
+E463	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mo:d:manual' leaves it alone
+E464	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mo:confirm:0123456789ab' leaves it alone
+E465	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mo:cancel' leaves it alone
+E466	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': button 'mo:cancel:0123456789ab' leaves it alone
+E467	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': typed "'1650'" leaves it alone
+E468	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': typed "'2026-05-01'" leaves it alone
+E469	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'pay': typed "'[name fixture]'" leaves it alone
+E470	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': typed "'1650'" leaves it alone
+E471	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': typed "'2026-05-01'" leaves it alone
+E472	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'movein': typed "'[name fixture]'" leaves it alone
+E473	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': typed "'1650'" leaves it alone
+E474	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': typed "'2026-05-01'" leaves it alone
+E475	Worker	payment-worker/test/integration/saving-session.test.ts	a session that is saving 'moveout': typed "'[name fixture]'" leaves it alone
+E476	Worker	payment-worker/test/integration/session-steps.test.ts	a payment that is saving an earlier date button cannot reopen a payment while its write is still running
+E477	Worker	payment-worker/test/integration/session-steps.test.ts	/pay steps a charge button from another tenant's list is rejected
+E478	Worker	payment-worker/test/integration/session-steps.test.ts	when the Confirm lock cannot be reached 'pay' keeps the confirm screen and its buttons
+E479	Worker	payment-worker/test/integration/session-steps.test.ts	when the Confirm lock cannot be reached 'movein' keeps the confirm screen and its buttons
+E480	Worker	payment-worker/test/integration/session-steps.test.ts	when the Confirm lock cannot be reached 'moveout' keeps the confirm screen and its buttons
+E481	Worker	payment-worker/test/integration/session-steps.test.ts	when the Confirm lock cannot be reached the same /pay Confirm button saves once the lock is back
+E482	Worker	payment-worker/test/integration/webhook.test.ts	webhook auth returns a banner for GET without requiring webhook auth
+E483	Worker	payment-worker/test/integration/webhook.test.ts	webhook auth returns a non-mutating health payload without webhook auth
+E484	Worker	payment-worker/test/integration/webhook.test.ts	webhook auth rejects POST without the Telegram webhook secret header
+E485	Worker	payment-worker/test/integration/webhook.test.ts	webhook auth rejects POST with the wrong Telegram webhook secret header
+E486	Worker	payment-worker/test/integration/webhook.test.ts	webhook auth accepts POST with the correct Telegram webhook secret header
+E487	Worker	payment-worker/test/integration/wizard.test.ts	payment wizard replies to non-authorized Telegram users without writing session state
+E488	Worker	payment-worker/test/integration/wizard.test.ts	payment wizard records the 'button' amount only after confirmation
+E489	Worker	payment-worker/test/integration/wizard.test.ts	payment wizard records the 'typed' amount only after confirmation
+E490	Worker	payment-worker/test/integration/wizard.test.ts	payment wizard ignores an outdated balance button full:recOld:1650
+E491	Worker	payment-worker/test/integration/wizard.test.ts	payment wizard ignores an outdated balance button full:recC1:1500
+E492	Worker	payment-worker/test/integration/wizard.test.ts	payment wizard omits the shortcut if the charge has been paid since it was listed
+E493	Worker	payment-worker/test/integration/wizard.test.ts	payment wizard keeps the session unchanged for an invalid amount
+E494	Worker	payment-worker/test/integration/wizard.test.ts	payment wizard keeps the session unchanged for an invalid manual date
+E495	Worker	payment-worker/test/integration/wizard.test.ts	payment wizard /pay orders the actual buttons by balance group and earliest outstanding charge
+E496	Worker	payment-worker/test/integration/wizard.test.ts	payment wizard keeps the picker usable when the extra charge read fails
+E497	Worker	payment-worker/test/integration/wizard.test.ts	payment wizard /pay asks Airtable for active tenancies and ended ones that still owe
+E498	Worker	payment-worker/test/integration/wizard.test.ts	payment wizard /cancel lists all commands
+E499	Worker	payment-worker/test/integration/wizard.test.ts	payment wizard clears the session on /cancel
+E500	Worker	payment-worker/test/integration/wizard.test.ts	payment wizard shows only the HTTP status when saving the payment fails
+E501	Worker	payment-worker/test/integration/wizard.test.ts	payment wizard two Confirm taps at the same time record one payment
+E502	Worker	payment-worker/test/integration/wizard.test.ts	payment wizard a Confirm from an older screen does not record the current payment
+E503	Worker	payment-worker/test/integration/wizard.test.ts	payment wizard does not write a payment when confirm runs after the session expires
+E504	Worker	payment-worker/test/integration/wizard.test.ts	payment wizard does not advance to charge selection when the tenant has no outstanding charges
+E505	Worker	payment-worker/test/integration/wizard.test.ts	payment wizard escapes Airtable labels interpolated into Telegram Markdown messages
+E506	Worker	payment-worker/test/outstanding.test.ts	/pay tenant order sorts clear balances by the next scheduled date including today, across New Year
+E507	Worker	payment-worker/test/outstanding.test.ts	/pay tenant order breaks ties by label, ignores settled and invalid dates, and keeps undated debt above clear balances
+E508	Worker	payment-worker/test/outstanding.test.ts	outstanding charge filtering keeps every overdue and due-soon charge for the same tenant
+E509	Worker	payment-worker/test/outstanding.test.ts	outstanding charge filtering excludes paid, zero-balance, missing-date, invalid-date, and outside-window charges
+E510	Worker	payment-worker/test/outstanding.test.ts	outstanding charge filtering groups each bucket by tenant with bucket-specific subtotals
+E511	Worker	payment-worker/test/outstanding.test.ts	outstanding charge filtering orders reminder tenant groups by earliest due date
+E512	Worker	payment-worker/test/outstanding.test.ts	outstanding charge filtering keeps pay charge selection charge-level and sorted by due date
+E513	Worker	payment-worker/test/reminder.test.ts	formatReminderMessages formats overdue and due-soon sections with tenant subtotals and one row per charge
+E514	Worker	payment-worker/test/reminder.test.ts	formatReminderMessages returns a concise empty state
+E515	Worker	payment-worker/test/reminder.test.ts	formatReminderMessages escapes Markdown values from Airtable
+E516	Worker	payment-worker/test/reminder.test.ts	formatReminderMessages splits long output into multiple messages
+E517	Worker	payment-worker/test/session.test.ts	session returns idle for unknown user
+E518	Worker	payment-worker/test/session.test.ts	session round-trips a session through put/get
+E519	Worker	payment-worker/test/session.test.ts	session clearSession deletes the entry
+E520	Worker	payment-worker/test/session.test.ts	session setSession applies 1hr TTL
+E521	Worker	payment-worker/test/timeouts.test.ts	timeouts gives the webhook handler 50 seconds
+E522	Worker	payment-worker/test/timeouts.test.ts	timeouts builds the Airtable client with a 4 second request timeout
+E523	Worker	payment-worker/test/timeouts.test.ts	timeouts the slowest move-in Confirm fits in the webhook timeout
+E524	Worker	payment-worker/test/timeouts.test.ts	charges elapsed time, each create and each retried patch against the same update
+E525	operational	scripts/test/schema-check.test.ts	schema-check reporting publishes only the approved summary for return new Response("PRIVATE_BODY", {status: 403, statusText: "PRIVATE_REASON"})
+E526	operational	scripts/test/schema-check.test.ts	schema-check reporting publishes only the approved summary for return new Response("PRIVATE_JSON")
+E527	operational	scripts/test/schema-check.test.ts	schema-check reporting publishes only the approved summary for return Response.json({tables: "PRIVATE_SCHEMA"})
+E528	operational	scripts/test/schema-check.test.ts	schema-check reporting publishes only the approved summary for throw new Error("PRIVATE_NETWORK_ERROR")
+E529	operational	scripts/test/schema-check.test.ts	schema-check reporting publishes only the approved summary for return Response.json({tables: []})
+E530	operational	scripts/test/schema-check.test.ts	schema-check reporting reports a configuration failure without an HTTP status
+E531	operational	scripts/test/schema-check.test.ts	schema-check reporting preserves detailed drift diagnostics for local runs
+E532	operational	scripts/test/schema-check.test.ts	opt-in portfolio schema checks still accepts the five legacy tables without mappings
+E533	operational	scripts/test/schema-check.test.ts	opt-in portfolio schema checks accepts the upgraded base with reciprocal fields matched by ID
+E534	operational	scripts/test/schema-check.test.ts	opt-in portfolio schema checks fails configuration before fetching when only one table is mapped
+E535	operational	scripts/test/schema-check.test.ts	opt-in portfolio schema checks explains incorrect primary, fields, precision, options and links locally
