@@ -19,14 +19,28 @@ function fixture() {
     if (url.origin !== 'https://api.airtable.com' || base !== 'appTEST' || !table || !rows[table]) throw Error('Unexpected request');
     const method = init.method ?? 'GET';
     calls.push(method + ' ' + table);
-    if (method === 'GET') return Response.json({ records: rows[table] });
+    if (method === 'GET') {
+      const columns = url.searchParams.getAll('fields[]');
+      const records = rows[table].map(row => ({
+        ...row,
+        fields: Object.fromEntries(Object.entries(row.fields).filter(([key]) => !columns.length || columns.includes(key))),
+      }));
+      return Response.json({ records });
+    }
     const { fields } = JSON.parse(String(init.body));
     writes.push(fields);
-    if (writes.length === failAt) return new Response('private response', { status: failureStatus });
-    const saved = table === TABLES.CHARGES
-      ? { ...rows[table].find(r => r.id === id)?.fields, ...fields, Balance: fields.Amount }
-      : fields;
-    return Response.json({ id: id ?? 'recNew' + writes.length, fields: saved, createdTime: '2026-12-09T01:00:00.000Z' });
+    const failure = writes.length === failAt;
+    if (failure && failureStatus < 500) return new Response('private response', { status: failureStatus });
+    const record = id ? rows[table].find(row => row.id === id) : {
+      id: 'recNew' + writes.length, fields: {}, createdTime: '2026-12-09T01:00:00.000Z',
+    };
+    if (!record) throw Error('Unknown record');
+    Object.assign(record.fields, fields);
+    if (table === TABLES.CHARGES) Object.assign(record.fields, { Balance: fields.Amount });
+    if (!id) rows[table].push(record);
+    // Simulate a committed write whose response was lost.
+    if (failure) return new Response('private response', { status: failureStatus });
+    return Response.json(record);
   });
   const store: RentalStore = createAirtableStore({
     AIRTABLE_BASE_ID: 'appTEST', AIRTABLE_TOKEN: 'fake', PROPERTIES_TABLE_ID: PROPERTIES,
@@ -53,16 +67,17 @@ it('finds the exact tenant and returns fresh payment data without creating a rec
   const { store, writes } = fixture();
   expect(await store.findTenants('resident 2')).toEqual(['recPerson2']);
   expect((await store.getPaymentTenancy('recLease2'))?.Tenant).toEqual(['recPerson2']);
-  expect(await store.getCharge('recBill2M12')).toMatchObject({ Tenancy: ['recLease2'], Amount: 700 });
+  expect(await store.getCharge('recBill2M12')).toEqual({ Tenancy: ['recLease2'], Label: 'Resident 2 2026-12' });
   expect(writes).toEqual([]);
 });
 
 it('keeps payment amounts in cents and reports a lost response without retrying', async () => {
-  const { store, fail, writes } = fixture();
+  const { store, fail, writes, rows } = fixture();
   fail(1);
   const outcome = await store.recordPayment({ ...request, chargeId: 'recBill1M12', amountCents: 29999,
     paidDate: '2026-12-09', method: 'Cash', label: 'Demo receipt', notes: 'Demo' });
   expect(writes).toMatchObject([{ Charge: ['recBill1M12'], Amount: 299.99 }]);
+  expect(rows[TABLES.PAYMENTS]!.at(-1)?.fields.Amount).toBe(299.99);
   expect(outcome).toMatchObject({ status: 'unknown', ids: [], error: { message: 'HTTP 504' } });
   expect(JSON.stringify(outcome)).not.toContain('private response');
 });
@@ -92,7 +107,7 @@ it('previews the three eligible January bills without creating or notifying, the
   expect(preview.bills[0]).toMatchObject({ amountCents: 70000, tenancyId: 'recLease1', dueDate: '2027-01-01' });
   expect(writes).toEqual([]);
   const result = await store.generateRent(preview.bills[0]!);
-  expect(result).toMatchObject({ status: 'committed', ids: ['recNew1'] });
+  expect(result).toMatchObject({ status: 'committed', ids: ['recNew1'], amounts: [{ id: 'recNew1', cents: 70000 }] });
   expect(writes).toMatchObject([{ Type: 'Rent', Period: '2027-01', Amount: 700 }]);
 });
 
@@ -123,7 +138,7 @@ it('links a whole-property space to the returned property ID and retains both ID
   const { store, writes } = fixture();
   const result = await store.saveProperty({ ...request, kind: 'addProperty', name: 'Demo Lane',
     mode: 'Entire property', room: { code: 'DEMO', rentCents: 90050 } });
-  expect(result).toEqual({ status: 'committed', ids: ['recNew1', 'recNew2'] });
+  expect(result).toEqual({ status: 'committed', ids: ['recNew1', 'recNew2'], amounts: [{ id: 'recNew2', cents: 90050 }] });
   expect(writes[1]).toEqual({ Property: ['recNew1'], Code: 'DEMO', Status: 'Vacant', 'Default Rent': 900.50 });
 });
 
@@ -136,4 +151,30 @@ it('returns only the decision ID when the revised bill belongs to another tenanc
   });
   expect(result).toMatchObject({ status: 'partial', ids: ['recNew1'] });
   expect(writes).toHaveLength(2);
+});
+
+it('keeps a committed PATCH uncertain if its response is lost and the retry is rejected', async () => {
+  const { store, rows } = fixture();
+  const tenancy = rows[TABLES.TENANCIES]![1]!;
+  let attempts = 0;
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    if (++attempts === 1) {
+      Object.assign(tenancy.fields, JSON.parse(String(init.body)).fields);
+      throw new TypeError('response lost');
+    }
+    return new Response('private', { status: 422 });
+  });
+  const result = await store.moveOut({ ...request, tenancyId: tenancy.id, endDate: '2026-12-10' });
+  expect(attempts).toBe(2);
+  expect(tenancy.fields['End Date']).toBe('2026-12-10');
+  expect(result).toMatchObject({ status: 'unknown', ids: [], error: { message: 'HTTP 422' } });
+});
+
+it('returns confirmed receipt identity and the reviewed number of cents', async () => {
+  const { store } = fixture();
+  const result = await store.recordPayment({
+    ...request, chargeId: 'recBill1M12', amountCents: 29, paidDate: '2026-12-09',
+    method: 'Cash', label: 'Receipt', notes: 'Fictional',
+  });
+  expect(result).toEqual({ status: 'committed', ids: ['recNew1'], amounts: [{ id: 'recNew1', cents: 29 }] });
 });

@@ -48,9 +48,16 @@ export interface Review {
   expected: string;
   current: string;
 }
-export type SaveResult =
-  | { status: 'committed'; ids: string[] }
-  | { status: 'unchanged' | 'conflict' | 'partial' | 'unknown'; ids: string[]; error: Error };
+interface Effects {
+  /** Verified records in write order and their amounts when representable in whole cents. */
+  ids: string[];
+  amounts: { id: string; cents: number }[];
+}
+export type SaveResult = Effects & (
+  | { status: 'committed' }
+  | { status: 'unchanged' | 'conflict' | 'unknown'; error: Error }
+  | { status: 'partial'; error: Error; uncertain: boolean }
+);
 
 export interface Receipt extends Review {
   chargeId: string; amountCents: number; paidDate: string; method: string; label: string; notes: string;

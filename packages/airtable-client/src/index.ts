@@ -11,6 +11,7 @@ export {
 export { formulaString } from './formula';
 export {
   AirtableClient,
+  AirtableUpdateError,
   worstCaseCallMs,
   type AirtableEnv,
   type AirtableRecord,

@@ -282,3 +282,11 @@ it('P06 repeats the same reminder, picker and selection without changing a singl
   expect(await screens()).toEqual(first);
   expect(t.writeCount()).toBe(0);
 });
+
+it('submits the exact reviewed cents even when multiplying the dollar value by 100 rounds up', async () => {
+  const t = account();
+  await review(t, '35184372088832.02');
+  expect(t.text()).toContain('$35,184,372,088,832.02');
+  await t.tap('Confirm', ['POST ' + PAYMENTS]);
+  expect(t.records(PAYMENTS)[0]!.fields.Amount).toBe(35184372088832.02);
+});

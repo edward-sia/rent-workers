@@ -174,7 +174,7 @@ export function createBot(env: Env, startedAt?: number): Bot {
     }
 
     const keyboard = new InlineKeyboard();
-    for (const tenancy of sortPaymentTenancies(tenancies, charges, today)) {
+    for (const tenancy of sortPaymentTenancies(tenancies, charges, melbourneDateISO())) {
       const balance = tenancy.fields.Balance ?? 0;
       const tag = balance > 0 ? ` 🔴 ${formatAUD(balance)}` : ' ✅';
       keyboard.text(`${tenancy.fields.Label}${tag}`, `tenancy:${tenancy.id}`).row();
@@ -412,9 +412,11 @@ export function createBot(env: Env, startedAt?: number): Bot {
       ?? session.tenancyLabel
       ?? '';
     const label = `${namePart} ${session.date} ${formatAUD(session.amount)}`;
+    // Use the reviewed decimal representation. Multiplication can round up at large magnitudes.
+    const amountCents = Number(session.amount.toFixed(2).replace('.', ''));
     const result = await store.recordPayment({
       operationId: opId, expected, current, chargeId: session.chargeId,
-      label, amountCents: Math.round(session.amount * 100), paidDate: session.date,
+      label, amountCents, paidDate: session.date,
       method: session.method, notes: `Recorded via payment-bot on ${new Date().toLocaleString()}`,
     });
     if (result.status !== 'committed') {
