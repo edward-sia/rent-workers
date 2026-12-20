@@ -60,6 +60,7 @@ export type SaveResult = Effects & (
 );
 
 export interface Receipt extends Review {
+  expectedBalanceCents?: number;
   chargeId: string; amountCents: number; paidDate: string; method: string; label: string; notes: string;
 }
 export interface Arrival extends Review {
@@ -87,6 +88,6 @@ export interface RentBill {
 }
 export interface RentDecision extends Review {
   change: Omit<RentChange, 'createdTime' | 'id'>;
-  updates: { id: string; due: string; newCents: number }[];
+  updates: { id: string; due: string; previousCents?: number; newCents: number }[];
   missing: RentBill[];
 }

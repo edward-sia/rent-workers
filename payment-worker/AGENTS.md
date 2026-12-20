@@ -29,3 +29,5 @@ Keep financial tests on synthetic records. Compare posted amounts with the actua
 - `/reminder` must remain charge-level: a tenant can have multiple overdue months and can appear in both reminder sections.
 - `/reminder` output should stay sorted by due date: tenant groups use their earliest due date, and rows within a tenant are due-date ordered.
 - Update `payment-worker/README.md`, root `README.md`, `docs/runbook.md`, root `AGENTS.md`, and `CLAUDE.md` when bot commands or operational behavior change.
+
+The local D1 walkthrough passes a store factory directly to the bot and uses record references. Preserve the existing Airtable links and recovery wording for deployed Workers. Never select a backend from a Telegram update. See [local verification](../packages/database-d1/README.md).

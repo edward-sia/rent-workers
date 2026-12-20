@@ -25,8 +25,9 @@ interface ReplyOptions {
 
 const EXPIRED = '⚠️ This move-out was already saved or has expired. Use /moveout to start again.';
 /** Plain text. A Confirm still saving, or one cut off mid-save, leaves the session at `saving`. */
-const SAVING =
-  '⏳ This move-out is already being saved, or the save has finished. Check Airtable before you try again.';
+const saving = (env: Env) => env.rentalStore
+  ? 'This operation has already started. Check your rental records before trying again.'
+  : '⏳ This move-out is already being saved, or the save has finished. Check Airtable before you try again.';
 
 /** `action` names the Airtable call, like `update Tenancies`. */
 function logFailure(action: string, error: unknown): void {
@@ -43,6 +44,7 @@ async function respond(ctx: Context, text: string, options: ReplyOptions = {}): 
 }
 
 function link(env: Env, tableId: string, recordId: string, label: string): string {
+  if (env.rentalStore) return `Reference ${esc(recordId)}`;
   const url = `https://airtable.com/${env.AIRTABLE_BASE_ID}/${tableId}/${recordId}`;
   return `[${label}](${escapeTelegramMarkdownUrl(url)})`;
 }
@@ -86,7 +88,7 @@ function confirmText(
         `• ${esc(charge.fields.Label)} — due ${esc(String(charge.fields['Due Date']))} — ` +
         `${esc(String(charge.fields.Status ?? 'no status'))} — ${link(env, TABLES.CHARGES, charge.id, 'Open')}\n`;
     }
-    text += `Fix these in Airtable.`;
+    text += env.rentalStore ? 'Check these bills in the tenancy records.' : 'Fix these in Airtable.';
   }
   return text;
 }
@@ -216,6 +218,12 @@ async function saveMoveOut(ctx: Context, env: Env, session: WizardSession, curre
     const e = result.error;
     logFailure('update Tenancies', e);
     await clearSession(userId, env.SESSION_KV);
+    if (env.rentalStore) {
+      await ctx.editMessageText(result.status === 'unknown'
+        ? `Move-out status uncertain. Check the end date and room before retrying. Reference ${session.opId}.`
+        : 'Move-out not saved. Review the tenancy again.');
+      return;
+    }
     const status = httpStatusOf(e);
     if (/^HTTP 4\d\d$/.test(status)) {
       await ctx.editMessageText(`❌ Move-out not saved: ${status}. Nothing was changed. Check Worker logs.`);
@@ -249,7 +257,8 @@ async function saveMoveOut(ctx: Context, env: Env, session: WizardSession, curre
       }
     }
   } else if (session.roomId) {
-    lines.push(`🚪 Room ${code} stays *Occupied*. Set it to Vacant in Airtable after the tenant leaves.`);
+    lines.push(env.rentalStore ? `🚪 Room ${code} stays *Occupied* until departure.`
+      : `🚪 Room ${code} stays *Occupied*. Set it to Vacant in Airtable after the tenant leaves.`);
   } else {
     lines.push('🚪 No room is linked, so no room status changed.');
   }
@@ -362,7 +371,7 @@ export function registerMoveOut(bot: Bot, env: Env): void {
     // Confirm can't end a different tenancy.
     const ours = opId !== undefined && session.flow === 'moveout' && session.opId === opId;
     if (ours && session.step === 'saving') {
-      await ctx.editMessageText(SAVING);
+      await ctx.editMessageText(saving(env));
       return;
     }
     if (!opId || !ours || session.step !== 'mo_confirm' || !session.tenancyId || !session.endDate) {
@@ -391,7 +400,7 @@ export function registerMoveOut(bot: Bot, env: Env): void {
     }
 
     // Only one tap per operation gets past this, even when two arrive at once.
-    if (!(await claimSave(ctx, env, opId, 'moveout', SAVING))) return;
+    if (!(await claimSave(ctx, env, opId, 'moveout', saving(env)))) return;
     // `saving` makes Cancel and typed text say "already saving" while the writes run.
     await setSession(userId, { ...session, step: 'saving' }, env.SESSION_KV);
     await saveMoveOut(ctx, env, session, currentReview);
@@ -401,7 +410,7 @@ export function registerMoveOut(bot: Bot, env: Env): void {
     await ctx.answerCallbackQuery();
     const session = await getSession(ctx.from.id, env.SESSION_KV);
     if (session.step === 'saving') {
-      await ctx.editMessageText(session.flow === 'moveout' ? SAVING : EXPIRED);
+      await ctx.editMessageText(session.flow === 'moveout' ? saving(env) : EXPIRED);
       return;
     }
     if (session.flow !== 'moveout' || session.step !== 'mo_confirm' ||

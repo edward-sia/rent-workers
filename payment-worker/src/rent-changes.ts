@@ -158,7 +158,7 @@ export async function tenancyPanel(data: Data, s: PortfolioState): Promise<Panel
   const next = schedule.find(r => r.from > at && (!t.end || r.from <= t.end));
   const lines = [
     (ended ? 'Last' : t.start > data.today ? 'Starting' : 'Current') + ' monthly rent · ' + amount(at),
-    'Airtable baseline · ' + money(t.baseCents),
+    (data.local ? 'Monthly baseline · ' : 'Airtable baseline · ') + money(t.baseCents),
   ];
   if (next) lines.push('From ' + dateLabel(next.from) + ' · ' + money(next.cents));
   lines.push('Start date · ' + dateLabel(t.start));
@@ -258,6 +258,6 @@ export async function rentReview(data: Data, s: PortfolioState): Promise<Review>
   if (next) lines.push('Following bill · ' + dateLabel(next.due) + ' · ' + money(next.cents));
   if (boundary)
     lines.push('Later rate preserved · ' + dateLabel(boundary.from) + ' · ' + money(boundary.cents));
-  lines.push('Airtable baseline stays ' + money(t.baseCents) + '.');
+  lines.push((data.local ? 'Monthly baseline stays ' : 'Airtable baseline stays ') + money(t.baseCents) + '.');
   return review;
 }

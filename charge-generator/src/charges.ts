@@ -3,6 +3,8 @@ import { previewGeneration, type RentalStore } from '@rent/database';
 import { notifyDiscord } from './discord';
 
 export interface ChargesEnv {
+  /** Local test injection only. */
+  rentalStore?: () => RentalStore;
   RENT_CHANGES_TABLE_ID?: string;
   AIRTABLE_TOKEN: string;
   AIRTABLE_BASE_ID: string;
@@ -10,7 +12,7 @@ export interface ChargesEnv {
 }
 
 export async function generateCharges(
-  env: ChargesEnv, now = new Date(), store: RentalStore = createAirtableStore(env),
+  env: ChargesEnv, now = new Date(), store: RentalStore = env.rentalStore ? env.rentalStore() : createAirtableStore(env),
 ): Promise<void> {
   let preview;
   try {
@@ -18,7 +20,7 @@ export async function generateCharges(
   } catch (e) {
     const period = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString().slice(0, 7);
     const reason = summarizeAirtableFailure(e);
-    const msg = `Airtable read failed${reason ? ` (${reason})` : ''}`;
+    const msg = `${env.rentalStore ? 'Database' : 'Airtable'} read failed${reason ? ` (${reason})` : ''}`;
     console.error(`[${period}] ${msg}`);
     await notifyDiscord(env.DISCORD_WEBHOOK_URL, period, { created: [], existed: [], outside: [], errors: [msg] });
     throw new Error(msg);
@@ -29,18 +31,20 @@ export async function generateCharges(
   const existed = preview.existed.map(id => `tenancy ${id}`);
   const outside = preview.outside.map(id => `tenancy ${id}`);
   const errors: string[] = [];
+  const outcomes = store.generateRents ? await store.generateRents(preview.bills) : undefined;
+  let index = 0;
   for (const item of preview.pending) {
     if ('conflict' in item) {
       errors.push(`tenancy ${item.conflict}: check rent history, dates and bill links`);
       continue;
     }
     const { tenancyId, dueDate } = item.bill;
-    const result = await store.generateRent(item.bill);
+    const result = outcomes ? outcomes[index++]! : await store.generateRent(item.bill);
     if (result.status === 'committed') {
       created.push(`tenancy ${tenancyId} → charge ${result.ids[0]} due ${dueDate}`);
     } else {
       const reason = summarizeAirtableFailure(result.error);
-      errors.push(`tenancy ${tenancyId}: Airtable create failed${reason ? ` (${reason})` : ''}`);
+      errors.push(`tenancy ${tenancyId}: ${env.rentalStore ? 'Database' : 'Airtable'} create failed${reason ? ` (${reason})` : ''}`);
       console.error(`[charge error] period=${period} tenancy=${tenancyId} status=${reason ?? 'failed'}`);
     }
   }

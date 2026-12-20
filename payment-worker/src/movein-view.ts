@@ -38,6 +38,7 @@ export interface MoveIn {
 
 /** A Markdown link with fixed link text. Telegram does not allow escapes inside link text. */
 export function link(env: Env, tableId: string, recordId: string | null, label: string): string {
+  if (env.rentalStore) return recordId ? `Reference ${esc(recordId)}` : 'the saved records';
   const path = recordId ? `${tableId}/${recordId}` : tableId;
   const url = `https://airtable.com/${env.AIRTABLE_BASE_ID}/${path}`;
   return `[${label}](${escapeTelegramMarkdownUrl(url)})`;
@@ -55,7 +56,7 @@ export interface Prompt {
 export function existingTenantPrompt(env: Env, name: string, tenantId: string): Prompt {
   return {
     text:
-      `👤 A tenant named ${esc(name)} is already in Airtable: ${link(env, TABLES.TENANTS, tenantId, 'Open')}\n\n` +
+      `👤 A tenant named ${esc(name)} is already in ${env.rentalStore ? 'the tenant list' : 'Airtable'}: ${link(env, TABLES.TENANTS, tenantId, 'Open')}\n\n` +
       'Use that record, or create a new tenant?',
     keyboard: new InlineKeyboard().text('Use existing', 'mi:tenant:existing').text('Create new', 'mi:tenant:new'),
   };

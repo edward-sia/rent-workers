@@ -40,3 +40,5 @@ Run `npm run test:walkthrough` for the offline Telegram rental lifecycle and Jan
 Use the shared `validateBillPeriod` rule for cross-month bills. Leave historical records alone. Use the manual GitHub Actions production workflow from the verified main revision after explicit release approval. Keep the Cloudflare production deploy trigger disabled. Check the [release controls](docs/production-cicd.md) before merging. For staging alone, dispatch the staging workflow on the reviewed branch.
 
 Keep `/portfolio` private and opt-in. Share due-date pricing in `packages/tenancy` between Telegram reviews and generation. Preserve Monthly Rent as the baseline and keep compatible readers active when management is disabled. See [rollout and recovery](docs/runbook.md#telegram-portfolio-rollout).
+
+Keep `@rent/database-d1` local to Vitest. Use fictional fixtures and run the [D1 checks](packages/database-d1/README.md) plus both walkthroughs. Keep deployed Worker bindings and default Airtable routing unchanged. An operation must roll back if a required write affects zero rows.

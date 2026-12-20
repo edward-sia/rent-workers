@@ -1,3 +1,4 @@
+import type { localRental } from './local-rental';
 import { expect, vi } from 'vitest';
 import worker from '../../src/index';
 import {
@@ -53,16 +54,17 @@ export function useWalkthroughClock() {
     timer(fn, ms === 210 || ms === 1050 ? 0 : ms, ...args));
 }
 
-export function walkthrough() {
+export function walkthrough(local?: Awaited<ReturnType<typeof localRental>>) {
   const env = {
     ...testEnv,
+    ...(local ? { rentalStore: local.create } : {}),
     PORTFOLIO_ENABLED: 'true',
     PROPERTIES_TABLE_ID: PROPERTIES,
     RENT_CHANGES_TABLE_ID: CHANGES,
     RUN_TOKEN: 'test-only',
     DISCORD_WEBHOOK_URL: discord + '/summary',
   };
-  const tables = startingRecords();
+  const tables = local?.tables ?? startingRecords();
   const writes: string[] = [];
   const errors: string[] = [];
   let lastUpdate: object | undefined;
@@ -102,7 +104,7 @@ export function walkthrough() {
       lease.fields['Rent Changes'] = linked(CHANGES, 'Tenancy', lease.id).map(r => r.id);
     }
   }
-  recalculate();
+  if (!local) recalculate();
   const original = structuredClone(tables);
   const added = (table: string) => tables[table]!.slice(original[table]!.length);
   const row = (table: string) => {
@@ -171,6 +173,7 @@ export function walkthrough() {
     const url = new URL(req.url);
     try {
       if (url.origin === AIRTABLE_ORIGIN) {
+        if (local) throw Error('D1 attempted Airtable access');
         const fields = req.method === 'GET' ? undefined : (await req.json<{ fields: Fields }>()).fields;
         return airtable(url, req.method, fields);
       }
@@ -215,6 +218,12 @@ export function walkthrough() {
       env,
     );
     expect(response.status).toBe(200);
+    if (local) {
+      await local.sync(tables, writes);
+      expect(screen.text).not.toMatch(/airtable/i);
+      for (const button of screen.buttons) expect(new TextEncoder().encode(button.callback_data).length).toBeLessThanOrEqual(64);
+      if (screen.text.includes('Payment recorded')) expect(screen.text).toContain('Receipt rec');
+    }
     expect(errors).toEqual([]);
     expect(screen, 'Expected a Telegram message or edit').not.toBe(previous);
     expect(writes.slice(before), screen.text).toEqual(expected);
@@ -230,6 +239,7 @@ export function walkthrough() {
   }
   return {
     env,
+    sync: () => local?.sync(tables, writes),
     records: (table: string) => tables[table]!,
     refresh: recalculate,
     loseResponseAfterCommit: (table: string) => { lostResponseTable = table; },

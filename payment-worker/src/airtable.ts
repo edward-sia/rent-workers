@@ -21,7 +21,7 @@ const stores = new WeakMap<Context, RentalStore>();
 export function storeFor(ctx: Context, env: Env): RentalStore {
   let store = stores.get(ctx);
   if (!store) {
-    store = createAirtableStore(env, airtableFor(env), before => airtableFor(env, before));
+    store = env.rentalStore ? env.rentalStore() : createAirtableStore(env, airtableFor(env), before => airtableFor(env, before));
     stores.set(ctx, store);
   }
   return store;

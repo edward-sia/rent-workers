@@ -35,7 +35,9 @@ Operators can check how much time a slow reminder spent reading Airtable and sen
 
 Use Node.js 22. From the repo root, run `npm ci` to install dependencies. Run `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build` to check your changes.
 
-Both Workers use [RentalStore](packages/database/src/store.ts) for rental data. The [Airtable adapter](packages/database-airtable/src/store.ts) is the only implementation. The [contract tests](packages/database/test/store-contract.test.ts) use the same fictional records as the Telegram walkthrough. Run them with `npm test -- store-contract.test.ts`.
+Both Workers use [RentalStore](packages/database/src/store.ts) for rental data. The [Airtable adapter](packages/database-airtable/src/store.ts) is the only deployed implementation. The [contract tests](packages/database/test/store-contract.test.ts) use the same fictional records as the Telegram walkthrough. Run them with `npm test -- store-contract.test.ts`.
+
+[Local D1 verification](packages/database-d1/README.md) runs on fictional data in Vitest. `npm run test:walkthrough` runs 14 scenarios per backend. Both deployed Workers still use Airtable, with no D1 binding or migration.
 
 The [offline regression matrix](docs/regression-coverage.md) lists the original 535 cases, new financial and billing checks, and the known risk of overlapping billing runs.
 

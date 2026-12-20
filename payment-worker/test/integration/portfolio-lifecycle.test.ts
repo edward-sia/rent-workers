@@ -1,5 +1,6 @@
 import { createExecutionContext, createScheduledController, waitOnExecutionContext } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { localRental } from './local-rental';
 import generator from '../../../charge-generator/src/index';
 import { CHARGES, PAYMENTS, ROOMS, TENANCIES, TENANTS } from './helpers';
 import { CHANGES, PROPERTIES, useWalkthroughClock, walkthrough } from './portfolio-lifecycle-fixture';
@@ -9,11 +10,6 @@ const january = '2027-01-09';
 const name = 'Demo Alex';
 const label = 'DEMO-R1 Demo Alex';
 let t: ReturnType<typeof walkthrough>;
-
-beforeEach(() => {
-  useWalkthroughClock();
-  t = walkthrough();
-});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -364,7 +360,11 @@ async function through(count: number) {
   }
 }
 
-describe('Telegram portfolio walkthrough', () => {
+function journey(local: boolean) {
+  beforeEach(async () => {
+    useWalkthroughClock();
+    t = walkthrough(local ? await localRental() : undefined);
+  });
   steps.forEach(([title], i) => it(title, () => through(i + 1), 30000));
 
   it.each([
@@ -385,6 +385,7 @@ describe('Telegram portfolio walkthrough', () => {
           ctx,
         );
         await waitOnExecutionContext(ctx);
+        await t.sync();
         expect(t.notifications()).toBe(run);
         if (run === 2) expect(t.writeCount()).toBe(before);
         expect(t.row(CHARGES)).toEqual(december);
@@ -414,4 +415,7 @@ describe('Telegram portfolio walkthrough', () => {
     },
     30000,
   );
-});
+}
+
+describe('Telegram portfolio walkthrough', () => journey(false));
+describe('Local D1 portfolio walkthrough', () => journey(true));

@@ -25,5 +25,7 @@ export interface RentalStore {
   saveRoom(input: RoomEdit): Promise<SaveResult>;
   applyRentDecision(input: RentDecision): Promise<SaveResult>;
   readGeneration(period: string): Promise<BillingSnapshot>;
+  /** Optional set-based generation, with one outcome per input bill in order. */
+  generateRents?(bills: RentBill[]): Promise<SaveResult[]>;
   generateRent(bill: RentBill): Promise<SaveResult>;
 }

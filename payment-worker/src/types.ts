@@ -1,9 +1,12 @@
+import type { RentalStore } from '@rent/database';
 import type { FirstPaymentOption, PlannedCharge } from '@rent/tenancy';
 import type { PortfolioState } from './portfolio-view';
 import type { ConfirmLock } from './confirm-lock';
 
 // ── Cloudflare Worker env bindings ───────────────────────
 export interface Env {
+  /** Injected by the offline harness only. No Wrangler binding or runtime selector. */
+  rentalStore?: () => RentalStore;
   PORTFOLIO_ENABLED?: string;
   PROPERTIES_TABLE_ID?: string;
   RENT_CHANGES_TABLE_ID?: string;

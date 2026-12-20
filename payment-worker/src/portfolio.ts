@@ -50,7 +50,9 @@ import { clearSession, getSession, setSession } from './session';
 import type { Env, WizardSession } from './types';
 
 const expired = 'This step has expired. Open /portfolio again.';
-const saving = 'This save is already in progress or finished. Check Airtable before trying again.';
+const savingMessage = (env: Env) => env.rentalStore
+  ? 'This save is already in progress or finished. Check the rental records before trying again.'
+  : 'This save is already in progress or finished. Check Airtable before trying again.';
 const privateOnly = 'Open /portfolio in your private chat with the bot.';
 const textScreens: Screen[] = ['name', 'code', 'default', 'date', 'amount', 'reason'];
 const editing = (s: PortfolioState) =>
@@ -477,10 +479,10 @@ async function confirm(ctx: Context, env: Env, session: WizardSession, s: Portfo
     fitsSave(ctx, creates, review.steps.length - creates),
     'Too little time to save this safely. Nothing was written. Try again or check the records in Airtable.',
   );
-  if (!(await claimSave(ctx, env, session.opId, 'portfolio', saving))) return;
+  if (!(await claimSave(ctx, env, session.opId, 'portfolio', savingMessage(env)))) return;
   await setSession(ctx.from!.id, { ...session, step: 'saving' }, env.SESSION_KV);
   const savedAt = Date.now();
-  const result = await writeReviewed(review, { operationId: session.opId, expected: s.review, current });
+  const result = await writeReviewed(review, { operationId: session.opId, expected: s.review, current }, data.local);
   // KV limits writes to the same key. Space the receipt or cleanup after saving.
   const wait = 1050 - (Date.now() - savedAt);
   if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
@@ -537,8 +539,8 @@ async function interact(ctx: Context, env: Env, session: WizardSession, kind: 'o
     return;
   }
   if (session.step === 'saving') {
-    if (callback) await ctx.answerCallbackQuery({ text: saving });
-    else await ctx.reply(saving);
+    if (callback) await ctx.answerCallbackQuery({ text: savingMessage(env) });
+    else await ctx.reply(savingMessage(env));
     return;
   }
   const existing = session.flow === 'portfolio' ? session.portfolio : undefined;
@@ -562,7 +564,7 @@ async function interact(ctx: Context, env: Env, session: WizardSession, kind: 'o
     if (!action) return;
   }
   try {
-    const data = portfolioData(storeFor(ctx, env));
+    const data = portfolioData(storeFor(ctx, env), !!env.rentalStore);
     const previous = s.review;
 
     if (kind === 'text') {
@@ -608,11 +610,12 @@ async function interact(ctx: Context, env: Env, session: WizardSession, kind: 'o
     await show(ctx, env, s, view, op);
   } catch (error) {
     if (error instanceof InputError || error instanceof ReadDeadlineError) {
-      await ctx.reply(error.message);
+      await ctx.reply(env.rentalStore ? error.message.replaceAll('Airtable', 'the rental records') : error.message);
       return;
     }
     logAirtableFailure('portfolio', 'handle request', error);
     await ctx.reply(
+      env.rentalStore ? 'Could not complete this step. Check your rental records before retrying. Open /portfolio to continue.' :
       'Could not complete this step. If you confirmed a save, check Airtable before retrying. Open /portfolio to continue.',
     );
   }
@@ -648,7 +651,7 @@ export function registerPortfolio(bot: Bot, env: Env) {
       command === 'movein' ||
       command === 'moveout' ||
       /^(tenancy:|mi:r:)/.test(ctx.callbackQuery?.data ?? '');
-    if (session.step === 'saving' && (starter || command === 'cancel')) return reject(saving);
+    if (session.step === 'saving' && (starter || command === 'cancel')) return reject(savingMessage(env));
     if (session.flow === 'portfolio') {
       if (ctx.hasCommand('cancel')) {
         await clearSession(ctx.from!.id, env.SESSION_KV);

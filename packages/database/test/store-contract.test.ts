@@ -1,3 +1,4 @@
+import { sharedContract } from './shared-contract';
 import { afterEach, expect, it, vi } from 'vitest';
 import { TABLES } from '@rent/airtable-client';
 import { createAirtableStore } from '@rent/database-airtable';
@@ -178,3 +179,5 @@ it('returns confirmed receipt identity and the reviewed number of cents', async 
   });
   expect(result).toEqual({ status: 'committed', ids: ['recNew1'], amounts: [{ id: 'recNew1', cents: 29 }] });
 });
+
+sharedContract(() => fixture().store);
