@@ -11,7 +11,8 @@ import {
   formatAUD,
   httpStatusOf,
   logAirtableFailure,
-  parseAmount,
+  isPaymentAmount,
+  parsePaymentAmount,
   parseDate,
   melbourneDateISO,
   melbourneYesterdayISO,
@@ -85,10 +86,8 @@ async function paySessionAt(ctx: Context, env: Env, step: WizardStep): Promise<W
 // Bind the shortcut to both the charge and the amount shown, even if another
 // /pay is waiting for an amount when the operator taps an older button.
 function fullBalance(chargeId?: string, balance?: number) {
-  if (!chargeId || balance === undefined) return null;
-  const amount = parseAmount(formatAUD(balance));
-  if (amount === null) return null;
-  return { amount, data: `full:${chargeId}:${amount}` };
+  if (!chargeId || !isPaymentAmount(balance)) return null;
+  return { amount: balance, data: `full:${chargeId}:${balance}` };
 }
 
 async function askPaymentMethod(ctx: Context, env: Env, session: WizardSession, amount: number): Promise<void> {
@@ -100,6 +99,16 @@ async function askPaymentMethod(ctx: Context, env: Env, session: WizardSession, 
   const options = { parse_mode: 'Markdown', reply_markup: keyboard } as const;
   if (ctx.callbackQuery) await ctx.editMessageText(text, options);
   else await ctx.reply(text, options);
+}
+
+/** Telegram delivery can fail after a successful create. Never classify that as a failed save. */
+async function showPaymentResult(ctx: Context, text: string, markdown = false): Promise<void> {
+  const options = markdown ? { parse_mode: 'Markdown' as const } : undefined;
+  try {
+    await ctx.editMessageText(text, options);
+  } catch {
+    await ctx.reply(text, options);
+  }
 }
 
 export function createBot(env: Env, startedAt?: number): Bot {
@@ -376,10 +385,11 @@ export function createBot(env: Env, startedAt?: number): Bot {
       return;
     }
     if (!opId || !ours || session.step !== 'confirm') {
-      await ctx.editMessageText(PAY_EXPIRED);
+      // A redelivered Confirm must not overwrite the original receipt or uncertainty warning.
+      await ctx.reply('Session expired. Check Airtable before starting another /pay.');
       return;
     }
-    if (!session.chargeId || !session.amount || !session.method || !session.date) {
+    if (!session.chargeId || !isPaymentAmount(session.amount) || !session.method || !session.date) {
       await ctx.editMessageText(PAY_EXPIRED);
       await clearSession(userId, env.SESSION_KV);
       return;
@@ -436,13 +446,13 @@ export function createBot(env: Env, startedAt?: number): Bot {
     if (!(await claimSave(ctx, env, opId, 'pay', PAY_SAVING))) return;
     await setSession(userId, { ...session, step: 'saving' }, env.SESSION_KV);
 
+    const namePart = linkedName ?? session.tenancyLabel?.split(' ').slice(1).join(' ')
+      ?? session.tenancyLabel
+      ?? '';
+    const label = `${namePart} ${session.date} ${formatAUD(session.amount)}`;
+    let record;
     try {
-      const namePart = linkedName ?? session.tenancyLabel?.split(' ').slice(1).join(' ')
-        ?? session.tenancyLabel
-        ?? '';
-      const label = `${namePart} ${session.date} ${formatAUD(session.amount)}`;
-
-      const record = await airtable.create(
+      record = await airtable.create(
         TABLES.PAYMENTS,
         PaymentSchema,
         {
@@ -454,28 +464,36 @@ export function createBot(env: Env, startedAt?: number): Bot {
           Notes: `Recorded via payment-bot on ${new Date().toLocaleString()}`,
         },
       );
-
-      const remaining = Math.max(0, (session.chargeBalance ?? 0) - session.amount);
-      const airtableUrl = `https://airtable.com/${env.AIRTABLE_BASE_ID}/${TABLES.PAYMENTS}/${record.id}`;
-
-      await ctx.editMessageText(
-        `✅ *Payment recorded!*\n\n` +
-        `👤 ${escapeTelegramMarkdown(String(session.tenancyLabel))}\n` +
-        `🧾 ${escapeTelegramMarkdown(String(session.chargeLabel))}\n` +
-        `💰 ${escapeTelegramMarkdown(formatAUD(session.amount))} — ${escapeTelegramMarkdown(session.method)}\n` +
-        `📅 ${escapeTelegramMarkdown(session.date)}\n` +
-        `📊 Charge outstanding after: *${escapeTelegramMarkdown(formatAUD(remaining))}*\n\n` +
-        `🔗 [View in Airtable](${escapeTelegramMarkdownUrl(airtableUrl)})`,
-        { parse_mode: 'Markdown' },
-      );
-
-      await clearSession(userId, env.SESSION_KV);
     } catch (e) {
       logAirtableFailure('pay', 'create Payments', e);
-      // Plain text: the status is `HTTP 422` or `request failed`, never the Airtable body.
-      await ctx.editMessageText(`❌ Failed to save payment: ${httpStatusOf(e)}. Check Worker logs.`);
+      const status = httpStatusOf(e);
+      // Only an explicit Airtable rejection is definitive. A timeout or unreadable body can follow a commit.
+      const rejected = e instanceof Error && e.message.startsWith(`Airtable create [${TABLES.PAYMENTS}]: ${status}:`)
+        && /^HTTP 4\d\d$/.test(status) && status !== 'HTTP 408';
+      const message = rejected
+        ? `❌ Failed to save payment: ${status}. Check Worker logs.`
+        : `⚠️ Payment status uncertain (${status}). This payment may have been saved.\n\n` +
+          `${session.chargeLabel ?? session.chargeId} · ${formatAUD(session.amount)} · ${session.method} · ${session.date}\n\n` +
+          'Check Airtable Payments for this receipt. Only retry with /pay if you confirm it is missing.';
+      await showPaymentResult(ctx, message);
       await clearSession(userId, env.SESSION_KV);
+      return;
     }
+
+    const remaining = Math.max(0, (session.chargeBalance ?? 0) - session.amount);
+    const airtableUrl = `https://airtable.com/${env.AIRTABLE_BASE_ID}/${TABLES.PAYMENTS}/${record.id}`;
+
+    await showPaymentResult(ctx,
+      `✅ *Payment recorded!*\n\n` +
+      `👤 ${escapeTelegramMarkdown(String(session.tenancyLabel))}\n` +
+      `🧾 ${escapeTelegramMarkdown(String(session.chargeLabel))}\n` +
+      `💰 ${escapeTelegramMarkdown(formatAUD(session.amount))} — ${escapeTelegramMarkdown(session.method)}\n` +
+      `📅 ${escapeTelegramMarkdown(session.date)}\n` +
+      `📊 Charge outstanding after: *${escapeTelegramMarkdown(formatAUD(remaining))}*\n\n` +
+      `🔗 [View in Airtable](${escapeTelegramMarkdownUrl(airtableUrl)})`,
+      true,
+    );
+    await clearSession(userId, env.SESSION_KV);
   });
 
   bot.callbackQuery('confirm:no', async (ctx) => {
@@ -499,10 +517,10 @@ export function createBot(env: Env, startedAt?: number): Bot {
     if (await handleMoveOutText(ctx, env, session, text)) return;
 
     if (session.flow === 'pay' && session.step === 'enter_amount') {
-      const amount = parseAmount(text);
+      const amount = parsePaymentAmount(text);
       if (amount === null) {
         await ctx.reply(
-          '❌ Invalid amount. Enter a number like `1650` or `1650.00`',
+          '❌ Invalid amount. Use up to two decimal places, like `1650` or `1650.00`',
           { parse_mode: 'Markdown' },
         );
         return;

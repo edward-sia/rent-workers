@@ -6,6 +6,7 @@ import {
   formatAUD,
   httpStatusOf,
   parseAmount,
+  parsePaymentAmount,
   parseDate,
   melbourneDateISO,
   melbourneYesterdayISO,
@@ -126,4 +127,18 @@ it.each([
   });
   expect(buckets.payNow.map(row => row.dueDate)).toEqual([yesterday]);
   expect(buckets.dueSoon.map(row => row.dueDate)).toEqual([today]);
+});
+
+describe('payment precision', () => {
+  it.each([
+    ['0.01', 0.01], ['0.29', 0.29], ['001.5', 1.5], ['$1,234.56', 1234.56],
+  ] as const)('preserves the cents in %s', (input, expected) => {
+    expect(parsePaymentAmount(input)).toBe(expected);
+  });
+
+  it.each(['1.005', '1.000', '1.2.3', '1,23', '90071992547409.92', '90071992547409.90'])(
+    'refuses ambiguous or unrepresentable input %s', input => {
+      expect(parsePaymentAmount(input)).toBeNull();
+    },
+  );
 });

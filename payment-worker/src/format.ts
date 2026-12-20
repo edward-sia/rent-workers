@@ -19,6 +19,21 @@ export function parseAmount(input: string): number | null {
   return amount;
 }
 
+/** /pay must post exactly the cents the operator reviewed, including for saved sessions. */
+export function isPaymentAmount(amount: unknown): amount is number {
+  return typeof amount === 'number' && amount > 0 && Number.isSafeInteger(Math.round(amount * 100))
+    && Number(amount.toFixed(2)) === amount;
+}
+
+export function parsePaymentAmount(input: string): number | null {
+  const match = /^\$?\s*(\d+|\d{1,3}(?:,\d{3})+)(?:\.(\d{1,2}))?$/.exec(input.trim());
+  if (!match) return null;
+  const dollars = match[1]!.replaceAll(',', '').replace(/^0+(?=\d)/, '');
+  const canonical = dollars + '.' + (match[2] ?? '').padEnd(2, '0');
+  const amount = Number(canonical);
+  return isPaymentAmount(amount) && amount.toFixed(2) === canonical ? amount : null;
+}
+
 export function parseDate(input: string): string | null {
   let candidate: string | null = null;
 

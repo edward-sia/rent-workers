@@ -158,17 +158,15 @@ it('F07 never writes a different amount from the cents shown for confirmation', 
   await t.tap('EX-R1 Resident 1');
   await t.tap('December rent');
   await t.say('1.005');
-  if (t.text().includes('Invalid amount')) {
-    expect(t.writeCount()).toBe(0);
-    return;
-  }
+  expect(t.text()).toContain('Invalid amount');
+  expect(t.text()).toContain('two decimal places');
+  expect(t.writeCount()).toBe(0);
+  await t.say('1.01');
   await t.tap('Cash');
   await t.tap('Today');
-  const displayed = t.text().match(/Amount:\*\s+\$([\d.]+)/)?.[1];
-  expect(displayed).toBeDefined();
+  expect(t.text()).toContain('Amount:*   $1.01');
   await t.tap('Confirm', ['POST ' + PAYMENTS]);
-  const amount = Number(t.records(PAYMENTS)[0]!.fields.Amount);
-  expect(amount).toBe(Number(displayed));
+  expect(t.records(PAYMENTS)).toMatchObject([{ fields: { Amount: 1.01 } }]);
 });
 
 it('C06 a lost payment response does not cause a second POST on redelivery', async () => {
@@ -256,7 +254,15 @@ it('C06 warns about an uncertain payment or confirms the receipt after a lost re
   await t.tap('Confirm', ['POST ' + PAYMENTS]);
   expect(t.records(PAYMENTS)).toMatchObject([{ fields: { Charge: ['recRent'], Amount: 100 } }]);
   // Telling an operator the write failed is unsafe when a retry could create a second receipt.
-  expect(t.text()).toMatch(/payment recorded|may have (?:been )?(?:saved|recorded)|could not confirm|uncertain/i);
+  expect(t.text()).toContain('Payment status uncertain');
+  expect(t.text()).toContain('HTTP 504');
+  expect(t.text()).toContain('December rent · $100.00 · Cash · 2026-12-09');
+  expect(t.text()).toContain('Check Airtable');
+  expect(t.text()).toContain('Only retry with /pay');
+  expect(t.buttons()).toBe('');
+  await t.replay();
+  expect(t.text()).toContain('Check Airtable');
+  expect(t.writeCount()).toBe(1);
 });
 
 it('P06 repeats the same reminder, picker and selection without changing a single record', async () => {
