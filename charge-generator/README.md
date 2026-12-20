@@ -168,6 +168,8 @@ Discord summaries and Cloudflare logs are intentionally minimized. They include 
 
 ## Testing
 
+`billing-race.test.ts` exercises overlapping cron and manual runs plus sequential retries after a failed Discord notification. See the [offline regression matrix](../docs/regression-coverage.md).
+
 Unit tests cover:
 
 - `src/discord.ts`

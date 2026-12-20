@@ -1,3 +1,4 @@
+import { bucketOutstandingCharges } from '../src/outstanding';
 import { describe, expect, it } from 'vitest';
 import {
   escapeTelegramMarkdown,
@@ -103,4 +104,26 @@ describe('failureSummary', () => {
   it('falls back for anything else', () => {
     expect(failureSummary(new Error('network down'))).toBe('request failed');
   });
+});
+
+it.each([
+  ['2026-04-04T12:59:59Z', '2026-04-04', '2026-04-03'],
+  ['2026-04-04T13:00:00Z', '2026-04-05', '2026-04-04'],
+  ['2026-04-04T16:00:00Z', '2026-04-05', '2026-04-04'],
+  ['2026-04-05T13:59:59Z', '2026-04-05', '2026-04-04'],
+  ['2026-10-03T13:59:59Z', '2026-10-03', '2026-10-02'],
+  ['2026-10-03T14:00:00Z', '2026-10-04', '2026-10-03'],
+  ['2026-10-03T16:00:00Z', '2026-10-04', '2026-10-03'],
+  ['2026-10-04T13:00:00Z', '2026-10-05', '2026-10-04'],
+])('B03 derives Melbourne today and yesterday around daylight saving at %s', (utc, today, yesterday) => {
+  expect(melbourneDateISO(new Date(utc))).toBe(today);
+  expect(melbourneYesterdayISO(new Date(utc))).toBe(yesterday);
+  const buckets = bucketOutstandingCharges({
+    today: melbourneDateISO(new Date(utc)), horizonDays: 14, tenancies: [],
+    charges: [yesterday, today].map(date => ({
+      id: date, fields: { Label: date, 'Due Date': date, Balance: 1 },
+    })),
+  });
+  expect(buckets.payNow.map(row => row.dueDate)).toEqual([yesterday]);
+  expect(buckets.dueSoon.map(row => row.dueDate)).toEqual([today]);
 });

@@ -95,6 +95,14 @@ function matches(f: Fields, formula: string, id: string) {
   throw new Error('Unsupported walkthrough filter ' + formula);
 }
 
+// Remove artificial Airtable/KV spacing only for functional journeys. Timing tests keep their own clocks.
+export function useWalkthroughClock() {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(today + 'T01:00:00Z') });
+  const timer = globalThis.setTimeout;
+  vi.stubGlobal('setTimeout', (fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) =>
+    timer(fn, ms === 210 || ms === 1050 ? 0 : ms, ...args));
+}
+
 export function walkthrough() {
   const env = {
     ...testEnv,
@@ -107,6 +115,8 @@ export function walkthrough() {
   const tables = startingRecords();
   const writes: string[] = [];
   const errors: string[] = [];
+  let lastUpdate: object | undefined;
+  let lostResponseTable: string | undefined;
   let summaries = 0;
   let sequence = 100;
   let screen: { id: number; text: string; buttons: Button[] } = { id: 0, text: '', buttons: [] };
@@ -170,7 +180,13 @@ export function walkthrough() {
             ),
           ),
         }));
-      return Response.json({ records });
+      const start = Number(url.searchParams.get('offset') ?? 0);
+      if (!Number.isInteger(start) || start < 0 || start > records.length) throw Error('Invalid offset');
+      const end = start + 100;
+      return Response.json({
+        records: records.slice(start, end),
+        ...(end < records.length ? { offset: String(end) } : {}),
+      });
     }
     if (!fields || !['POST', 'PATCH'].includes(method)) throw new Error('Unexpected Airtable write');
     writes.push(method + ' ' + table);
@@ -192,6 +208,10 @@ export function walkthrough() {
       record = target;
     }
     recalculate();
+    if (table === lostResponseTable) {
+      lostResponseTable = undefined;
+      return new Response(null, { status: 504 });
+    }
     return Response.json(record);
   }
 
@@ -233,6 +253,7 @@ export function walkthrough() {
   });
 
   async function send(update: object, expected: string[] = []) {
+    lastUpdate = update;
     const before = writes.length;
     const previous = screen;
     const response = await worker.fetch(
@@ -259,6 +280,13 @@ export function walkthrough() {
   }
   return {
     env,
+    records: (table: string) => tables[table]!,
+    refresh: recalculate,
+    loseResponseAfterCommit: (table: string) => { lostResponseTable = table; },
+    replay: () => {
+      if (!lastUpdate) throw Error('Nothing to replay');
+      return send(lastUpdate);
+    },
     added,
     row,
     tap,

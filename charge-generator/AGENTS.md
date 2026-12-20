@@ -4,6 +4,8 @@ STOP. Cloudflare Workers APIs, Wrangler config, and platform limits change over 
 
 ## Current Worker Shape
 
+Keep the simultaneous billing test independent of the sequential rerun. Exercise the real scheduled and authenticated manual handlers with intercepted I/O. See the [regression matrix](../docs/regression-coverage.md).
+
 `charge-generator` is a TypeScript Cloudflare Worker.
 
 | File | Responsibility |

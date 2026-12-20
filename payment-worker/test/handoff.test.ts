@@ -34,7 +34,7 @@ function harness(enabled = true) {
   const state = {
     session: undefined as WizardSession | undefined,
     history: [] as WizardSession[],
-    readMs: 0, writeMs: 0, retryPatch: false, paginate: false,
+    readMs: 0, writeMs: 0, failAt: 0, retryPatch: false, paginate: false,
     writes: [] as { method: string; table: string; fields: object }[],
     replies: [] as { text?: string; reply_markup?: unknown }[],
     tables: {
@@ -69,6 +69,7 @@ function harness(enabled = true) {
     }
     const fields = JSON.parse(String(init.body)).fields;
     state.writes.push({ method, table, fields });
+    if (state.writes.length === state.failAt) return new Response('', { status: 422 });
     if (state.retryPatch && method === 'PATCH' && state.writes.filter(w => w.method === 'PATCH').length < 3) {
       return new Response('', { status: 503 });
     }
@@ -311,3 +312,24 @@ it.each(['Archived', 'Maintenance'])('refuses a room that changed to %s after re
   expect(claim).not.toHaveBeenCalled();
   expect(state.writes).toEqual([]);
 });
+
+const saveOrder = [TABLES.TENANTS, TABLES.TENANCIES, ...Array<string>(4).fill(TABLES.CHARGES),
+  TABLES.ROOMS, TABLES.CHARGES];
+
+it.each(saveOrder.map((table, i) => [i + 1, table] as const))(
+  'C05 C08 stops on write %i (%s) and reports only the successful prefix of a maximum move-in',
+  async (step, table) => {
+    const { state, send } = harness(false);
+    state.session = review;
+    state.failAt = step;
+    const text = await send('mi:confirm:' + opId);
+    expect(state.writes.map(w => w.table)).toEqual(saveOrder.slice(0, step));
+    expect(state.writes.at(-1)!.table).toBe(table);
+    expect(text).toContain('HTTP 422');
+    expect(text).not.toContain('Move-in saved');
+    expect(text?.match(/\[Open\]/g) ?? []).toHaveLength(step - 1);
+    if (step === 1) expect(text).toContain('Nothing was changed');
+    else expect(text?.split('Still to do in Airtable:')[1]?.match(/• /g)).toHaveLength(9 - step);
+    expect(state.session).toBeUndefined();
+  },
+);

@@ -2,6 +2,10 @@
 
 Operational notes for the productionized Workers.
 
+## Offline regression checks
+
+See the [case matrix and baseline](regression-coverage.md) for full verification and known failures. Run `npm test -- financial-parity history-scale billing-race` for receipt precision, replay, long histories and overlapping generation. Keep manual generation separate from cron. If a payment response is lost, verify the receipt before attempting another save.
+
 ## Automated portfolio walkthrough
 
 Run this from the repository root after installing dependencies with `npm ci`.

@@ -128,3 +128,9 @@ describe('MAX_MOVE_IN_RENT_CHARGES', () => {
     expect(most).toBe(MAX_MOVE_IN_RENT_CHARGES);
   });
 });
+
+it('B01 B08 includes leap day and prices the sixteen days from 16 January independently', () => {
+  expect(partMonthAmount(1200, '2028-02-28')).toBe(78.90);
+  expect(partMonthAmount(1200, '2028-02-29')).toBe(39.45);
+  expect(partMonthAmount(1200, '2027-01-16')).toBe(631.23);
+});

@@ -2,6 +2,8 @@
 
 This Worker owns the Telegram payment bot.
 
+Keep financial tests on synthetic records. Compare posted amounts with the actual Telegram review and verify linked receipts after replay. See the [regression matrix](../docs/regression-coverage.md).
+
 - The numbered cases in `test/integration/portfolio-lifecycle.test.ts` replay earlier steps from scratch and tap the buttons the webhook actually returns. Keep the fixture independent of the application billing calculations. Check the expected Airtable writes on every update and fail on unsupported requests.
 - `/portfolio` uses `portfolio.ts` for private navigation, `portfolio-view.ts` for buttons, `portfolio-data.ts` for reads and property edits and `rent-changes.ts` for rent reviews. Bind each pf button to the stored screen, prompt and sender. The current screen maps to a server-side operation ID for the same claim and saving checks as other flows. Rebuild the review before claiming. Preserve private scope through move-in.
 - With both table IDs configured, derive occupancy from dates and preserve Maintenance and Archived. Recheck displayed balances before payment. Keep compatible readers when disabling new portfolio writes. Follow the [runbook](../docs/runbook.md#telegram-portfolio-rollout).

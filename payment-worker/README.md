@@ -306,6 +306,8 @@ npm run build
 
 ## Testing
 
+`financial-parity.test.ts` and `history-scale.test.ts` exercise payment links, webhook replays, balances and long histories. See the [offline regression matrix](../docs/regression-coverage.md).
+
 Test coverage includes:
 
 | Layer | Files | Coverage |

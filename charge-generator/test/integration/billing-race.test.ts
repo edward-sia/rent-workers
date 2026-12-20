@@ -1,0 +1,83 @@
+import { createExecutionContext, createScheduledController, env, waitOnExecutionContext } from 'cloudflare:test';
+import { afterEach, expect, it, vi } from 'vitest';
+import { TABLES } from '@rent/airtable-client';
+import worker, { type Env } from '../../src/index';
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+type Bill = { id: string; fields: { Tenancy: string[]; Period: string; Amount: number } };
+
+function billingFixture(overlap: boolean) {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 15) });
+  const config = env as Env;
+  const bills: Bill[] = [];
+  const calls: string[] = [];
+  const unexpected: string[] = [];
+  const base = 'https://api.airtable.com/v0/appTEST/';
+  let reads = 0;
+  let release!: () => void;
+  const bothRead = new Promise<void>(resolve => { release = resolve; });
+
+  vi.stubGlobal('fetch', async (input: RequestInfo, init?: RequestInit) => {
+    const req = new Request(input, init);
+    const url = new URL(req.url);
+    const path = url.origin + url.pathname;
+    if (path === base + TABLES.TENANCIES && req.method === 'GET') {
+      return Response.json({ records: [{ id: 'recLease', fields: { Label: 'Demo', 'Monthly Rent': 900 } }] });
+    }
+    if (path === base + TABLES.CHARGES && req.method === 'GET') {
+      // Snapshot each read before either caller can commit its January bill.
+      const result = Response.json({ records: bills });
+      calls.push('read');
+      if (++reads === 2) release();
+      if (overlap) await bothRead;
+      return result;
+    }
+    if (path === base + TABLES.CHARGES && req.method === 'POST') {
+      const { fields } = await req.json<Bill>();
+      const bill = { id: 'recBill' + bills.length, fields };
+      bills.push(bill);
+      calls.push('write');
+      return Response.json(bill);
+    }
+    if (req.url === config.DISCORD_WEBHOOK_URL && req.method === 'POST') {
+      calls.push('notify');
+      return new Response(null, { status: overlap ? 204 : 502 });
+    }
+    unexpected.push(req.method + ' ' + path);
+    return new Response(null, { status: 400 });
+  });
+
+  async function scheduled() {
+    const ctx = createExecutionContext();
+    await worker.scheduled(createScheduledController({ scheduledTime: Date.now() }), config, ctx);
+    await waitOnExecutionContext(ctx);
+  }
+  async function manual() {
+    const request = new Request('https://worker.test/run', { headers: { Authorization: 'Bearer ' + config.RUN_TOKEN } });
+    expect((await worker.fetch(request, config)).status).toBe(200);
+  }
+  return { scheduled, manual, bills, calls, unexpected };
+}
+
+const january = { Tenancy: ['recLease'], Period: '2027-01', Amount: 900 };
+
+it('C07 B02 keeps one January rent after Discord fails and an operator reruns the job', async () => {
+  const t = billingFixture(false);
+  await t.scheduled();
+  await t.manual();
+  expect(t.unexpected).toEqual([]);
+  expect(t.calls).toEqual(['read', 'write', 'notify', 'read', 'notify']);
+  expect(t.bills).toMatchObject([{ fields: january }]);
+});
+
+it('C03 concurrent cron and manual generation issue one rent for the same lease and month', async () => {
+  const t = billingFixture(true);
+  await Promise.all([t.scheduled(), t.manual()]);
+  expect(t.unexpected).toEqual([]);
+  expect(t.calls.slice(0, 2)).toEqual(['read', 'read']);
+  expect(t.bills).toMatchObject([{ fields: january }]);
+});
