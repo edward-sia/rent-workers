@@ -22,7 +22,9 @@ flowchart TD
     BOT <--> SESSION["KV session helpers"]
     SESSION <--> KV["SESSION_KV, session:{userId}, 1hr TTL"]
     BOT --> LOCK["CONFIRM_LOCK Durable Object, one per user"]
-    BOT --> CLIENT["@rent/airtable-client"]
+    BOT --> STORE["RentalStore for this update"]
+    STORE --> ADAPTER["@rent/database-airtable"]
+    ADAPTER --> CLIENT["@rent/airtable-client"]
     CLIENT --> TEN["Airtable Tenancies"]
     CLIENT --> CHG["Airtable Charges"]
     CLIENT --> PAY["Airtable Payments"]
@@ -39,6 +41,8 @@ flowchart TD
 | Bot framework | grammy | First-class Cloudflare Workers webhook support |
 | Session storage | Cloudflare KV | Wizard state survives between webhook requests and expires automatically |
 | Tenancy rules | `@rent/tenancy` | Pure due-date, charge, start-date and end-date rules shared with `charge-generator` |
+| Rental operations | `@rent/database` | Common reads and reviewed saves for both Workers |
+| Airtable queries | `@rent/database-airtable` | Table mapping, field selection, linked records, ordered writes and response checks |
 | Airtable I/O | `@rent/airtable-client` | Shared table IDs, Zod schemas, pagination, retries, and timeouts |
 | Auth | `AUTHORIZED_USER_ID` plus `TELEGRAM_WEBHOOK_SECRET` | The bot is single-operator, and Telegram webhook POSTs must carry the configured secret token |
 
@@ -373,7 +377,7 @@ The staging deploy workflow registers the Telegram webhook automatically after d
 ```text
 src/
   index.ts      -- Worker entrypoint, GET banner, Telegram secret guard, webhook handler and its timeout
-  airtable.ts   -- the Airtable client the bot uses, with its request timeout
+  airtable.ts   -- one rental store per Telegram update and the client timeout
   budget.ts     -- the webhook timeout and the slowest move-in Confirm's Airtable time
   bot.ts        -- grammy bot commands, callbacks, and /pay wizard steps
   movein.ts     -- /movein flow: room, tenant, rent, start date, confirm, and the ordered writes
@@ -411,7 +415,7 @@ wrangler.toml
 tsconfig.json
 ```
 
-`src/airtable.ts` only builds the shared client with this Worker's timeout. Airtable I/O belongs in `@rent/airtable-client`.
+`src/airtable.ts` gives each Telegram update a store backed by Airtable. A portfolio review shares its first read of each table. A later update reads again before the save. The adapter returns verified IDs in write order so the bot can report exactly which steps completed.
 
 ## Operational Notes
 

@@ -8,6 +8,7 @@ import {
   WEBHOOK_TIMEOUT_MS,
   OTHER_CALLS_ALLOWANCE_MS,
 } from './budget';
+import { storeFor } from './airtable';
 import { claimSave, newOpId } from './confirm';
 import { logAirtableFailure, parseDate } from './format';
 import { startMoveInForRoom } from './movein';
@@ -465,7 +466,8 @@ async function show(ctx: Context, env: Env, s: PortfolioState, view: Panel, opId
 async function confirm(ctx: Context, env: Env, session: WizardSession, s: PortfolioState, data: Data) {
   requireInput(s.screen === 'review' && session.opId && s.review, expired);
   const review = await boundedRead(ctx, () => reviewFor(data, s));
-  if (reviewKey(review) !== s.review) return show(ctx, env, s, reviewPanel(s, review), newOpId());
+  const current = reviewKey(review);
+  if (current !== s.review) return show(ctx, env, s, reviewPanel(s, review), newOpId());
   const creates = review.steps.filter(x => x.method === 'POST').length;
   requireInput(
     saveDuration(creates, review.steps.length - creates) <= WEBHOOK_TIMEOUT_MS - OTHER_CALLS_ALLOWANCE_MS,
@@ -478,7 +480,7 @@ async function confirm(ctx: Context, env: Env, session: WizardSession, s: Portfo
   if (!(await claimSave(ctx, env, session.opId, 'portfolio', saving))) return;
   await setSession(ctx.from!.id, { ...session, step: 'saving' }, env.SESSION_KV);
   const savedAt = Date.now();
-  const result = await writeReviewed(review.steps);
+  const result = await writeReviewed(review, { operationId: session.opId, expected: s.review, current });
   // KV limits writes to the same key. Space the receipt or cleanup after saving.
   const wait = 1050 - (Date.now() - savedAt);
   if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
@@ -560,7 +562,7 @@ async function interact(ctx: Context, env: Env, session: WizardSession, kind: 'o
     if (!action) return;
   }
   try {
-    const data = portfolioData(env);
+    const data = portfolioData(storeFor(ctx, env));
     const previous = s.review;
 
     if (kind === 'text') {

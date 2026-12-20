@@ -1,16 +1,7 @@
-import {
-  type AirtableRecord,
-  type Charge,
-  ChargeSchema,
-  TABLES,
-  type Tenancy,
-  TenancySchema,
-} from '@rent/airtable-client';
+import type { Row, Charge, Tenancy, RentalStore } from '@rent/database';
 import { addDaysISO, dueDayFor, nextDueDates, resolveDueDate } from '@rent/tenancy';
-import { airtableFor } from './airtable';
 import { melbourneDateISO, parseDate } from './format';
 import { ReminderTiming } from './reminder-timing';
-import type { Env } from './types';
 
 export type ReminderBucket = 'pay_now' | 'due_soon';
 
@@ -43,25 +34,19 @@ export interface ReminderBuckets {
 export interface BucketOutstandingChargesInput {
   today: string;
   horizonDays: number;
-  tenancies: AirtableRecord<Tenancy>[];
-  charges: AirtableRecord<Charge>[];
+  tenancies: Row<Tenancy>[];
+  charges: Row<Charge>[];
 }
 
 export async function fetchReminderBuckets(
-  env: Env,
+  store: RentalStore,
   today = melbourneDateISO(),
   horizonDays = 14,
   timing = new ReminderTiming(),
 ): Promise<ReminderBuckets> {
-  const airtable = airtableFor(env);
   const [tenancies, charges] = await Promise.all([
-    timing.read('Tenancies', hooks => airtable.fetchAll(TABLES.TENANCIES, TenancySchema, {
-      fields: ['Label'],
-    }, hooks)),
-    timing.read('Charges', hooks => airtable.fetchAll(TABLES.CHARGES, ChargeSchema, {
-      fields: ['Label', 'Balance', 'Status', 'Due Date', 'Tenancy', 'Type'],
-      filterByFormula: 'NOT({Status} = "Paid")',
-    }, hooks)),
+    timing.read('Tenancies', hooks => store.reminderLabels(hooks)),
+    timing.read('Charges', hooks => store.listOutstanding({ purpose: 'reminder', today }, hooks)),
   ]);
 
   return bucketOutstandingCharges({ today, horizonDays, tenancies, charges });
@@ -153,10 +138,10 @@ function nextRentDate(fields: Tenancy, today: string): string | undefined {
 }
 
 export function sortPaymentTenancies(
-  tenancies: AirtableRecord<Tenancy>[],
-  charges: AirtableRecord<Charge>[],
+  tenancies: Row<Tenancy>[],
+  charges: Row<Charge>[],
   today: string,
-): AirtableRecord<Tenancy>[] {
+): Row<Tenancy>[] {
   const earliest = new Map<string, string>();
   for (const { fields } of charges) {
     const due = fields['Due Date'];
@@ -181,9 +166,9 @@ export function sortPaymentTenancies(
 }
 
 export function listOutstandingChargesForTenancy(
-  charges: AirtableRecord<Charge>[],
+  charges: Row<Charge>[],
   tenancyId: string,
-): AirtableRecord<Charge>[] {
+): Row<Charge>[] {
   return charges
     .filter((charge) => charge.fields.Status !== 'Paid')
     .filter((charge) => (charge.fields.Balance ?? 0) > 0)

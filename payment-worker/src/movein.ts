@@ -1,19 +1,6 @@
+import { TABLES } from '@rent/airtable-client';
+import type { Review, Row, Room, Tenancy } from '@rent/database';
 import {
-  type AirtableRecord,
-  type Tenancy,
-  PropertySchema,
-  portfolioTables,
-  ChargeSchema,
-  formulaString,
-  type Room,
-  RoomSchema,
-  TABLES,
-  TenancySchema,
-  TenantSchema,
-} from '@rent/airtable-client';
-import {
-  buildBondCharge,
-  buildRentCharge,
   checkStartDate,
   dueDayFor,
   occupancy,
@@ -26,7 +13,7 @@ import {
   type PlannedCharge,
 } from '@rent/tenancy';
 import { Bot, InlineKeyboard, type Context } from 'grammy';
-import { airtableFor } from './airtable';
+import { storeFor } from './airtable';
 import { boundedRead, fitsSave } from './budget';
 import { claimSave, confirmPattern, newOpId } from './confirm';
 import {
@@ -67,7 +54,6 @@ const SAVING =
 const PLAN_CHANGED =
   '⚠️ *The charges changed since you saw this screen*, because the monthly charge run has happened. Nothing was saved. Check them and confirm again.';
 const MARKDOWN = { parse_mode: 'Markdown' } as const;
-const ROOM_FIELDS = ['Code', 'Default Rent', 'Status'];
 
 /** `action` names the Airtable call, like `create Tenancies`. */
 function logFailure(action: string, error: unknown): void {
@@ -97,7 +83,7 @@ function roomChoice(room: Room): SessionChoice {
   return { label: room.Code, defaultRent: room['Default Rent'], occupied: room.Status === 'Occupied' };
 }
 
-type Agreement = AirtableRecord<Tenancy>;
+type Agreement = Row<Tenancy>;
 
 /** A new agreement has no end, so it must follow every linked agreement. */
 export function canStartMoveIn(status: string | undefined, linked: Agreement[], start?: string): boolean {
@@ -110,16 +96,8 @@ export function canStartMoveIn(status: string | undefined, linked: Agreement[], 
 }
 
 /** Both wizards resolve the room by ID. Never derive its current code from an old bill or agreement. */
-export async function readRooms(env: Env) {
-  const client = airtableFor(env);
-  const [rooms, agreements, properties] = await Promise.all([
-    client.fetchAll(TABLES.ROOMS, RoomSchema, { fields: [...ROOM_FIELDS, 'Property'] }),
-    client.fetchAll(TABLES.TENANCIES, TenancySchema, {
-      fields: ['Label', 'Start Date', 'End Date', 'Room', 'Tenant', 'Balance'],
-    }),
-    client.fetchAll(portfolioTables(env)!.PROPERTIES, PropertySchema, { fields: ['Name', 'Rental Mode'] }),
-  ]);
-  return { rooms, agreements, properties };
+export function readRooms(ctx: Context, env: Env) {
+  return storeFor(ctx, env).readRooms();
 }
 
 type Rooms = Awaited<ReturnType<typeof readRooms>>;
@@ -161,7 +139,7 @@ export async function startMoveInForRoom(
   let roomPropertyId: string | undefined;
   try {
     if (env.PROPERTIES_TABLE_ID) {
-      const current = available(await boundedRead(ctx, () => readRooms(env)), roomId);
+      const current = available(await boundedRead(ctx, () => readRooms(ctx, env)), roomId);
       if (!current || (handoff && current.property.id !== session.portfolio?.propertyId)) {
         await ctx.reply(UNAVAILABLE);
         return;
@@ -169,9 +147,7 @@ export async function startMoveInForRoom(
       room = { ...roomChoice(current.room.fields), occupied: current.occupied };
       roomPropertyId = current.property.id;
     } else if (!room) {
-      const rows = await airtableFor(env).fetchAll(TABLES.ROOMS, RoomSchema, {
-        fields: ROOM_FIELDS, filterByFormula: `RECORD_ID() = ${formulaString(roomId)}`,
-      });
+      const rows = await storeFor(ctx, env).listRooms(roomId);
       const found = rows.find(r => r.id === roomId);
       room = found && roomChoice(found.fields);
     }
@@ -263,8 +239,8 @@ async function prepare(ctx: Context, env: Env, session: WizardSession) {
   }
   try {
     const [data, tenants] = await boundedRead(ctx, () => Promise.all([
-      readRooms(env),
-      matchingTenants(env, moveIn.tenantName),
+      readRooms(ctx, env),
+      storeFor(ctx, env).findTenants(moveIn.tenantName),
     ]));
     if (moveIn.tenantId && !tenants.includes(moveIn.tenantId)) return reject(EXPIRED);
     if (!moveIn.tenantId && tenants.some(id => !session.tenantMatches?.includes(id))) {
@@ -314,12 +290,6 @@ async function showConfirm(ctx: Context, env: Env, session: WizardSession): Prom
   if (review) await present(ctx, env, review);
 }
 
-async function matchingTenants(env: Env, name: string) {
-  const matches = await airtableFor(env).fetchAll(TABLES.TENANTS, TenantSchema, {
-    fields: ['Name'], filterByFormula: `{Name} = ${formulaString(name)}`,
-  });
-  return matches.filter(t => t.fields.Name.toLowerCase() === name.toLowerCase()).map(t => t.id);
-}
 
 async function chooseTenant(ctx: Context, env: Env, session: WizardSession, name: string, ids: string[]) {
   const tenantId = ids.length === 1 ? ids[0] : undefined;
@@ -332,7 +302,7 @@ async function chooseTenant(ctx: Context, env: Env, session: WizardSession, name
 async function handleName(ctx: Context, env: Env, session: WizardSession, name: string): Promise<void> {
   let matches;
   try {
-    matches = await boundedRead(ctx, () => matchingTenants(env, name));
+    matches = await boundedRead(ctx, () => storeFor(ctx, env).findTenants(name));
   } catch (e) {
     logFailure('read Tenants', e);
     await clearSession(ctx.from!.id, env.SESSION_KV);
@@ -347,48 +317,30 @@ async function handleName(ctx: Context, env: Env, session: WizardSession, name: 
 }
 
 /** Do the Confirm writes in order and report which ones finished. There is no rollback. */
-async function saveMoveIn(ctx: Context, env: Env, moveIn: MoveIn, plan: PlannedCharge[]): Promise<void> {
-  const airtable = airtableFor(env);
+async function saveMoveIn(ctx: Context, env: Env, moveIn: MoveIn, plan: PlannedCharge[], review: Review): Promise<void> {
   const label = tenancyLabel(moveIn.roomCode, moveIn.tenantName);
   const name = esc(moveIn.tenantName);
   const code = esc(moveIn.roomCode);
-  let tenantId = moveIn.tenantId ?? '';
-  let tenancyId = '';
+  const tenantId = moveIn.tenantId;
 
   const done: string[] = [];
   if (tenantId) done.push(`👤 Existing tenant ${name}: ${link(env, TABLES.TENANTS, tenantId, 'Open')}`);
 
   // `action` is the Airtable call, for the log line.
-  const steps: { todo: string; check: string; action: string; run: () => Promise<string> }[] = [];
+  const steps: { todo: string; check: string; action: string; receipt: (id: string) => string }[] = [];
   if (!tenantId) {
     steps.push({
       todo: `create the tenant ${name}`,
       check: link(env, TABLES.TENANTS, null, 'Tenants table'),
       action: 'create Tenants',
-      run: async () => {
-        const notes = moveIn.tenantNotes ? { Notes: moveIn.tenantNotes } : {};
-        tenantId = (await airtable.create(TABLES.TENANTS, TenantSchema, { Name: moveIn.tenantName, ...notes })).id;
-        return `👤 Tenant ${name}: ${link(env, TABLES.TENANTS, tenantId, 'Open')}`;
-      },
+      receipt: id => `👤 Tenant ${name}: ${link(env, TABLES.TENANTS, id, 'Open')}`,
     });
   }
   steps.push({
     todo: `create the tenancy ${esc(label)}`,
     check: link(env, TABLES.TENANCIES, null, 'Tenancies table'),
     action: 'create Tenancies',
-    run: async () => {
-      const tenancy = await airtable.create(TABLES.TENANCIES, TenancySchema, {
-        Label: label,
-        Room: [moveIn.roomId],
-        Tenant: [tenantId],
-        'Start Date': moveIn.startDate,
-        'Due Day': dueDayFor(moveIn.firstOption, moveIn.startDate),
-        'Monthly Rent': moveIn.monthlyRent,
-        Frequency: 'Monthly',
-      });
-      tenancyId = tenancy.id;
-      return `📄 Tenancy ${esc(label)}: ${link(env, TABLES.TENANCIES, tenancyId, 'Open')}`;
-    },
+    receipt: id => `📄 Tenancy ${esc(label)}: ${link(env, TABLES.TENANCIES, id, 'Open')}`,
   });
   for (const charge of plan) {
     const summary = `${esc(charge.period)} rent charge, ${esc(formatAUD(charge.amount))} due ${esc(charge.dueDate)}`;
@@ -396,11 +348,7 @@ async function saveMoveIn(ctx: Context, env: Env, moveIn: MoveIn, plan: PlannedC
       todo: `create the ${summary}`,
       check: link(env, TABLES.CHARGES, null, 'Charges table'),
       action: 'create Charges',
-      run: async () => {
-        const fields = buildRentCharge({ tenancyId, tenancyLabel: label, ...charge });
-        const created = await airtable.create(TABLES.CHARGES, ChargeSchema, fields);
-        return `🧾 ${capitalize(summary)}: ${link(env, TABLES.CHARGES, created.id, 'Open')}`;
-      },
+      receipt: id => `🧾 ${capitalize(summary)}: ${link(env, TABLES.CHARGES, id, 'Open')}`,
     });
   }
   const status = moveIn.statusToday ?? 'Occupied';
@@ -408,10 +356,7 @@ async function saveMoveIn(ctx: Context, env: Env, moveIn: MoveIn, plan: PlannedC
     todo: `set room ${code} to ${status}`,
     check: link(env, TABLES.ROOMS, moveIn.roomId, 'room in Airtable'),
     action: 'update Rooms',
-    run: async () => {
-      await airtable.update(TABLES.ROOMS, RoomSchema, moveIn.roomId, { Status: status });
-      return `🚪 Room ${code} marked ${status}: ${link(env, TABLES.ROOMS, moveIn.roomId, 'Open')}`;
-    },
+    receipt: id => `🚪 Room ${code} marked ${status}: ${link(env, TABLES.ROOMS, id, 'Open')}`,
   });
   // Last, so a failed bond write still leaves the tenancy, its rent and the room done.
   if (moveIn.bond > 0) {
@@ -420,32 +365,27 @@ async function saveMoveIn(ctx: Context, env: Env, moveIn: MoveIn, plan: PlannedC
       todo: `create the ${summary}`,
       check: link(env, TABLES.CHARGES, null, 'Charges table'),
       action: 'create Charges',
-      run: async () => {
-        const fields = buildBondCharge({
-          tenancyId, tenancyLabel: label, dueDate: moveIn.startDate, amount: moveIn.bond,
-        });
-        const created = await airtable.create(TABLES.CHARGES, ChargeSchema, fields);
-        return `🔒 ${capitalize(summary)}: ${link(env, TABLES.CHARGES, created.id, 'Open')}`;
-      },
+      receipt: id => `🔒 ${capitalize(summary)}: ${link(env, TABLES.CHARGES, id, 'Open')}`,
     });
   }
 
-  for (const [index, step] of steps.entries()) {
-    try {
-      done.push(await step.run());
-    } catch (e) {
-      logFailure(step.action, e);
-      await clearSession(ctx.from!.id, env.SESSION_KV);
-      const text = failureText({
-        status: httpStatusOf(e),
-        done,
-        wroteSomething: index > 0,
-        failed: step,
-        rest: steps.slice(index + 1).map((later) => later.todo),
-      });
-      await ctx.editMessageText(text, MARKDOWN);
-      return;
-    }
+  const result = await storeFor(ctx, env).moveIn({
+    ...review, name: moveIn.tenantName, tenantId, notes: moveIn.tenantNotes, roomId: moveIn.roomId, label,
+    monthlyRent: moveIn.monthlyRent, start: moveIn.startDate, dueDay: dueDayFor(moveIn.firstOption, moveIn.startDate),
+    bills: plan, roomStatus: moveIn.keepStatus ? undefined : status, bond: moveIn.bond,
+  });
+  result.ids.forEach((id, i) => done.push(steps[i]!.receipt(id)));
+  if (result.status !== 'committed') {
+    const index = result.ids.length;
+    const step = steps[index]!;
+    logFailure(step.action, result.error);
+    await clearSession(ctx.from!.id, env.SESSION_KV);
+    const text = failureText({
+      status: httpStatusOf(result.error), done, wroteSomething: index > 0, failed: step,
+      rest: steps.slice(index + 1).map(later => later.todo),
+    });
+    await ctx.editMessageText(text, MARKDOWN);
+    return;
   }
 
   await clearSession(ctx.from!.id, env.SESSION_KV);
@@ -460,7 +400,7 @@ export function registerMoveIn(bot: Bot, env: Env): void {
     let rooms;
     try {
       if (env.PROPERTIES_TABLE_ID) {
-        const data = await boundedRead(ctx, () => readRooms(env));
+        const data = await boundedRead(ctx, () => readRooms(ctx, env));
         rooms = data.rooms.flatMap(room => {
           const choice = available(data, room.id);
           if (!choice) return [];
@@ -468,7 +408,7 @@ export function registerMoveIn(bot: Bot, env: Env): void {
           return [{ ...room, fields: { ...room.fields, Status: status }, lastEnd: choice.lastEnd }];
         });
       } else {
-        rooms = await airtableFor(env).fetchAll(TABLES.ROOMS, RoomSchema, { fields: ROOM_FIELDS });
+        rooms = await storeFor(ctx, env).listRooms();
       }
     } catch (e) {
       logFailure('read Rooms', e);
@@ -632,7 +572,11 @@ export function registerMoveIn(bot: Bot, env: Env): void {
     if (!(await claimSave(ctx, env, opId, 'movein', SAVING))) return;
     // `saving` makes Cancel and typed text say "already saving" while the writes run.
     await setSession(userId, { ...session, step: 'saving' }, env.SESSION_KV);
-    await saveMoveIn(ctx, env, moveIn, plan);
+    await saveMoveIn(ctx, env, moveIn, plan, {
+      operationId: opId,
+      expected: JSON.stringify([session.plannedCharges, session.roomReview]),
+      current: JSON.stringify([plan, review.session.roomReview]),
+    });
   });
 
   bot.callbackQuery(confirmPattern('mi:cancel'), async (ctx) => {

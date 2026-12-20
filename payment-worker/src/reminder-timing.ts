@@ -1,4 +1,4 @@
-import type { AirtableReadHooks } from '@rent/airtable-client';
+import type { ReadHooks } from '@rent/database';
 
 const SLOW_REMINDER_MS = 4000;
 
@@ -11,7 +11,7 @@ export class ReminderTiming {
   private readonly retries = { Tenancies: 0, Charges: 0 };
   private telegramMs = 0;
 
-  async read<T>(table: ReminderTable, fetchTable: (hooks: AirtableReadHooks) => Promise<T>): Promise<T> {
+  async read<T>(table: ReminderTable, fetchTable: (hooks: ReadHooks) => Promise<T>): Promise<T> {
     const started = Date.now();
     try {
       return await fetchTable({

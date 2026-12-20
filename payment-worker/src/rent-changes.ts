@@ -1,6 +1,5 @@
-import { ChargeSchema, RentChangeSchema, TABLES } from '@rent/airtable-client';
+import { RentChangeSchema } from '@rent/airtable-client';
 import {
-  buildRentCharge,
   effectiveRent,
   eligibleBill,
   hasOverride,
@@ -202,6 +201,7 @@ export async function rentReview(data: Data, s: PortfolioState): Promise<Review>
   const result = previewRentChange(t, intent, data.today, data.utc);
   requireInput(!result.conflicts.length, result.conflicts.join('\n'));
   const { previousCents, newCents, updates, missing, next, boundary } = result;
+  // Retain the serialized review identity so in-flight confirmations remain valid.
   const fields = RentChangeSchema.parse({
     'Effective Date': intent.effectiveDate,
     Tenancy: [t.tenancyId],
@@ -233,74 +233,26 @@ export async function rentReview(data: Data, s: PortfolioState): Promise<Review>
       missing,
       t.changes,
     ]),
-    steps: [
-      {
-        method: 'POST',
-        label: 'Rent change',
-        write: async () => {
-          const saved = await data.client.create(data.tables.RENT_CHANGES, RentChangeSchema, fields);
-          requireInput(
-            saved.createdTime &&
-              single(saved.fields.Tenancy) === t.tenancyId &&
-              saved.fields.Type === intent.type &&
-              saved.fields['New Amount'] === newCents / 100 &&
-              saved.fields['Previous Amount'] === previousCents / 100 &&
-              saved.fields['Effective Date'] === intent.effectiveDate &&
-              saved.fields.Charge?.[0] === intent.chargeId &&
-              saved.fields.Reason === intent.reason,
-            'Check the saved rent change.',
-          );
-          return saved.id;
-        },
+    steps: [{ method: 'POST', label: 'Rent change' }],
+    save: state => data.store.applyRentDecision({
+      ...state,
+      change: {
+        effectiveDate: intent.effectiveDate, tenancyId: t.tenancyId, type: intent.type,
+        previousCents, newCents, chargeId: intent.chargeId, reason: intent.reason,
       },
-    ],
+      updates,
+      missing: missing.map(b => ({
+        tenancyId: t.tenancyId, tenancyLabel, period: periodOf(b.due), dueDate: b.due, amountCents: b.cents,
+      })),
+    }),
   };
   for (const b of updates) {
     lines.push('Update ' + dateLabel(b.due) + ' · ' + delta(b.previousCents, b.newCents));
-    review.steps.push({
-      method: 'PATCH',
-      label: 'Rent ' + b.due,
-      write: async () => {
-        const saved = await data.client.update(TABLES.CHARGES, ChargeSchema, b.id, {
-          Amount: b.newCents / 100,
-        });
-        requireInput(
-          saved.fields.Amount === b.newCents / 100 &&
-            single(saved.fields.Tenancy) === t.tenancyId &&
-            saved.fields['Due Date'] === b.due &&
-            saved.fields.Balance === b.newCents / 100,
-          'Verify the revised balance.',
-        );
-        return saved.id;
-      },
-    });
+    review.steps.push({ method: 'PATCH', label: 'Rent ' + b.due });
   }
   for (const b of missing) {
     lines.push('Create missing rent · ' + dateLabel(b.due) + ' · ' + money(b.cents));
-    const charge = buildRentCharge({
-      tenancyId: t.tenancyId,
-      tenancyLabel,
-      period: periodOf(b.due),
-      dueDate: b.due,
-      amount: b.cents / 100,
-    });
-    review.steps.push({
-      method: 'POST',
-      label: 'Missing rent ' + b.due,
-      write: async () => {
-        const saved = await data.client.create(TABLES.CHARGES, ChargeSchema, charge);
-        requireInput(
-          single(saved.fields.Tenancy) === t.tenancyId &&
-            saved.fields.Amount === charge.Amount &&
-            saved.fields.Period === charge.Period &&
-            saved.fields.Type === 'Rent' &&
-            saved.fields['Due Date'] === b.due &&
-            saved.fields.Balance === charge.Amount,
-          'Verify the new bill.',
-        );
-        return saved.id;
-      },
-    });
+    review.steps.push({ method: 'POST', label: 'Missing rent ' + b.due });
   }
   if (!updates.length && !missing.length) lines.push('No issued bills change.');
   if (next) lines.push('Following bill · ' + dateLabel(next.due) + ' · ' + money(next.cents));

@@ -35,12 +35,14 @@ Operators can check how much time a slow reminder spent reading Airtable and sen
 
 Use Node.js 22. From the repo root, run `npm ci` to install dependencies. Run `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build` to check your changes.
 
+Both Workers use [RentalStore](packages/database/src/store.ts) for rental data. The [Airtable adapter](packages/database-airtable/src/store.ts) is the only implementation. The [contract tests](packages/database/test/store-contract.test.ts) use the same fictional records as the Telegram walkthrough. Run them with `npm test -- store-contract.test.ts`.
+
 The [offline regression matrix](docs/regression-coverage.md) lists the original 535 cases, new financial and billing checks, and the known risk of overlapping billing runs.
 
 Run `npm run test:walkthrough` to replay the [11 Telegram walkthroughs and three January billing scenarios](./docs/runbook.md#automated-portfolio-walkthrough) with fictional records. They also run automatically in `npm test`, including the GitHub staging and production workflows.
 
 - Worker setup and local development: [Monthly rent job](./charge-generator/README.md) · [Telegram bot](./payment-worker/README.md)
-- Shared code: [Rent and tenancy rules](./packages/tenancy/) · [Airtable client](./packages/airtable-client/)
+- Shared code: [Rent and tenancy rules](./packages/tenancy/) · [Rental operations](./packages/database/) · [Airtable adapter](./packages/database-airtable/) · [Airtable client](./packages/airtable-client/)
 A merge to `main` deploys staging. Release production separately with the manual GitHub Actions workflow after checking the same revision in staging. Automatic Cloudflare production deployment is disabled.
 
 - Deployment and troubleshooting: [Staging](./docs/staging-cicd.md) · [Production](./docs/production-cicd.md) · [Runbook](./docs/runbook.md)

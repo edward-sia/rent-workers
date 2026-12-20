@@ -1,14 +1,8 @@
-import {
-  type AirtableRecord,
-  type Charge,
-  ChargeSchema,
-  RoomSchema,
-  TABLES,
-  TenancySchema,
-} from '@rent/airtable-client';
+import { TABLES } from '@rent/airtable-client';
+import type { Charge, Row } from '@rent/database';
 import { chargesAfter, checkEndDate, endOfMonthISO, occupancy, owedThrough } from '@rent/tenancy';
 import { Bot, InlineKeyboard, type Context } from 'grammy';
-import { airtableFor } from './airtable';
+import { storeFor } from './airtable';
 import { boundedRead, fitsSave } from './budget';
 import { canStartMoveIn, readRooms } from './movein';
 import { claimSave, confirmData, confirmPattern, newOpId } from './confirm';
@@ -72,7 +66,7 @@ function roomLine(session: WizardSession, today: string): string {
 function confirmText(
   env: Env,
   session: WizardSession,
-  charges: AirtableRecord<Charge>[],
+  charges: Row<Charge>[],
   today: string,
 ): string {
   const endDate = String(session.endDate);
@@ -97,16 +91,10 @@ function confirmText(
   return text;
 }
 
-function readCharges(env: Env, endDate: string) {
-  return airtableFor(env).fetchAll(TABLES.CHARGES, ChargeSchema, {
-    fields: ['Label', 'Balance', 'Status', 'Due Date', 'Tenancy'],
-    filterByFormula: `OR(NOT({Status} = "Paid"), IS_AFTER({Due Date}, "${endDate}"))`,
-  });
-}
 
 /** Rebuild exactly what the owner reviews, including later bills and any successor. */
 async function reviewMoveOut(ctx: Context, env: Env, session: WizardSession, endDate: string) {
-  const [data, all] = await boundedRead(ctx, () => Promise.all([readRooms(env), readCharges(env, endDate)]));
+  const [data, all] = await boundedRead(ctx, () => Promise.all([readRooms(ctx, env), storeFor(ctx, env).listMoveOutCharges(endDate, String(session.tenancyId))]));
   const today = melbourneDateISO();
   const current = data.agreements.find(a => a.id === session.tenancyId);
   if (!current) return;
@@ -114,7 +102,7 @@ async function reviewMoveOut(ctx: Context, env: Env, session: WizardSession, end
   if (fields.Room?.[0] !== session.roomId || (fields.Room?.length ?? 0) > 1 ||
       (fields['End Date'] && fields['End Date'] <= today) || checkEndDate(endDate, fields['Start Date'])) return;
   const updated: WizardSession = { ...session, tenancyLabel: fields.Label, startDate: fields['Start Date'], endDate };
-  const charges = all.filter(c => c.fields.Tenancy?.includes(current.id)).sort((a, b) => a.id.localeCompare(b.id));
+  const charges = all.sort((a, b) => a.id.localeCompare(b.id));
   let details = '';
   let snapshot: unknown;
   if (session.roomId) {
@@ -196,10 +184,9 @@ async function showConfirm(
     if (review) await showReview(ctx, env, review.updated, review.text);
     return;
   }
-  let charges: AirtableRecord<Charge>[];
+  let charges: Row<Charge>[];
   try {
-    const all = await readCharges(env, endDate);
-    charges = all.filter((charge) => charge.fields.Tenancy?.includes(String(session.tenancyId)));
+    charges = await storeFor(ctx, env).listMoveOutCharges(endDate, String(session.tenancyId));
   } catch (e) {
     logFailure('read Charges', e);
     await clearSession(ctx.from!.id, env.SESSION_KV);
@@ -211,17 +198,22 @@ async function showConfirm(
   await showReview(ctx, env, updated, confirmText(env, updated, charges, today));
 }
 
-async function saveMoveOut(ctx: Context, env: Env, session: WizardSession): Promise<void> {
+async function saveMoveOut(ctx: Context, env: Env, session: WizardSession, currentReview?: string): Promise<void> {
   const userId = ctx.from!.id;
-  const airtable = airtableFor(env);
   const tenancyId = String(session.tenancyId);
   const endDate = String(session.endDate);
   const label = esc(String(session.tenancyLabel));
   const code = esc(String(session.roomCode));
 
-  try {
-    await airtable.update(TABLES.TENANCIES, TenancySchema, tenancyId, { 'End Date': endDate });
-  } catch (e) {
+  const updateRoom = session.roomId && session.roomAction !== 'preserve'
+    && (session.roomAction || endDate <= melbourneDateISO());
+  const next = session.roomAction === 'Occupied' ? 'Occupied' : 'Vacant';
+  const result = await storeFor(ctx, env).moveOut({
+    operationId: session.opId!, expected: session.roomReview ?? endDate, current: currentReview ?? endDate,
+    tenancyId, endDate, room: updateRoom ? { id: session.roomId!, status: next } : undefined,
+  });
+  if (result.status !== 'committed' && result.status !== 'partial') {
+    const e = result.error;
     logFailure('update Tenancies', e);
     await clearSession(userId, env.SESSION_KV);
     const status = httpStatusOf(e);
@@ -242,12 +234,11 @@ async function saveMoveOut(ctx: Context, env: Env, session: WizardSession): Prom
   const lines = [`✅ *Move-out saved*`, '', `👤 ${label}`, `📅 End date: ${esc(endDate)}`];
   if (session.roomId && session.roomAction === 'preserve') {
     lines.push(`🚪 Room ${code} status unchanged.`);
-  } else if (session.roomId && (session.roomAction || endDate <= melbourneDateISO())) {
-    const next = session.roomAction === 'Occupied' ? 'Occupied' : 'Vacant';
-    try {
-      await airtable.update(TABLES.ROOMS, RoomSchema, session.roomId, { Status: next });
+  } else if (updateRoom) {
+    if (result.status === 'committed') {
       lines.push(`🚪 Room ${code} marked *${next}*.`);
-    } catch (e) {
+    } else {
+      const e = result.error;
       logFailure('update Rooms', e);
       if (env.PROPERTIES_TABLE_ID) {
         lines[0] = '⚠️ *End date saved. Check the room status in Airtable.*';
@@ -282,14 +273,11 @@ export function registerMoveOut(bot: Bot, env: Env): void {
     const codes = new Map<string, string>();
     try {
       if (env.PROPERTIES_TABLE_ID) {
-        const data = await boundedRead(ctx, () => readRooms(env));
+        const data = await boundedRead(ctx, () => readRooms(ctx, env));
         for (const room of data.rooms) codes.set(room.id, room.fields.Code);
         const today = melbourneDateISO();
         tenancies = data.agreements.filter(({ fields }) => !fields['End Date'] || fields['End Date'] > today);
-      } else tenancies = await airtableFor(env).fetchAll(TABLES.TENANCIES, TenancySchema, {
-        fields: ['Label', 'Balance', 'Start Date', 'End Date', 'Room'],
-        filterByFormula: 'OR({End Date} = BLANK(), IS_AFTER({End Date}, TODAY()))',
-      });
+      } else tenancies = await storeFor(ctx, env).listActiveTenancies(melbourneDateISO());
     } catch (e) {
       logFailure('read Tenancies', e);
       await ctx.reply('Failed to load tenancies. Check Worker logs.');
@@ -382,6 +370,7 @@ export function registerMoveOut(bot: Bot, env: Env): void {
       return;
     }
 
+    let currentReview: string | undefined;
     if (session.roomReview && !env.PROPERTIES_TABLE_ID) {
       await ctx.reply(EXPIRED);
       return;
@@ -389,7 +378,8 @@ export function registerMoveOut(bot: Bot, env: Env): void {
     if (env.PROPERTIES_TABLE_ID) {
       const review = await freshReview(ctx, env, session, session.endDate);
       if (!review) return;
-      if (review.updated.roomReview !== session.roomReview) {
+      currentReview = review.updated.roomReview;
+      if (currentReview !== session.roomReview) {
         await showReview(ctx, env, review.updated, 'The details changed. Review and confirm again.\n\n' + review.text);
         return;
       }
@@ -404,7 +394,7 @@ export function registerMoveOut(bot: Bot, env: Env): void {
     if (!(await claimSave(ctx, env, opId, 'moveout', SAVING))) return;
     // `saving` makes Cancel and typed text say "already saving" while the writes run.
     await setSession(userId, { ...session, step: 'saving' }, env.SESSION_KV);
-    await saveMoveOut(ctx, env, session);
+    await saveMoveOut(ctx, env, session, currentReview);
   });
 
   bot.callbackQuery(confirmPattern('mo:cancel'), async (ctx) => {
