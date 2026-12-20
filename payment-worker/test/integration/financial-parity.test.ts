@@ -46,7 +46,7 @@ async function verifyBalance(t: Account, amount: number) {
   expect(t.buttons()).toContain('EX-R1 Resident 1' + (amount ? ' 🔴 ' + money : ' ✅'));
 }
 
-it('F01 F02 F10 P06 tracks three separate receipts, including the final settlement', async () => {
+it('F01 F02 F10 tracks three separate receipts, including the final settlement', async () => {
   const t = account();
   await verifyBalance(t, 900);
   for (const balance of [600, 300, 0]) {
@@ -92,7 +92,22 @@ it('F04 F05 F08 D01 keeps the bond, adjusted rent and same-name neighbours separ
   expect(rent.fields.Amount).toBe(850);
   expect(t.records(CHARGES)[1]!.fields.Period).toBeUndefined();
   await t.say('/reminder');
-  expect(t.text()).toContain('subtotal $1,649.75');
+  expect(t.text()).toBe([
+    'Due in next 14 days - subtotal $1,649.75',
+    'EX-R1 Resident 1 - subtotal $799.75\n• 2026-12-09 Rent · $799.75',
+    'EX-R2 Resident 1 - subtotal $850.00\n• 2026-12-09 Rent · $850.00',
+  ].join('\n\n'));
+  await t.say('/pay');
+  expect(t.buttons()).toContain('EX-R1 Resident 1 🔴 $799.75');
+  await t.tap('EX-R2 Resident 1');
+  expect(t.buttons()).not.toContain('December rent');
+  await t.tap('Other rent');
+  await t.tap('Use $850.00');
+  await t.tap('Cash');
+  await t.tap('Today');
+  await t.tap('Confirm', ['POST ' + PAYMENTS]);
+  expect(t.records(PAYMENTS)[2]!.fields.Charge).toEqual(['recOther']);
+  expect(t.records(TENANCIES).map(l => l.fields.Balance)).toEqual([799.75, 0, 0, 0]);
 });
 
 it('D02 D05 escapes a Unicode label and defaults a missing charge type without rewriting either', async () => {
@@ -128,9 +143,13 @@ it('F06 preserves the full $901 receipt against a $900 bill', async () => {
   const t = account();
   await review(t, '901');
   expect(t.text()).toContain('$901.00');
+  expect(t.text()).toContain('Outstanding after:* $0.00');
   await t.tap('Confirm', ['POST ' + PAYMENTS]);
   expect(t.records(PAYMENTS)).toMatchObject([{ fields: { Charge: ['recRent'], Amount: 901 } }]);
-  expect(t.records(CHARGES)[0]!.fields['Amount Paid']).toBe(901);
+  expect(t.text()).toContain('Charge outstanding after: *$0.00*');
+  // Arithmetic of the fictional ledger only. The real overpayment rollup needs separate verification.
+  expect(t.records(CHARGES)[0]!.fields).toMatchObject({ 'Amount Paid': 901, Balance: -1 });
+  expect(t.records(TENANCIES)[0]!.fields.Balance).toBe(-1);
 });
 
 it('F07 never writes a different amount from the cents shown for confirmation', async () => {
@@ -157,7 +176,6 @@ it('C06 a lost payment response does not cause a second POST on redelivery', asy
   await review(t, '100');
   t.loseResponseAfterCommit(PAYMENTS);
   await t.tap('Confirm', ['POST ' + PAYMENTS]);
-  expect(t.text()).not.toContain('Payment recorded');
   await t.replay();
   expect(t.records(PAYMENTS)).toMatchObject([{ fields: { Charge: ['recRent'], Amount: 100 } }]);
   await verifyBalance(t, 800);
@@ -229,4 +247,32 @@ it.each(['By unit', 'Entire property'])('saves a complete %s rental and reopens 
   if (mode === 'By unit') await t.tap('OAK1');
   expect(t.text()).toContain('Vacant');
   t.assertOriginalRecordsUnchanged();
+});
+
+it('C06 warns about an uncertain payment or confirms the receipt after a lost response', async () => {
+  const t = account();
+  await review(t, '100');
+  t.loseResponseAfterCommit(PAYMENTS);
+  await t.tap('Confirm', ['POST ' + PAYMENTS]);
+  expect(t.records(PAYMENTS)).toMatchObject([{ fields: { Charge: ['recRent'], Amount: 100 } }]);
+  // Telling an operator the write failed is unsafe when a retry could create a second receipt.
+  expect(t.text()).toMatch(/payment recorded|may have (?:been )?(?:saved|recorded)|could not confirm|uncertain/i);
+});
+
+it('P06 repeats the same reminder, picker and selection without changing a single record', async () => {
+  const t = account();
+  async function screens() {
+    await t.say('/reminder');
+    const reminder = t.text();
+    await t.say('/pay');
+    const tenants = t.buttons();
+    await t.tap('EX-R1 Resident 1');
+    const charges = t.buttons();
+    await t.tap('December rent');
+    expect(t.buttons()).toContain('Use $900.00');
+    return [reminder, tenants, charges, t.text(), t.buttons()];
+  }
+  const first = await screens();
+  expect(await screens()).toEqual(first);
+  expect(t.writeCount()).toBe(0);
 });

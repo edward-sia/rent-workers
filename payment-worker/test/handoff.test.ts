@@ -73,7 +73,7 @@ function harness(enabled = true) {
     if (state.retryPatch && method === 'PATCH' && state.writes.filter(w => w.method === 'PATCH').length < 3) {
       return new Response('', { status: 503 });
     }
-    return Response.json({ id: url.pathname.split('/')[4] ?? 'recSaved', fields: { Code: 'A', Label: 'Agreement', ...fields } });
+    return Response.json({ id: url.pathname.split('/')[4] ?? 'recSaved' + state.writes.length, fields: { Code: 'A', Label: 'Agreement', ...fields } });
   });
   const bot = createBot(env);
   let id = 0;
@@ -327,9 +327,27 @@ it.each(saveOrder.map((table, i) => [i + 1, table] as const))(
     expect(state.writes.at(-1)!.table).toBe(table);
     expect(text).toContain('HTTP 422');
     expect(text).not.toContain('Move-in saved');
-    expect(text?.match(/\[Open\]/g) ?? []).toHaveLength(step - 1);
+    const expectedIds = saveOrder.slice(0, step - 1).map((name, i) =>
+      name === TABLES.ROOMS ? 'recR1' : 'recSaved' + (i + 1));
+    const linked = Array.from(text?.matchAll(/\/(rec\w+)\)/g) ?? [], m => m[1]);
+    expect(linked).toEqual(expectedIds);
+    const periods = ['2026-01', '2026-02', '2026-03', '2026-04'];
+    for (const [index, period] of periods.entries()) {
+      if (index + 3 <= step) expect(state.writes[index + 2]?.fields).toMatchObject({
+        Period: period, Tenancy: ['recSaved2'], Amount: 1200,
+      });
+    }
     if (step === 1) expect(text).toContain('Nothing was changed');
-    else expect(text?.split('Still to do in Airtable:')[1]?.match(/• /g)).toHaveLength(9 - step);
+    else {
+      const remaining = text?.split('Still to do in Airtable:')[1];
+      expect(remaining?.match(/• /g)).toHaveLength(9 - step);
+      expect(remaining).toContain('bond charge');
+      for (const [index, period] of periods.entries()) {
+        expect(remaining?.includes(period + ' rent charge')).toBe(index + 3 >= step);
+      }
+    }
     expect(state.session).toBeUndefined();
+    await send('mi:confirm:' + opId);
+    expect(state.writes).toHaveLength(step);
   },
 );

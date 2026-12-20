@@ -8,14 +8,15 @@ Run `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:wal
 
 For the new Worker cases run `npm test -- billing-race financial-parity history-scale`. The clock is simulated. The walkthrough fixture skips provider spacing and computes linked balances independently. Separate deadline tests simulate request costs and retries. Elapsed Worker, Airtable and Telegram times require authorised staging measurements.
 
-## Two outstanding safety checks
+## Three outstanding safety checks
 
 | Case | Reproduction and expected outcome | Observed on the existing implementation |
 |---|---|---|
 | C03 | Schedule and manually request the same month. Hold both charge reads at the same empty snapshot. Expect one January rent. | Two $900 creates for one lease. A sequential repeat succeeds without a duplicate. Do not overlap these jobs. |
+| C06 | Commit a $100 payment but return HTTP 504. Expect verified success or a warning about an uncertain result. | The bot says “Failed to save payment” even though the linked receipt exists. Replaying the exact same Confirm preserves a single receipt. |
 | F07 | Type `1.005` in /pay. Reject the amount or write exactly the reviewed cents. | Telegram shows $1.00 and the POST carries 1.005. Actual Airtable currency conversion was not tested. |
 
-Keep both assertions strict. Resolve the defects before relying on these guarantees. The migration remains on hold. For F06 the bot displays zero outstanding on a $901 payment against $900 and transmits $901. The simulated subtraction yields −$1. Confirm the live rollup and credit policy separately. For C06 a simulated commit followed by HTTP 504 produces a failure reply even though the receipt exists. Check records before retrying. The test verifies no automatic duplicate on replay, not the certainty of that reply.
+Keep all three assertions strict. Resolve the defects before relying on these guarantees. The migration remains on hold. For F06 the bot displays zero outstanding on a $901 payment against $900 and transmits $901. The simulated subtraction yields −$1. Confirm the live rollup and credit policy separately. Check records before retrying an uncertain write.
 
 ## Forty regression scenarios
 
@@ -54,7 +55,7 @@ New tests carry the IDs below. E numbers refer to unchanged baseline tests. W01�
 | C03 | billing-race | Concurrent cron and manual job. See failure above. |
 | C04 | financial-parity, E334–E335, E347 | A separate receipt for one cent or a changed linked renter invalidates review. |
 | C05 | handoff, E304–E306 | Stop at each of eight move-in writes. Verify completed links and remaining work. |
-| C06 | financial-parity, E353 | Commit, simulate a lost response and replay without duplicating the create. |
+| C06 | financial-parity, E353 | Commit, simulate a lost response, verify operator feedback and replay without duplicating the create. See failure above. |
 | C07 | billing-race, E030 | Discord fails, recorded rent survives and rerun skips it. |
 | C08 | handoff, E303–E306, E500 | Failure at save boundaries, status-only errors and uncertain outcomes. |
 | P01 | history-scale | More than 100 linked charges and payments through paginated Airtable responses. |

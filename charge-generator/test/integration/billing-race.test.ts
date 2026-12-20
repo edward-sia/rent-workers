@@ -33,7 +33,12 @@ function billingFixture(overlap: boolean) {
       const result = Response.json({ records: bills });
       calls.push('read');
       if (++reads === 2) release();
-      if (overlap) await bothRead;
+      if (overlap && reads === 1) {
+        // A future single-writer guard could refuse or serialize the second call before its read.
+        const timer = setTimeout(release, 1000);
+        await bothRead;
+        clearTimeout(timer);
+      }
       return result;
     }
     if (path === base + TABLES.CHARGES && req.method === 'POST') {
@@ -58,7 +63,8 @@ function billingFixture(overlap: boolean) {
   }
   async function manual() {
     const request = new Request('https://worker.test/run', { headers: { Authorization: 'Bearer ' + config.RUN_TOKEN } });
-    expect((await worker.fetch(request, config)).status).toBe(200);
+    const response = await worker.fetch(request, config);
+    expect(overlap ? [200, 409] : [200]).toContain(response.status);
   }
   return { scheduled, manual, bills, calls, unexpected };
 }
@@ -78,6 +84,5 @@ it('C03 concurrent cron and manual generation issue one rent for the same lease 
   const t = billingFixture(true);
   await Promise.all([t.scheduled(), t.manual()]);
   expect(t.unexpected).toEqual([]);
-  expect(t.calls.slice(0, 2)).toEqual(['read', 'read']);
   expect(t.bills).toMatchObject([{ fields: january }]);
 });
