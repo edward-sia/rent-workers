@@ -117,6 +117,8 @@ npm run test -- charge-generator
 
 ## Manual Trigger
 
+Before calling `/run`, confirm in Worker logs that no automatic or manual job is still running. Check Airtable for charges already issued for the target period. If the status is unclear, wait and investigate. Overlapping runs can both create rent for the same tenancy. A missing Discord message alone does not mean generation failed.
+
 ```bash
 curl -H "Authorization: Bearer $RUN_TOKEN" \
   https://charge-generator.<your-subdomain>.workers.dev/run
