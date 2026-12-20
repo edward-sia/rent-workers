@@ -1,5 +1,5 @@
 import { InlineKeyboard } from 'grammy';
-import type { Property } from '@rent/airtable-client';
+import type { Property } from '@rent/database';
 import type { RentIntent } from '@rent/tenancy';
 import { formatAUD, parseAmount } from './format';
 

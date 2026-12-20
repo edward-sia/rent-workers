@@ -26,6 +26,14 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('shares a store within a Telegram update and isolates the next update', async () => {
+  const { storeFor } = await import('../src/airtable');
+  const first = {} as Parameters<typeof storeFor>[0];
+  const next = {} as Parameters<typeof storeFor>[0];
+  expect(storeFor(first, env)).toBe(storeFor(first, env));
+  expect(storeFor(next, env)).not.toBe(storeFor(first, env));
+});
+
 describe('timeouts', () => {
   // A move-in Confirm makes up to eight Airtable calls, so grammY's 10 s default could cut it off.
   it('gives the webhook handler 50 seconds', async () => {

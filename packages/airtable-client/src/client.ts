@@ -74,6 +74,13 @@ function parsedRecord<T>(record: AirtableRecord<unknown>, fields: T): AirtableRe
   return { id, fields, createdTime: z.string().datetime().parse(record.createdTime) };
 }
 
+/** A retry may follow a committed PATCH, even if the final attempt was rejected. */
+export class AirtableUpdateError extends Error {
+  constructor(message: string, readonly retried: boolean) {
+    super(message);
+  }
+}
+
 export class AirtableClient {
   private readonly timeoutMs: number;
   private readonly beforeAttempt?: () => Promise<void>;
@@ -159,14 +166,15 @@ export class AirtableClient {
     fields:   Partial<T>,
   ): Promise<AirtableRecord<T>> {
     const url = `${this.tableUrl(tableId)}/${checkedRecordId(recordId)}`;
+    let retried = false;
     let data: AirtableRecord<unknown>;
     try {
       data = await this.requestJson<AirtableRecord<unknown>>(url, {
         method: 'PATCH',
         body:   JSON.stringify({ fields }),
-      });
+      }, { onRetry: () => { retried = true; } });
     } catch (e) {
-      throw new Error(`Airtable update [${tableId}]: ${(e as Error).message}`);
+      throw new AirtableUpdateError(`Airtable update [${tableId}]: ${(e as Error).message}`, retried);
     }
     if (data.id !== recordId) throw new Error('Unexpected Airtable update record ID');
     const parsed = schema.safeParse(data.fields);
@@ -201,7 +209,7 @@ export class AirtableClient {
   private async requestJson<T>(
     url: string,
     init: RequestInit = {},
-    read?: { page: number } & AirtableReadHooks,
+    observer?: ({ page: number } & AirtableReadHooks) | { onRetry: () => void },
   ): Promise<T> {
     const baseInit: RequestInit = {
       ...init,
@@ -210,7 +218,7 @@ export class AirtableClient {
     const retries = (init.method ?? 'GET') === 'POST' ? 0 : this.retries;
     let lastErr: unknown;
     for (let attempt = 0; attempt <= retries; attempt++) {
-      if (attempt > 0) read?.onRetry?.();
+      if (attempt > 0) observer?.onRetry?.();
       if (this.beforeAttempt) await this.beforeAttempt();
       const signal = AbortSignal.timeout(this.timeoutMs);
       let headersReceived = false;
@@ -228,8 +236,8 @@ export class AirtableClient {
         if (!(e instanceof TypeError) && !aborted) throw e;
         lastErr = e;
       } finally {
-        if (read && signal.aborted) {
-          read.onTimeout?.({ page: read.page, attempt: attempt + 1, headersReceived });
+        if (observer && 'page' in observer && signal.aborted) {
+          observer.onTimeout?.({ page: observer.page, attempt: attempt + 1, headersReceived });
         }
       }
       if (attempt < retries) await this.sleep(retryBackoffMs(attempt));

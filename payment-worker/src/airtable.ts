@@ -1,3 +1,6 @@
+import { createAirtableStore } from '@rent/database-airtable';
+import type { RentalStore } from '@rent/database';
+import type { Context } from 'grammy';
 import { AirtableClient } from '@rent/airtable-client';
 import type { Env } from './types';
 
@@ -11,4 +14,15 @@ export const AIRTABLE_TIMEOUT_MS = 4000;
 /** The Airtable client every bot handler uses. */
 export function airtableFor(env: Env, beforeAttempt?: () => Promise<void>): AirtableClient {
   return new AirtableClient(env, { timeoutMs: AIRTABLE_TIMEOUT_MS, beforeAttempt });
+}
+
+// A bot can handle many updates in tests. Each grammY context owns exactly one store.
+const stores = new WeakMap<Context, RentalStore>();
+export function storeFor(ctx: Context, env: Env): RentalStore {
+  let store = stores.get(ctx);
+  if (!store) {
+    store = createAirtableStore(env, airtableFor(env), before => airtableFor(env, before));
+    stores.set(ctx, store);
+  }
+  return store;
 }

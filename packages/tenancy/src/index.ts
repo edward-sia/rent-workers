@@ -7,3 +7,4 @@ export * from './move-out';
 export * from './bond';
 export * from './occupancy';
 export * from './rates';
+export { scheduledAmount } from './scheduled-rent';

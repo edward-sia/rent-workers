@@ -20,6 +20,8 @@ In `/pay`, list positive balances by earliest outstanding charge, then other ten
 
 Keep due-date, charge and tenancy rules in `packages/tenancy`; it stays free of I/O.
 
+Route rental reads and saves through `RentalStore` in `packages/database`. Keep Airtable queries, response checks and ordered writes in `packages/database-airtable` and HTTP retries in `packages/airtable-client`. Preserve existing review keys, deadlines and partial-save messages.
+
 Keep Airtable timeout retries in `packages/airtable-client`. The attempt includes reading the response body. GET and PATCH can retry. Send a create (POST) only once.
 The payment Worker logs timeout warnings and a timing summary for slow `/reminder` commands. Keep the log fields limited to those listed in `payment-worker/AGENTS.md`.
 

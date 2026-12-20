@@ -1,9 +1,8 @@
-import { ChargeSchema, PaymentSchema, TABLES, TenancySchema, TenantSchema } from '@rent/airtable-client';
+import { TABLES } from '@rent/airtable-client';
 import { Bot, InlineKeyboard, type Context } from 'grammy';
-import { z } from 'zod';
 import { portfolioEnabled, registerPortfolio } from './portfolio';
 import { markUpdateStart, boundedRead, fitsSave } from './budget';
-import { airtableFor } from './airtable';
+import { storeFor } from './airtable';
 import { claimSave, confirmData, confirmPattern, newOpId } from './confirm';
 import {
   escapeTelegramMarkdown,
@@ -24,11 +23,6 @@ import { formatReminderMessages } from './reminder';
 import { ReminderTiming } from './reminder-timing';
 import { clearSession, getSession, setSession } from './session';
 import type { Env, WizardSession, WizardStep } from './types';
-
-// A bad optional schedule must not hide anyone from the payment picker.
-const PaymentTenancySchema = TenancySchema.extend({
-  'Due Day': z.number().optional().transform(day => TenancySchema.shape['Due Day'].safeParse(day).data),
-});
 
 const PAY_EXPIRED = '❌ Session expired. Use /pay to start again.';
 /** Plain text. */
@@ -116,7 +110,6 @@ export function createBot(env: Env, startedAt?: number): Bot {
     botInfo: BOT_INFO,
     client: { fetch },
   });
-  const airtable = airtableFor(env);
 
   bot.use(async (ctx, next) => {
     markUpdateStart(ctx, startedAt);
@@ -144,7 +137,7 @@ export function createBot(env: Env, startedAt?: number): Bot {
     const timing = new ReminderTiming();
     let outcome: 'success' | 'error' = 'success';
     try {
-      const buckets = await fetchReminderBuckets(env, undefined, undefined, timing);
+      const buckets = await fetchReminderBuckets(storeFor(ctx, env), undefined, undefined, timing);
       for (const message of formatReminderMessages(buckets)) {
         await timing.send(() => ctx.reply(message, { parse_mode: 'Markdown' }));
       }
@@ -160,20 +153,14 @@ export function createBot(env: Env, startedAt?: number): Bot {
   registerMoveIn(bot, env);
   registerMoveOut(bot, env);
 
-  const readPaymentCharges = () => airtable.fetchAll(TABLES.CHARGES, ChargeSchema, {
-    fields: ['Label', 'Balance', 'Status', 'Due Date', 'Tenancy'],
-    filterByFormula: 'NOT({Status} = "Paid")',
-  });
-
   bot.command('pay', async (ctx) => {
     if (!portfolioEnabled(env)) await clearSession(ctx.from!.id, env.SESSION_KV);
 
+    const store = storeFor(ctx, env);
+    const today = melbourneDateISO();
     const [tenancies, charges] = await Promise.all([
-      airtable.fetchAll(TABLES.TENANCIES, PaymentTenancySchema, {
-        fields: ['Label', 'Balance', 'Due Day', 'Start Date', 'End Date'],
-        filterByFormula: 'OR({End Date} = BLANK(), IS_AFTER({End Date}, TODAY()), {Balance} > 0)',
-      }),
-      readPaymentCharges().catch(error => {
+      store.listPaymentTenancies(today),
+      store.listOutstanding({ purpose: 'pay', today }).catch(error => {
         // Ordering is optional. Selecting a tenant still reads fresh charges.
         logAirtableFailure('pay', 'sort by outstanding charges', error);
         return [];
@@ -205,15 +192,8 @@ export function createBot(env: Env, startedAt?: number): Bot {
     if (!tenancyId) return;
     await ctx.answerCallbackQuery();
 
-    const tenancyRecords = await airtable.fetchAll(
-      TABLES.TENANCIES,
-      TenancySchema,
-      {
-        fields: env.RENT_CHANGES_TABLE_ID ? ['Label', 'Tenant'] : ['Label'],
-        filterByFormula: `RECORD_ID() = "${tenancyId}"`,
-      },
-    );
-    const selected = tenancyRecords.find(row => row.id === tenancyId)?.fields;
+    const store = storeFor(ctx, env);
+    const selected = await store.getPaymentTenancy(tenancyId);
     const tenancyLabel = selected?.Label ?? tenancyId;
     let tenantId: string | undefined;
     let tenantName: string | undefined;
@@ -221,10 +201,7 @@ export function createBot(env: Env, startedAt?: number): Bot {
       const links = selected?.Tenant;
       tenantId = links?.length === 1 ? links[0] : undefined;
       if (tenantId && /^rec[A-Za-z0-9_-]+$/.test(tenantId)) {
-        const tenants = await airtable.fetchAll(TABLES.TENANTS, TenantSchema, {
-          fields: ['Name'], filterByFormula: `RECORD_ID() = "${tenantId}"`,
-        });
-        tenantName = tenants.find(row => row.id === tenantId)?.fields.Name;
+        tenantName = await store.getTenantName(tenantId);
       }
       if (!tenantName) {
         await ctx.reply('Check the linked tenant in Airtable before using /pay.');
@@ -232,7 +209,7 @@ export function createBot(env: Env, startedAt?: number): Bot {
       }
     }
 
-    const allCharges = await readPaymentCharges();
+    const allCharges = await store.listOutstanding({ purpose: 'pay', today: melbourneDateISO(), tenancyId });
     const charges = listOutstandingChargesForTenancy(allCharges, tenancyId);
 
     if (charges.length === 0) {
@@ -280,15 +257,7 @@ export function createBot(env: Env, startedAt?: number): Bot {
 
     const session = await paySessionAt(ctx, env, 'select_charge');
     if (!session) return;
-    const chargeRecords = await airtable.fetchAll(
-      TABLES.CHARGES,
-      ChargeSchema,
-      {
-        fields: ['Label', 'Balance', 'Tenancy'],
-        filterByFormula: `RECORD_ID() = "${chargeId}"`,
-      },
-    );
-    const charge = chargeRecords[0]?.fields;
+    const charge = await storeFor(ctx, env).getCharge(chargeId);
     // A charge list left over from another tenant's /pay must not attach its charge here.
     if (!charge || !session.tenancyId || !charge.Tenancy?.includes(session.tenancyId)) {
       await ctx.editMessageText(PAY_EXPIRED);
@@ -397,6 +366,9 @@ export function createBot(env: Env, startedAt?: number): Bot {
 
     // A portfolio adjustment may have changed the selected bill since the preview.
     // Keep this check active even when new management actions are switched off.
+    const store = storeFor(ctx, env);
+    const expected = JSON.stringify([session.chargeId, session.chargeLabel, session.chargeBalance, session.tenancyId]);
+    let current = expected;
     let linkedName: string | undefined;
     if (env.RENT_CHANGES_TABLE_ID) {
       try {
@@ -406,15 +378,8 @@ export function createBot(env: Env, startedAt?: number): Bot {
           await ctx.editMessageText(PAY_EXPIRED);
           return;
         }
-        const [charges, tenancies] = await boundedRead(ctx, () => Promise.all([
-          airtable.fetchAll(TABLES.CHARGES, ChargeSchema, {
-            fields: ['Label', 'Balance', 'Tenancy', 'Status'], filterByFormula: `RECORD_ID() = "${chargeId}"`,
-          }),
-          airtable.fetchAll(TABLES.TENANCIES, TenancySchema, {
-            fields: ['Label', 'Tenant'], filterByFormula: `RECORD_ID() = "${tenancyId}"`,
-          }),
-        ]));
-        const charge = charges.find(row => row.id === chargeId)?.fields;
+        const { charge, tenancy } = await boundedRead(ctx, () => store.reviewPayment(chargeId, tenancyId));
+        current = JSON.stringify([chargeId, charge?.Label, charge?.Balance, charge?.Tenancy?.[0]]);
         if (charge?.Tenancy?.length !== 1 || charge.Tenancy[0] !== tenancyId ||
             charge.Status === 'Paid' || !(charge.Balance && charge.Balance > 0) ||
             charge.Balance !== session.chargeBalance || charge.Label !== session.chargeLabel) {
@@ -422,14 +387,11 @@ export function createBot(env: Env, startedAt?: number): Bot {
           await ctx.editMessageText('This bill changed. Nothing was saved. Use /pay to review the current balance.');
           return;
         }
-        const links = tenancies.find(row => row.id === tenancyId)?.fields.Tenant;
+        const links = tenancy?.Tenant;
         if (links?.length !== 1 || !/^rec[a-zA-Z0-9_-]+$/.test(links[0]!)) throw Error('Invalid tenant link');
-        const tenants = await boundedRead(ctx, () => airtable.fetchAll(TABLES.TENANTS, TenantSchema, {
-          fields: ['Name'], filterByFormula: `RECORD_ID() = "${links[0]}"`,
-        }));
-        linkedName = tenants.find(row => row.id === links[0])?.fields.Name;
+        linkedName = await boundedRead(ctx, () => store.getTenantName(links[0]!));
         if (links[0] !== session.tenantId || linkedName !== session.tenantName ||
-            tenancies.find(row => row.id === tenancyId)?.fields.Label !== session.tenancyLabel) {
+            tenancy?.Label !== session.tenancyLabel) {
           await clearSession(userId, env.SESSION_KV);
           await ctx.editMessageText('The linked renter or agreement changed. Nothing was saved. Review it with /pay.');
           return;
@@ -450,27 +412,17 @@ export function createBot(env: Env, startedAt?: number): Bot {
       ?? session.tenancyLabel
       ?? '';
     const label = `${namePart} ${session.date} ${formatAUD(session.amount)}`;
-    let record;
-    try {
-      record = await airtable.create(
-        TABLES.PAYMENTS,
-        PaymentSchema,
-        {
-          Label: label,
-          Charge: [session.chargeId],
-          Amount: session.amount,
-          'Paid Date': session.date,
-          Method: session.method,
-          Notes: `Recorded via payment-bot on ${new Date().toLocaleString()}`,
-        },
-      );
-    } catch (e) {
-      logAirtableFailure('pay', 'create Payments', e);
-      const status = httpStatusOf(e);
-      // Only an explicit Airtable rejection is definitive. A timeout or unreadable body can follow a commit.
-      const rejected = e instanceof Error && e.message.startsWith(`Airtable create [${TABLES.PAYMENTS}]: ${status}:`)
-        && /^HTTP 4\d\d$/.test(status) && status !== 'HTTP 408';
-      const message = rejected
+    // Use the reviewed decimal representation. Multiplication can round up at large magnitudes.
+    const amountCents = Number(session.amount.toFixed(2).replace('.', ''));
+    const result = await store.recordPayment({
+      operationId: opId, expected, current, chargeId: session.chargeId,
+      label, amountCents, paidDate: session.date,
+      method: session.method, notes: `Recorded via payment-bot on ${new Date().toLocaleString()}`,
+    });
+    if (result.status !== 'committed') {
+      logAirtableFailure('pay', 'create Payments', result.error);
+      const status = httpStatusOf(result.error);
+      const message = result.status === 'unchanged'
         ? `❌ Failed to save payment: ${status}. Check Worker logs.`
         : `⚠️ Payment status uncertain (${status}). This payment may have been saved.\n\n` +
           `${session.chargeLabel ?? session.chargeId} · ${formatAUD(session.amount)} · ${session.method} · ${session.date}\n\n` +
@@ -481,7 +433,7 @@ export function createBot(env: Env, startedAt?: number): Bot {
     }
 
     const remaining = Math.max(0, (session.chargeBalance ?? 0) - session.amount);
-    const airtableUrl = `https://airtable.com/${env.AIRTABLE_BASE_ID}/${TABLES.PAYMENTS}/${record.id}`;
+    const airtableUrl = `https://airtable.com/${env.AIRTABLE_BASE_ID}/${TABLES.PAYMENTS}/${result.ids[0]}`;
 
     await showPaymentResult(ctx,
       `✅ *Payment recorded!*\n\n` +

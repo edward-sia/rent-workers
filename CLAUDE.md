@@ -3,7 +3,7 @@
 Use the same repo conventions as `AGENTS.md`.
 
 - Write code in TypeScript for this repo.
-- Keep Airtable access in `packages/airtable-client` or existing worker modules that use it; do not add one-off Airtable fetch helpers.
+- Route rental reads and saves through `RentalStore` in `packages/database`. Keep Airtable queries, response checks and ordered writes in `packages/database-airtable` and HTTP retries in `packages/airtable-client`. Preserve existing review keys, deadlines and partial-save messages.
 - For `charge-generator`, read `charge-generator/AGENTS.md` before changing cron behavior, Discord notifications, or Wrangler config.
 - For `payment-worker`, read `payment-worker/AGENTS.md` before changing Telegram commands, the `/pay`, `/movein` and `/moveout` flows, or the `/reminder` outstanding-payment output.
 - In `/pay`, list positive balances by earliest outstanding charge, then other tenancies by next scheduled rent date. Refresh charges on selection. Keep the outstanding balance shortcut and typed amounts on the same method, date and Confirm path. Reject fractional cents in `/pay`, including old Confirm sessions. Report uncertain creates and ask the operator to check Airtable before manually retrying.

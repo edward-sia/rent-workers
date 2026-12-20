@@ -24,7 +24,7 @@ Run the root `npm run test:walkthrough` when changing pricing or generation. It 
 
 Use the generation target month as the boundary for `validateBillPeriod`. Apply `isHistoricalBond` after checking ownership. Keep duplicate rent and linked-decision checks even for older bills.
 
-Airtable I/O lives in the shared workspace package `@rent/airtable-client`; do not reintroduce local Airtable fetch helpers in this worker.
+Use one `RentalStore` per invocation. `previewGeneration` reads the monthly snapshot and has no write or notification capability. `generateCharges` issues each planned bill through `generateRent` and sends the summary. Keep Airtable queries in `@rent/database-airtable` and HTTP handling in `@rent/airtable-client`.
 
 Discord notifications and Cloudflare logs must stay minimized: use counts, status codes, and stable Airtable record IDs, not tenant labels, rent amounts, or raw upstream response bodies.
 

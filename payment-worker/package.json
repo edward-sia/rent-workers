@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@rent/airtable-client": "*",
+    "@rent/database": "*",
+    "@rent/database-airtable": "*",
     "@rent/tenancy": "*",
     "grammy": "^1.31.0",
     "zod": "^3.23.8"

@@ -29,13 +29,19 @@ flowchart TD
     RUN["GET /run + Bearer RUN_TOKEN"] --> WORKER
     WORKER --> AUTH["requireBearer()"]
     WORKER --> GEN["generateCharges()"]
-    GEN --> CLIENT["@rent/airtable-client"]
+    GEN --> PREVIEW["previewGeneration()"]
+    PREVIEW --> STORE["RentalStore"]
+    GEN -->|Issue each planned bill| STORE
+    STORE --> ADAPTER["@rent/database-airtable"]
+    ADAPTER --> CLIENT["@rent/airtable-client"]
     CLIENT --> TEN["Airtable Tenancies"]
     CLIENT --> CHG["Airtable Charges"]
     CLIENT --> RATES["Rent Changes when configured"]
-    GEN --> DUE["resolveDueDate()"]
+    PREVIEW --> DUE["resolveDueDate()"]
     GEN --> DISCORD["notifyDiscord()"]
 ```
+
+The scheduled and manual handlers use one store per run. The internal [preview](../packages/database/src/generation.ts) calculates next month's bills from the supplied UTC time without creating charges or notifying Discord. The existing `/run` endpoint still **writes** charges. The preview adds no endpoint, lock or scheduling change.
 
 ## Airtable Schema
 
