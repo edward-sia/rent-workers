@@ -70,7 +70,7 @@ export function matchingTenantPrompt(env: Env, name: string, ids: string[], page
   const links = ids.slice(offset, offset + size).map((id, index) => {
     const number = offset + index + 1;
     keyboard.text(`Use tenant ${number}`, `mi:tenant:id:${id}`).row();
-    return link(env, TABLES.TENANTS, id, `Open tenant ${number}`);
+    return env.rentalStore ? `Tenant ${number} · ${esc(id)}` : link(env, TABLES.TENANTS, id, `Open tenant ${number}`);
   });
   if (page > 0) keyboard.text('Previous', `mi:matches:${page - 1}`);
   if (offset + size < ids.length) keyboard.text('Next', `mi:matches:${page + 1}`);

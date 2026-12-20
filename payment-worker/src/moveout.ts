@@ -44,7 +44,10 @@ async function respond(ctx: Context, text: string, options: ReplyOptions = {}): 
 }
 
 function link(env: Env, tableId: string, recordId: string, label: string): string {
-  if (env.rentalStore) return `Reference ${esc(recordId)}`;
+  if (env.rentalStore) {
+    const kind = tableId === TABLES.TENANCIES ? 'Tenancy' : tableId === TABLES.ROOMS ? 'Room' : 'Bill';
+    return `${kind} ${esc(recordId)}`;
+  }
   const url = `https://airtable.com/${env.AIRTABLE_BASE_ID}/${tableId}/${recordId}`;
   return `[${label}](${escapeTelegramMarkdownUrl(url)})`;
 }
@@ -181,7 +184,7 @@ async function showConfirm(
     return;
   }
 
-  if (env.PROPERTIES_TABLE_ID) {
+  if ((env.rentalStore || env.PROPERTIES_TABLE_ID)) {
     const review = await freshReview(ctx, env, session, endDate);
     if (review) await showReview(ctx, env, review.updated, review.text);
     return;
@@ -248,7 +251,7 @@ async function saveMoveOut(ctx: Context, env: Env, session: WizardSession, curre
     } else {
       const e = result.error;
       logFailure('update Rooms', e);
-      if (env.PROPERTIES_TABLE_ID) {
+      if ((env.rentalStore || env.PROPERTIES_TABLE_ID)) {
         lines[0] = '⚠️ *End date saved. Check the room status in Airtable.*';
         lines.push(`Room update unconfirmed (${httpStatusOf(e)}). Expected ${next}.`);
       } else {
@@ -281,7 +284,7 @@ export function registerMoveOut(bot: Bot, env: Env): void {
     let tenancies;
     const codes = new Map<string, string>();
     try {
-      if (env.PROPERTIES_TABLE_ID) {
+      if ((env.rentalStore || env.PROPERTIES_TABLE_ID)) {
         const data = await boundedRead(ctx, () => readRooms(ctx, env));
         for (const room of data.rooms) codes.set(room.id, room.fields.Code);
         const today = melbourneDateISO();
@@ -332,7 +335,7 @@ export function registerMoveOut(bot: Bot, env: Env): void {
       tenancyLabel: choice.label,
       startDate: choice.startDate,
       roomId: choice.roomId,
-      roomCode: env.PROPERTIES_TABLE_ID ? choice.roomCode ?? 'unlinked' : choice.label.split(' ')[0],
+      roomCode: (env.rentalStore || env.PROPERTIES_TABLE_ID) ? choice.roomCode ?? 'unlinked' : choice.label.split(' ')[0],
     }, env.SESSION_KV);
 
     await ctx.editMessageText(
@@ -380,11 +383,11 @@ export function registerMoveOut(bot: Bot, env: Env): void {
     }
 
     let currentReview: string | undefined;
-    if (session.roomReview && !env.PROPERTIES_TABLE_ID) {
+    if (session.roomReview && !(env.rentalStore || env.PROPERTIES_TABLE_ID)) {
       await ctx.reply(EXPIRED);
       return;
     }
-    if (env.PROPERTIES_TABLE_ID) {
+    if ((env.rentalStore || env.PROPERTIES_TABLE_ID)) {
       const review = await freshReview(ctx, env, session, session.endDate);
       if (!review) return;
       currentReview = review.updated.roomReview;

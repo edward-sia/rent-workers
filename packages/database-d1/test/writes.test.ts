@@ -132,10 +132,14 @@ it('C06 reconciles a lost batch response from its journal without submitting ano
 });
 
 it('M06 D04 rejects payment and linkage changes after review without touching unrelated leases', async () => {
+  await sql("INSERT INTO tenancies(id,label,tenant_id) VALUES('recNew','New','recPerson1')").run();
+  await sql(
+    "INSERT INTO charges(id,tenancy_id,label,amount_cents) VALUES('recNewBill','recNew','Demo',70000)",
+  ).run();
   const prior = store();
-  await prior.reviewPayment(receipt.chargeId, 'recLease1');
-  await sql("UPDATE tenancies SET tenant_id='recPerson2' WHERE id='recLease1'").run();
-  expect((await prior.recordPayment(receipt)).status).toBe('conflict');
+  await prior.reviewPayment('recNewBill', 'recNew');
+  await sql("UPDATE tenancies SET tenant_id='recPerson2' WHERE id='recNew'").run();
+  expect((await prior.recordPayment({ ...receipt, chargeId: 'recNewBill' })).status).toBe('conflict');
   expect(await count('payments')).toBe(4);
 });
 
@@ -194,3 +198,51 @@ it('rejects a stale room price and a receipt in fractional cents', async () => {
   expect((await store().recordPayment({ ...receipt, amountCents: 1.1 })).status).toBe('conflict');
   expect(await count('payments')).toBe(4);
 });
+
+it.each([1, 2, 3, 4, 5, 6, 7, 8])(
+  'C05 undoes a maximum move-in after business write %i, then allows one complete save',
+  async (boundary) => {
+    await sql("INSERT INTO rooms(id,code,status) VALUES('recNewRoom','NEW','Vacant')").run();
+    const input = {
+      ...review,
+      name: 'Demo',
+      roomId: 'recNewRoom',
+      label: 'NEW Demo',
+      monthlyRent: 900,
+      start: '2026-10-20',
+      dueDay: 20,
+      roomStatus: 'Occupied' as const,
+      bond: 500,
+      bills: ['2026-10', '2026-11', '2026-12', '2027-01'].map((period) => ({
+        period,
+        dueDate: period + '-20',
+        amount: 900,
+      })),
+    };
+    const commit = db.batch.bind(db);
+    const fault = vi.spyOn(db, 'batch').mockImplementationOnce((statements) => {
+      // Initial revision check and claim, then alternating writes and row-count checks.
+      const offset = 2 + boundary * 2;
+      const interrupted = [...statements];
+      interrupted.splice(offset, 0, sql('INSERT INTO write_guard VALUES(0)'));
+      return commit(interrupted);
+    });
+    try {
+      expect((await store().moveIn(input)).status).toBe('conflict');
+      expect(fault).toHaveBeenCalledTimes(1);
+    } finally {
+      fault.mockRestore();
+    }
+    expect(await count('operations')).toBe(0);
+    expect(await count('tenants')).toBe(4);
+    expect(await count('tenancies')).toBe(4);
+    expect(await count('charges')).toBe(15);
+    expect(await sql("SELECT status FROM rooms WHERE id='recNewRoom'").first('status')).toBe('Vacant');
+    const result = await store().moveIn(input);
+    expect(result.ids).toHaveLength(8);
+    expect(await store().moveIn(input)).toEqual(result);
+    expect(await count('tenants')).toBe(5);
+    expect(await count('tenancies')).toBe(5);
+    expect(await count('charges')).toBe(20);
+  },
+);

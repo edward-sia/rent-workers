@@ -173,6 +173,7 @@ export function writes({ db, prepare: q, revision }: Connection, today: string) 
         return null;
       }
     });
+    const payload = JSON.stringify(rows.filter(Boolean));
     try {
       const snapshot = await revision();
       const results = await db.batch<{ id: string }>([
@@ -186,14 +187,29 @@ export function writes({ db, prepare: q, revision }: Connection, today: string) 
             AND (t.end_date IS NULL OR t.end_date>=json_extract(j.value,'$.due'))
           ON CONFLICT(tenancy_id,period) WHERE kind='Rent' AND period IS NOT NULL DO NOTHING
           RETURNING id`,
-          JSON.stringify(rows.filter(Boolean)),
+          payload,
           snapshot,
         ),
       ]);
       const created = new Set(results[1]!.results.map((r) => r.id));
       return rows.map((r) => (r && created.has(r.id) ? applied([r]) : failed('conflict')));
     } catch (error) {
-      return rows.map(() => failed(constraint(error) ? 'conflict' : 'unknown'));
+      if (constraint(error)) return rows.map(() => failed('conflict'));
+      // The INSERT may have committed. Match only this attempt's preallocated IDs
+      // and business fields. A different run's bill is never evidence of our save.
+      try {
+        const matched = await q(
+          `SELECT c.id FROM json_each(?) j JOIN charges c ON c.id=json_extract(j.value,'$.id')
+           WHERE c.kind='Rent' AND c.tenancy_id=json_extract(j.value,'$.lease')
+             AND c.period=json_extract(j.value,'$.period') AND c.due_date=json_extract(j.value,'$.due')
+             AND c.amount_cents=json_extract(j.value,'$.cents')`,
+          payload,
+        ).all<{ id: string }>();
+        const ids = new Set(matched.results.map((r) => r.id));
+        return rows.map((r) => (r && ids.has(r.id) ? applied([r]) : failed('unknown')));
+      } catch {
+        return rows.map(() => failed('unknown'));
+      }
     }
   }
 

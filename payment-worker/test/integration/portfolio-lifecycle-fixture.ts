@@ -59,8 +59,8 @@ export function walkthrough(local?: Awaited<ReturnType<typeof localRental>>) {
     ...testEnv,
     ...(local ? { rentalStore: local.create } : {}),
     PORTFOLIO_ENABLED: 'true',
-    PROPERTIES_TABLE_ID: PROPERTIES,
-    RENT_CHANGES_TABLE_ID: CHANGES,
+    PROPERTIES_TABLE_ID: local ? undefined : PROPERTIES,
+    RENT_CHANGES_TABLE_ID: local ? undefined : CHANGES,
     RUN_TOKEN: 'test-only',
     DISCORD_WEBHOOK_URL: discord + '/summary',
   };
@@ -222,6 +222,10 @@ export function walkthrough(local?: Awaited<ReturnType<typeof localRental>>) {
       await local.sync(tables, writes);
       expect(screen.text).not.toMatch(/airtable/i);
       for (const button of screen.buttons) expect(new TextEncoder().encode(button.callback_data).length).toBeLessThanOrEqual(64);
+      if (screen.text.includes('Move-out saved')) {
+        expect(screen.text).toContain('Tenancy rec');
+        expect(screen.text).toContain('Room rec');
+      }
       if (screen.text.includes('Payment recorded')) expect(screen.text).toContain('Receipt rec');
     }
     expect(errors).toEqual([]);

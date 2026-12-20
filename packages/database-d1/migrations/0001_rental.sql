@@ -113,6 +113,12 @@ CREATE TRIGGER check_total BEFORE UPDATE OF paid_cents ON charges
 WHEN NEW.paid_cents <> (SELECT coalesce(sum(amount_cents),0) FROM payments WHERE charge_id=NEW.id) BEGIN
   SELECT RAISE(ABORT,'receipt total mismatch');
 END;
+CREATE TRIGGER fixed_receipt_owner BEFORE UPDATE OF tenant_id ON tenancies
+WHEN NEW.tenant_id IS NOT OLD.tenant_id AND EXISTS (
+  SELECT 1 FROM charges WHERE tenancy_id=OLD.id AND paid_cents>0
+) BEGIN
+  SELECT RAISE(ABORT,'immutable receipt owner');
+END;
 CREATE TRIGGER fixed_owner BEFORE UPDATE OF tenancy_id ON charges WHEN OLD.tenancy_id <> NEW.tenancy_id BEGIN
   SELECT RAISE(ABORT,'immutable bill owner');
 END;

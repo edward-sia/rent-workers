@@ -197,7 +197,7 @@ export function createBot(env: Env, startedAt?: number): Bot {
     const tenancyLabel = selected?.Label ?? tenancyId;
     let tenantId: string | undefined;
     let tenantName: string | undefined;
-    if (env.RENT_CHANGES_TABLE_ID) {
+    if (env.rentalStore || env.RENT_CHANGES_TABLE_ID) {
       const links = selected?.Tenant;
       tenantId = links?.length === 1 ? links[0] : undefined;
       if (tenantId && /^rec[A-Za-z0-9_-]+$/.test(tenantId)) {
@@ -370,7 +370,7 @@ export function createBot(env: Env, startedAt?: number): Bot {
     const expected = JSON.stringify([session.chargeId, session.chargeLabel, session.chargeBalance, session.tenancyId]);
     let current = expected;
     let linkedName: string | undefined;
-    if (env.RENT_CHANGES_TABLE_ID) {
+    if (env.rentalStore || env.RENT_CHANGES_TABLE_ID) {
       try {
         const chargeId = session.chargeId;
         const tenancyId = session.tenancyId;

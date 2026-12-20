@@ -129,7 +129,7 @@ export async function startMoveInForRoom(
   const validSource = handoff
     ? session.flow === 'portfolio' && ctx.chat?.type === 'private' && session.privateChatId === ctx.chat.id
       && session.portfolio?.propertyId && session.portfolio.roomId === roomId
-      && env.PORTFOLIO_ENABLED === 'true' && env.PROPERTIES_TABLE_ID
+      && env.PORTFOLIO_ENABLED === 'true' && (env.rentalStore || env.PROPERTIES_TABLE_ID)
     : session.flow !== 'portfolio' && session.privateChatId === undefined;
   if (session.step === 'saving' || !validSource) {
     await ctx.reply(EXPIRED);
@@ -139,7 +139,7 @@ export async function startMoveInForRoom(
   let room = listed;
   let roomPropertyId: string | undefined;
   try {
-    if (env.PROPERTIES_TABLE_ID) {
+    if ((env.rentalStore || env.PROPERTIES_TABLE_ID)) {
       const current = available(await boundedRead(ctx, () => readRooms(ctx, env)), roomId);
       if (!current || (handoff && current.property.id !== session.portfolio?.propertyId)) {
         await ctx.reply(UNAVAILABLE);
@@ -234,7 +234,7 @@ async function prepare(ctx: Context, env: Env, session: WizardSession) {
     return null;
   };
   if (!moveIn) return reject(EXPIRED);
-  if (!env.PROPERTIES_TABLE_ID) {
+  if (!(env.rentalStore || env.PROPERTIES_TABLE_ID)) {
     if (session.roomPropertyId || session.privateChatId !== undefined) return reject(EXPIRED);
     return { session, moveIn, plan: planFor(moveIn) };
   }
@@ -406,7 +406,7 @@ export function registerMoveIn(bot: Bot, env: Env): void {
 
     let rooms;
     try {
-      if (env.PROPERTIES_TABLE_ID) {
+      if ((env.rentalStore || env.PROPERTIES_TABLE_ID)) {
         const data = await boundedRead(ctx, () => readRooms(ctx, env));
         rooms = data.rooms.flatMap(room => {
           const choice = available(data, room.id);
@@ -570,7 +570,7 @@ export function registerMoveIn(bot: Bot, env: Env): void {
       return;
     }
     const creates = 1 + Number(!moveIn.tenantId) + plan.length + Number(moveIn.bond > 0);
-    if (env.PROPERTIES_TABLE_ID && !fitsSave(ctx, creates, Number(!moveIn.keepStatus))) {
+    if ((env.rentalStore || env.PROPERTIES_TABLE_ID) && !fitsSave(ctx, creates, Number(!moveIn.keepStatus))) {
       await ctx.reply(SLOW);
       return;
     }

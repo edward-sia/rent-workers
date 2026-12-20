@@ -523,7 +523,7 @@ function fresh(): PortfolioState {
   return { screen: 'home', nonce: '', page: 0, buttons: [], lastUpdate: 0 };
 }
 export function portfolioEnabled(env: Env) {
-  return env.PORTFOLIO_ENABLED === 'true' && !!env.PROPERTIES_TABLE_ID && !!env.RENT_CHANGES_TABLE_ID;
+  return env.PORTFOLIO_ENABLED === 'true' && (!!env.rentalStore || (!!env.PROPERTIES_TABLE_ID && !!env.RENT_CHANGES_TABLE_ID));
 }
 
 async function interact(ctx: Context, env: Env, session: WizardSession, kind: 'open' | 'tap' | 'text') {

@@ -65,3 +65,15 @@ it('never allows a manually edited payment rollup to disagree with the receipts'
   ).rejects.toThrow();
   expect(await sql("SELECT paid_cents FROM charges WHERE id='recBill1M9'").first('paid_cents')).toBe(70000);
 });
+
+it('D01 cannot silently transfer a receipt to a different renter with an identical name', async () => {
+  await migrate();
+  await seed();
+  await sql("UPDATE tenants SET name='Demo'").run();
+  for (const id of ['recPerson2', null]) {
+    await expect(sql("UPDATE tenancies SET tenant_id=? WHERE id='recLease1'", id).run()).rejects.toThrow();
+  }
+  const owner = await sql(`SELECT tenant_id FROM payments p JOIN charges c ON p.charge_id=c.id
+    JOIN tenancies t ON c.tenancy_id=t.id WHERE p.id='recReceipt1'`).first('tenant_id');
+  expect(owner).toBe('recPerson1');
+});

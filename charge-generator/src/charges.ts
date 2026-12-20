@@ -44,8 +44,12 @@ export async function generateCharges(
       created.push(`tenancy ${tenancyId} → charge ${result.ids[0]} due ${dueDate}`);
     } else {
       const reason = summarizeAirtableFailure(result.error);
-      errors.push(`tenancy ${tenancyId}: ${env.rentalStore ? 'Database' : 'Airtable'} create failed${reason ? ` (${reason})` : ''}`);
-      console.error(`[charge error] period=${period} tenancy=${tenancyId} status=${reason ?? 'failed'}`);
+      const uncertain = env.rentalStore && result.status === 'unknown';
+      const failure = uncertain
+        ? 'Database save uncertain. Check existing bills before retrying.'
+        : `${env.rentalStore ? 'Database' : 'Airtable'} create failed${reason ? ` (${reason})` : ''}`;
+      errors.push(`tenancy ${tenancyId}: ${failure}`);
+      console.error(`[charge error] period=${period} tenancy=${tenancyId} status=${uncertain ? 'uncertain' : reason ?? 'failed'}`);
     }
   }
 
