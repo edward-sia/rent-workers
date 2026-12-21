@@ -74,3 +74,5 @@ When changing behavior, config, secrets, file layout, commands, or operational s
 - Errors: https://developers.cloudflare.com/workers/observability/errors/
 
 For limits and quotas, retrieve the relevant product `/platform/limits/` page.
+
+The local D1 rehearsal uses the same generation preview with a set-based insert and per-tenancy results. Keep the default Airtable per-bill error reporting and the known overlap check intact. See [local verification](../packages/database-d1/README.md).

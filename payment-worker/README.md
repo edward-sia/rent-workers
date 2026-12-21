@@ -314,6 +314,8 @@ npm run build
 
 ## Testing
 
+The local D1 walkthrough passes a store factory directly to the bot and uses record references. Preserve the existing Airtable links and recovery wording for deployed Workers. Never select a backend from a Telegram update. See [local D1 tests and limits](../packages/database-d1/README.md).
+
 `financial-parity.test.ts` and `history-scale.test.ts` exercise payment links, webhook replays, balances and long histories. See the [offline regression matrix](../docs/regression-coverage.md).
 
 Test coverage includes:

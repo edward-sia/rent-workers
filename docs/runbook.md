@@ -4,13 +4,19 @@ Operational notes for the productionized Workers.
 
 ## Rental data access
 
-Airtable remains the only backend. There are no new bindings, secrets, commands or migration steps. Each Telegram update and billing run has its own [rental store](../packages/database/src/store.ts). For a missing record inspect the [adapter's projections and filters](../packages/database-airtable/src/store.ts). For an interrupted operation inspect the [write order and verification checks](../packages/database-airtable/src/writes.ts).
+Airtable remains the only deployed backend. There are no new bindings, secrets, commands or migration steps. Each Telegram update and billing run has its own [rental store](../packages/database/src/store.ts). For a missing record inspect the [adapter's projections and filters](../packages/database-airtable/src/store.ts). For an interrupted operation inspect the [write order and verification checks](../packages/database-airtable/src/writes.ts).
 
 A committed save returns the verified record IDs in order and the affected amounts where representable in whole cents. A changed review is a conflict. A definite rejection before the first save leaves the operation unchanged. An ambiguous response can mean the request committed. A partial result identifies only the verified prefix, so check the next record too. Existing ConfirmLock claims, manual verification and retry limits still apply. The store does not add transaction guarantees across Airtable calls.
 
 **Existing move-in and move-out limitation.** If a request times out or an earlier PATCH may have applied before a later rejection, verify the tenancy end date and room status in Airtable before retrying. The store tracks that uncertainty. The current Telegram messages can still describe a final 4xx response as a rejection even when the first update may have succeeded.
 
 Run `npm test -- store-contract.test.ts` to exercise these contracts offline. The [billing preview](../packages/database/src/generation.ts) uses the scheduled time and performs reads only. The authenticated `/run` route still saves charges and posts a summary.
+
+## Local D1 rehearsal
+
+Run `npm test -- packages/database-d1 store-contract.test.ts d1-recovery.test.ts` and `npm run test:walkthrough`. The [mapping, safety checks and measured budgets](../packages/database-d1/README.md) describe the disposable Vitest database. Run from the repository root without live credentials. The D1 walkthrough injects a fresh store for each update and uses local storage, synthetic records and intercepted Telegram and Discord requests. The Airtable walkthrough remains offline. No environment setup, remote migration or release is needed.
+
+A D1 conflict leaves the logical save unapplied. A missing acknowledgement requires checking the saved records before retrying. A D1 reference is an ID, not an Airtable URL. These behaviours are local only. Do not use the live generator to verify this test path.
 
 ## Offline regression checks
 

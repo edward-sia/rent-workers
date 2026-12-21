@@ -176,6 +176,8 @@ Discord summaries and Cloudflare logs are intentionally minimized. They include 
 
 ## Testing
 
+The local D1 rehearsal uses the same generation preview with a set-based insert and per-tenancy results. Keep the default Airtable per-bill error reporting and the known overlap check intact. See [local D1 tests and limits](../packages/database-d1/README.md).
+
 `billing-race.test.ts` exercises overlapping cron and manual runs plus sequential retries after a failed Discord notification. See the [offline regression matrix](../docs/regression-coverage.md).
 
 Unit tests cover:

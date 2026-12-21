@@ -55,7 +55,7 @@ function cents(value: number | undefined): number {
   return Math.round(value * 100);
 }
 
-export function portfolioData(store: RentalStore) {
+export function portfolioData(store: RentalStore, local = false) {
   const today = melbourneDateISO(), utc = new Date().toISOString().slice(0, 10);
   const { properties, rooms, tenancies, renters, charges, changes, payments } = store.readPortfolio(today);
   async function room(s: PortfolioState) {
@@ -116,6 +116,7 @@ export function portfolioData(store: RentalStore) {
   }
   return {
     store,
+    local,
     today,
     utc,
     properties,
@@ -264,10 +265,16 @@ export async function propertyReview(data: Data, s: PortfolioState): Promise<Rev
   }
 }
 
-export async function writeReviewed(review: Review, state: ReviewState) {
+export async function writeReviewed(review: Review, state: ReviewState, local: boolean) {
   const result = await review.save(state);
   const done = result.ids;
   if (result.status === 'committed') return { ok: true as const, done };
+  if (local) {
+    const message = result.status === 'unknown'
+      ? `Save status uncertain. Check the rental records before retrying. Reference ${state.operationId}.`
+      : 'Nothing was saved. Open /portfolio to review the records again.';
+    return { ok: false as const, message };
+  }
   const step = review.steps[done.length]!;
   logAirtableFailure('portfolio', step.label, result.error);
   const message = [

@@ -26,8 +26,8 @@ import type { Env, WizardSession, WizardStep } from './types';
 
 const PAY_EXPIRED = '❌ Session expired. Use /pay to start again.';
 /** Plain text. */
-const PAY_SAVING =
-  '⏳ This payment is already being saved, or the save has finished. Check Airtable before you try again.';
+const paySaving = (env: Env) =>
+  `⏳ This payment is already being saved, or the save has finished. Check ${env.rentalStore ? 'the receipts' : 'Airtable'} before you try again.`;
 const METHOD_CASH = 'Cash';
 const METHOD_BANK_TRANSFER = 'Bank Transfer';
 const HELP_TEXT =
@@ -197,14 +197,14 @@ export function createBot(env: Env, startedAt?: number): Bot {
     const tenancyLabel = selected?.Label ?? tenancyId;
     let tenantId: string | undefined;
     let tenantName: string | undefined;
-    if (env.RENT_CHANGES_TABLE_ID) {
+    if (env.rentalStore || env.RENT_CHANGES_TABLE_ID) {
       const links = selected?.Tenant;
       tenantId = links?.length === 1 ? links[0] : undefined;
       if (tenantId && /^rec[A-Za-z0-9_-]+$/.test(tenantId)) {
         tenantName = await store.getTenantName(tenantId);
       }
       if (!tenantName) {
-        await ctx.reply('Check the linked tenant in Airtable before using /pay.');
+        await ctx.reply(env.rentalStore ? 'Check the linked tenant before using /pay.' : 'Check the linked tenant in Airtable before using /pay.');
         return;
       }
     }
@@ -350,12 +350,12 @@ export function createBot(env: Env, startedAt?: number): Bot {
     // screen, and it must not save the current payment or clear the current session.
     const ours = opId !== undefined && session.flow === 'pay' && session.opId === opId;
     if (ours && session.step === 'saving') {
-      await ctx.editMessageText(PAY_SAVING);
+      await ctx.editMessageText(paySaving(env));
       return;
     }
     if (!opId || !ours || session.step !== 'confirm') {
       // A redelivered Confirm must not overwrite the original receipt or uncertainty warning.
-      await ctx.reply('Session expired. Check Airtable before starting another /pay.');
+      await ctx.reply(env.rentalStore ? 'Session expired. Check the receipts before starting another /pay.' : 'Session expired. Check Airtable before starting another /pay.');
       return;
     }
     if (!session.chargeId || !isPaymentAmount(session.amount) || !session.method || !session.date) {
@@ -370,7 +370,7 @@ export function createBot(env: Env, startedAt?: number): Bot {
     const expected = JSON.stringify([session.chargeId, session.chargeLabel, session.chargeBalance, session.tenancyId]);
     let current = expected;
     let linkedName: string | undefined;
-    if (env.RENT_CHANGES_TABLE_ID) {
+    if (env.rentalStore || env.RENT_CHANGES_TABLE_ID) {
       try {
         const chargeId = session.chargeId;
         const tenancyId = session.tenancyId;
@@ -399,13 +399,13 @@ export function createBot(env: Env, startedAt?: number): Bot {
         if (!linkedName || !fitsSave(ctx, 1, 0)) throw Error('Cannot verify payment');
       } catch (error) {
         logAirtableFailure('pay', 'verify payment', error);
-        await ctx.reply('Could not verify this payment. Nothing was saved. Check Airtable or try Confirm again.');
+        await ctx.reply(env.rentalStore ? 'Could not verify this payment. Nothing was saved. Check the bill and try again.' : 'Could not verify this payment. Nothing was saved. Check Airtable or try Confirm again.');
         return;
       }
     }
 
     // Only one tap per operation gets past this, even when two arrive at once.
-    if (!(await claimSave(ctx, env, opId, 'pay', PAY_SAVING))) return;
+    if (!(await claimSave(ctx, env, opId, 'pay', paySaving(env)))) return;
     await setSession(userId, { ...session, step: 'saving' }, env.SESSION_KV);
 
     const namePart = linkedName ?? session.tenancyLabel?.split(' ').slice(1).join(' ')
@@ -416,12 +416,21 @@ export function createBot(env: Env, startedAt?: number): Bot {
     const amountCents = Number(session.amount.toFixed(2).replace('.', ''));
     const result = await store.recordPayment({
       operationId: opId, expected, current, chargeId: session.chargeId,
+      expectedBalanceCents: session.chargeBalance === undefined ? undefined : Number(session.chargeBalance.toFixed(2).replace('.', '')),
       label, amountCents, paidDate: session.date,
       method: session.method, notes: `Recorded via payment-bot on ${new Date().toLocaleString()}`,
     });
     if (result.status !== 'committed') {
       logAirtableFailure('pay', 'create Payments', result.error);
       const status = httpStatusOf(result.error);
+      if (env.rentalStore) {
+        const message = result.status === 'unknown'
+          ? `Payment status uncertain. Check the receipts before retrying. Reference ${opId}.`
+          : 'The payment could not be applied. Nothing was saved. Review the bill with /pay.';
+        await showPaymentResult(ctx, message);
+        await clearSession(userId, env.SESSION_KV);
+        return;
+      }
       const message = result.status === 'unchanged'
         ? `❌ Failed to save payment: ${status}. Check Worker logs.`
         : `⚠️ Payment status uncertain (${status}). This payment may have been saved.\n\n` +
@@ -442,7 +451,7 @@ export function createBot(env: Env, startedAt?: number): Bot {
       `💰 ${escapeTelegramMarkdown(formatAUD(session.amount))} — ${escapeTelegramMarkdown(session.method)}\n` +
       `📅 ${escapeTelegramMarkdown(session.date)}\n` +
       `📊 Charge outstanding after: *${escapeTelegramMarkdown(formatAUD(remaining))}*\n\n` +
-      `🔗 [View in Airtable](${escapeTelegramMarkdownUrl(airtableUrl)})`,
+      (env.rentalStore ? `Receipt ${result.ids[0]}` : `🔗 [View in Airtable](${escapeTelegramMarkdownUrl(airtableUrl)})`),
       true,
     );
     await clearSession(userId, env.SESSION_KV);
@@ -452,7 +461,7 @@ export function createBot(env: Env, startedAt?: number): Bot {
     await ctx.answerCallbackQuery();
     const session = await getSession(ctx.from!.id, env.SESSION_KV);
     if (session.step === 'saving') {
-      await ctx.editMessageText(session.flow === 'pay' ? PAY_SAVING : PAY_EXPIRED);
+      await ctx.editMessageText(session.flow === 'pay' ? paySaving(env) : PAY_EXPIRED);
       return;
     }
     // An old payment's Cancel must not clear a move-in or move-out.

@@ -1,6 +1,7 @@
-import { defineWorkersProject } from '@cloudflare/vitest-pool-workers/config';
+import { fileURLToPath } from 'node:url';
+import { defineWorkersProject, readD1Migrations } from '@cloudflare/vitest-pool-workers/config';
 
-export default defineWorkersProject({
+export default defineWorkersProject(async () => ({
   test: {
     name: 'payment-worker-integration',
     include: ['test/integration/**/*.test.ts'],
@@ -11,9 +12,11 @@ export default defineWorkersProject({
         miniflare: {
           compatibilityDate: '2026-04-26',
           compatibilityFlags: ['nodejs_compat'],
+          d1Databases: ['LOCAL_RENT'],
           kvNamespaces: ['SESSION_KV'],
           durableObjects: { CONFIRM_LOCK: 'ConfirmLock' },
           bindings: {
+            MIGRATIONS: await readD1Migrations(fileURLToPath(new URL('../packages/database-d1/migrations/', import.meta.url))),
             TELEGRAM_BOT_TOKEN: 'test:bot:token',
             TELEGRAM_WEBHOOK_SECRET: 'a'.repeat(32),
             AIRTABLE_TOKEN: 'test-token',
@@ -24,4 +27,4 @@ export default defineWorkersProject({
       },
     },
   },
-});
+}));
