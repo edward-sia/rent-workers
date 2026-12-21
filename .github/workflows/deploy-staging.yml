@@ -13,6 +13,9 @@ on:
       generation:
         description: Expected paused generation for an update, or 0 for first activation
         type: string
+      replace:
+        description: Only for recovery, exact failed reservation SHA to supersede
+        type: string
       confirmation:
         description: For activate or update, enter staging-maintenance after draining both Workers
         type: string
@@ -45,6 +48,7 @@ jobs:
         env:
           MODE: ${{ inputs.mode || 'auto' }}
           EXPECTED_GENERATION: ${{ inputs.generation }}
+          REPLACE_RELEASE: ${{ inputs.replace }}
           CONFIRMATION: ${{ inputs.confirmation }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

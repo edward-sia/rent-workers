@@ -25,7 +25,15 @@ const generation = z.number().int().nonnegative().safe();
 const controls = z.union([
   z.object({ action: z.enum(['init', 'pause', 'resume', 'complete']), generation }).strict(),
   z
-    .object({ action: z.literal('reserve'), generation, release: z.string().regex(/^[a-f0-9]{40}$/) })
+    .object({
+      action: z.literal('reserve'),
+      generation,
+      release: z.string().regex(/^[a-f0-9]{40}$/),
+      replace: z
+        .string()
+        .regex(/^[a-f0-9]{40}$/)
+        .optional(),
+    })
     .strict(),
   z.object({ action: z.literal('select'), generation, backend: z.enum(['airtable', 'd1']) }).strict(),
   z
@@ -65,6 +73,7 @@ async function verifyPair(env: Config, target: string) {
     version: z.string().min(1),
     release: z.literal(local.release),
     manifest: z.literal(local.manifest),
+    database: z.literal(local.database),
     selector: z.literal(local.selector),
     generation: z.literal(local.generation),
     backend: z.literal(local.backend),
@@ -153,6 +162,13 @@ export default {
         'bot',
         (ticket, observe) => dispatch(update, env, ticket, observe, started),
         update.update_id,
+        async () => {
+          const api = createBot(env).api;
+          const text = 'Staging is paused. This request was not processed. Start again after maintenance.';
+          const chat = update.message?.chat ?? update.callback_query?.message?.chat;
+          if (chat) await api.sendMessage(chat.id, text);
+          else if (update.callback_query) await api.answerCallbackQuery(update.callback_query.id, { text });
+        },
       );
       return new Response('OK');
     } catch {

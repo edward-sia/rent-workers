@@ -11,6 +11,9 @@ export type Command = {
   update?: number;
   token?: string;
   uncertain?: boolean;
+  dataset?: string;
+  replace?: string;
+  notifyWhenPaused?: boolean;
 };
 export type Status = {
   backend: Backend;
@@ -21,6 +24,7 @@ export type Status = {
   active: number;
   uncertain: number;
   duplicate?: boolean;
+  declined?: boolean;
   token?: string;
 };
 export interface Staging {
@@ -30,6 +34,7 @@ export interface Staging {
   RENT_CONTROL_TOKEN: string;
   RENT_RELEASE: string;
   RENT_MANIFEST: string;
+  RENT_D1_ID: string;
   APP_VERSION: { id: string };
 }
 
@@ -38,6 +43,8 @@ export function selector(env: Staging) {
   if (
     env.AIRTABLE_BASE_ID !== 'appzRYFa1yW5pQDEW' ||
     !env.RENT_DB ||
+    !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(env.RENT_D1_ID) ||
+    env.RENT_D1_ID === '00000000-0000-0000-0000-000000000000' ||
     !env.APP_VERSION?.id ||
     !/^[a-f0-9]{40}$/.test(env.RENT_RELEASE) ||
     !/^[a-f0-9]{64}$/.test(env.RENT_MANIFEST) ||
@@ -49,7 +56,7 @@ export function selector(env: Staging) {
   const owner = env.RENT_SELECTOR.get(id) as unknown as { command(input: Command): Promise<Status | null> };
   return {
     async command(input: Command) {
-      const result = await owner.command(input);
+      const result = await owner.command({ ...input, dataset: env.RENT_D1_ID + ':' + env.RENT_MANIFEST });
       if (!result) throw Error('Admission or control denied');
       return result;
     },
@@ -79,9 +86,21 @@ export async function admission<T>(
   role: Role,
   run: (ticket: Status, observe: (result: SaveResult) => void) => Promise<T>,
   update?: number,
+  notifyPaused?: () => Promise<void>,
 ) {
   const owner = selector(env);
-  const ticket = await owner.command({ action: 'begin', role, release: env.RENT_RELEASE, update });
+  const ticket = await owner.command({
+    action: 'begin',
+    role,
+    release: env.RENT_RELEASE,
+    update,
+    notifyWhenPaused: !!notifyPaused,
+  });
+  if (ticket.declined && notifyPaused) {
+    await notifyPaused();
+    await owner.command({ action: 'notified', update });
+    return;
+  }
   if (ticket.duplicate) return;
   const { token, backend } = ticket;
   if (
@@ -125,6 +144,7 @@ export async function identity(env: Staging, backend: string) {
     version: env.APP_VERSION.id,
     release: env.RENT_RELEASE,
     manifest: env.RENT_MANIFEST,
+    database: env.RENT_D1_ID,
     selector: env.RENT_SELECTOR.idFromName('staging-rent').toString(),
     generation: state.generation,
     backend: state.backend,

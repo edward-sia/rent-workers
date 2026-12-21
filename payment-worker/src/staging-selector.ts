@@ -7,6 +7,7 @@ type State = {
   backend: Backend;
   release: string;
   deployment?: string;
+  dataset?: string;
   paused: boolean;
   opened: number;
   claims: Partial<Record<'bot' | 'billing', Claim>>;
@@ -56,7 +57,9 @@ export class StagingSelector extends DurableObject {
     const sql = storage.sql;
     return storage.transactionSync(() => {
       sql.exec('CREATE TABLE IF NOT EXISTS selection(id INTEGER PRIMARY KEY, state TEXT NOT NULL)');
-      sql.exec('CREATE TABLE IF NOT EXISTS updates(id INTEGER PRIMARY KEY)');
+      sql.exec(
+        'CREATE TABLE IF NOT EXISTS updates(id INTEGER PRIMARY KEY, declined INTEGER NOT NULL DEFAULT 0)',
+      );
       const [row] = sql.exec<{ state: string }>('SELECT state FROM selection WHERE id=1');
       const state: State = row ? JSON.parse(row.state) : empty();
       const save = () => sql.exec('INSERT OR REPLACE INTO selection VALUES(1,?)', JSON.stringify(state));
@@ -64,20 +67,34 @@ export class StagingSelector extends DurableObject {
       if (action === 'status') return status(state);
       const previous = state.backend;
       const busy = Object.keys(state.claims).length > 0;
+      if (action === 'notified') {
+        if (update === undefined) throw Error('Missing update');
+        sql.exec('UPDATE updates SET declined=0 WHERE id=?', update);
+        return status(state);
+      }
       if (action === 'begin') {
+        if (role === 'bot') {
+          if (update === undefined || !Number.isSafeInteger(update) || update < 0)
+            throw Error('Invalid update');
+          const [seen] = sql.exec<{ declined: number }>('SELECT declined FROM updates WHERE id=?', update);
+          if (seen)
+            return seen.declined
+              ? { ...status(state), declined: true }
+              : { ...status(state), duplicate: true };
+          if (state.paused && input.notifyWhenPaused) {
+            sql.exec('INSERT INTO updates VALUES(?,1)', update);
+            return { ...status(state), declined: true };
+          }
+          sql.exec('INSERT INTO updates(id) VALUES(?)', update);
+        }
         if (
           !state.generation ||
           state.paused ||
           state.release !== release ||
+          state.dataset !== input.dataset ||
           (role !== 'bot' && role !== 'billing')
         )
           throw Error('Closed');
-        if (role === 'bot') {
-          if (update === undefined || !Number.isSafeInteger(update) || update < 0)
-            throw Error('Invalid update');
-          if (!sql.exec('INSERT OR IGNORE INTO updates VALUES(?)', update).rowsWritten)
-            return { ...status(state), duplicate: true };
-        }
         if (state.claims[role]) throw Error('Busy');
         const ticket = crypto.randomUUID();
         state.claims[role] = { token: ticket, uncertain: false };
@@ -99,6 +116,14 @@ export class StagingSelector extends DurableObject {
         if (!state.paused || generation !== state.generation) throw Error('Inspect while paused');
         delete state.claims[key];
       } else {
+        if (
+          !input.dataset ||
+          (state.generation &&
+            input.dataset !== state.dataset &&
+            !(action === 'complete' && state.backend === 'airtable') &&
+            action !== 'reserve')
+        )
+          throw Error('Dataset change blocked');
         if (generation !== state.generation || !release) throw Error('Stale control');
         if (state.deployment && action !== 'complete' && action !== 'reserve') throw Error('Deploying');
         switch (action) {
@@ -107,7 +132,9 @@ export class StagingSelector extends DurableObject {
               !state.paused ||
               !state.generation ||
               busy ||
-              (state.deployment && state.deployment !== release)
+              (input.replace
+                ? state.deployment !== input.replace
+                : state.deployment && state.deployment !== release)
             )
               throw Error('Cannot deploy');
             state.deployment = release;
@@ -115,10 +142,12 @@ export class StagingSelector extends DurableObject {
           case 'complete':
             if (!state.paused || state.deployment !== release || busy) throw Error('Unexpected deployment');
             state.release = release;
+            state.dataset = input.dataset;
             delete state.deployment;
             break;
           case 'init':
             if (state.generation) throw Error('Already initialized');
+            state.dataset = input.dataset;
             state.generation = 1;
             state.release = release;
             break;

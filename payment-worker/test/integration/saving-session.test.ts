@@ -128,7 +128,7 @@ it.each(['airtable','d1'])('T09 protects all saving flows and picker entry point
   const release='a'.repeat(40);
   const config={
     ...testEnv,RENT_SELECTOR:(env as unknown as {TEST_SELECTOR:Staging['RENT_SELECTOR']}).TEST_SELECTOR,
-    RENT_CONTROL_TOKEN:'q'.repeat(36),RENT_RELEASE:release,RENT_MANIFEST:'b'.repeat(64),
+    RENT_CONTROL_TOKEN:'q'.repeat(36),RENT_RELEASE:release,RENT_D1_ID:'12345678-1234-4123-8123-123456789abc', RENT_MANIFEST:'b'.repeat(64),
     RENT_BOT_URL:'https://payment-bot-staging.demo.workers.dev',APP_VERSION:{id:'test'},
     AIRTABLE_BASE_ID:'appzRYFa1yW5pQDEW',
     RENT_DB:{prepare(sql:string){

@@ -87,7 +87,7 @@ Set these values in the staging GitHub Environment only.
 
 Stop edits, imports, manual runs and Telegram input. Avoid the scheduled run. Verify earlier saves and billing are finished and the Telegram queue is empty. Dispatch from reviewed main with the desired mode, the expected generation (0 for activation) and confirmation `staging-maintenance`. The workflow checks both versions and health. Use the [runbook](runbook.md#staging-database-switch) to inspect and resume separately.
 
-For an interrupted update, inspect both deployments and the reservation. Retry the same reviewed revision with `update` and the current paused generation. An incomplete first installation uses generation 0. Preserve any pending Telegram updates. Do not deploy a single Worker or change bindings manually to bypass the hold. Investigate unexpected state before retrying.
+For an interrupted update, inspect both deployments and the reservation. Retry the same reviewed revision with `update` and the current paused generation. An incomplete first installation uses generation 0. To deploy a corrected revision instead of retrying a broken one, enter the exact outstanding 40-character reservation SHA in `replace`. Only a paused, drained pair accepts that replacement. Switch back to A before changing the D1 database or manifest. Preserve any pending Telegram updates. Do not deploy a single Worker or change bindings manually to bypass the hold. Investigate unexpected state before retrying.
 
 ## Local Verification
 

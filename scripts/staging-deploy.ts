@@ -74,7 +74,7 @@ const version = async (name: string) => {
   return versions[0]!.version_id;
 };
 
-async function main() {
+export async function deployStaging() {
   requireSafe(env.GITHUB_ACTIONS === 'true' && env.GITHUB_REF === 'refs/heads/main');
   const release = z
     .string()
@@ -123,7 +123,9 @@ async function main() {
       z.string()
         .regex(/^[a-f0-9]{64}$/)
         .parse(env.RENT_MANIFEST);
-      await queue();
+      const recoveringMaintenance =
+        mode === 'update' && generation === 0 && initial[0]!.some((b) => b.name === 'RENT_MAINTENANCE');
+      if (!recoveringMaintenance) await queue();
       writeFileSync(secret, JSON.stringify({ RENT_CONTROL_TOKEN: token }), { mode: 0o600 });
       for (const path of ['payment-worker/wrangler.toml', 'charge-generator/wrangler.jsonc']) {
         const config = readFileSync(path, 'utf8');
@@ -134,11 +136,16 @@ async function main() {
       if (mode === 'activate') {
         requireSafe(generation === 0);
         for (const name of [consumer, owner]) publish(name, 'airtable', ['--var', 'RENT_MAINTENANCE:1']);
-        await queue();
       } else if (initial[0]!.some((b) => b.name === 'RENT_SELECTOR')) {
         const state = await control();
         requireSafe(state.paused && state.active === 0 && state.generation === generation);
-        if (generation > 0) await control({ action: 'reserve', generation, release });
+        requireSafe(state.backend === 'airtable' || state.backend === 'd1');
+        if (state.backend === 'd1') requireSafe(state.dataset === id + ':' + env.RENT_MANIFEST);
+        if (generation > 0) {
+          const replace = env.REPLACE_RELEASE || undefined;
+          if (replace) requireSafe(state.deployment === replace);
+          await control({ action: 'reserve', generation, release, replace });
+        }
       } else {
         requireSafe(generation === 0 && initial[1]!.some((b) => b.name === 'RENT_MAINTENANCE'));
       }
@@ -153,6 +160,8 @@ async function main() {
               'RENT_RELEASE:' + release,
               '--var',
               'RENT_MANIFEST:' + env.RENT_MANIFEST,
+              '--var',
+              'RENT_D1_ID:' + env.RENT_D1_ID,
               '--var',
               'RENT_BOT_URL:' + bot.origin,
               '--secrets-file',
@@ -216,7 +225,7 @@ function publish(name: string, environment: string, args: string[]) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
-  main().catch(() => {
+  deployStaging().catch(() => {
     console.error('Staging stopped. Inspect deployment state before retrying.');
     process.exitCode = 1;
   });

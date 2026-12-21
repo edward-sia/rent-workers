@@ -92,6 +92,7 @@ it('T01–T03 T06 T09 T10 M07 M09 switches two built Workers, drains the queue a
       bindings: {
         AIRTABLE_BASE_ID: stagingBase,
         AIRTABLE_TOKEN: 'test',
+        RENT_D1_ID: '12345678-1234-4123-8123-123456789abc',
         RENT_MANIFEST: snapshot.checksum,
         RENT_CONTROL_TOKEN: secret,
         RENT_RELEASE: release,
@@ -206,6 +207,7 @@ it('T01–T03 T06 T09 T10 M07 M09 switches two built Workers, drains the queue a
         body: JSON.stringify({ ...update, update_id: id }),
       });
       expect(res.status, input).toBe(200);
+      if (pending) pending--;
       return replies.at(-1)!;
     };
     const button = (part: string) => {
@@ -229,7 +231,8 @@ it('T01–T03 T06 T09 T10 M07 M09 switches two built Workers, drains the queue a
     await change('init', 0);
     pending = 1;
     expect((await control({ action: 'resume', generation: 1 })).ok).toBe(false);
-    pending = 0;
+    expect((await send('/pay')).text).toMatch(/paused/i);
+    expect(airReads).toBe(0);
     await change('resume', 1);
     const stale = await review();
     await gen();

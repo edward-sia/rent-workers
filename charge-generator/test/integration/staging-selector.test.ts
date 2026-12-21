@@ -18,6 +18,7 @@ function fixture(backend = 'airtable') {
 		...(env as Env),
 		AIRTABLE_BASE_ID: 'appzRYFa1yW5pQDEW',
 		RENT_RELEASE: 'a'.repeat(40),
+		RENT_D1_ID: '12345678-1234-4123-8123-123456789abc',
 		RENT_MANIFEST: 'b'.repeat(64),
 		RENT_CONTROL_TOKEN: 'c'.repeat(40),
 		APP_VERSION: { id: 'gen-version' },

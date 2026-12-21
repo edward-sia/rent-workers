@@ -15,6 +15,7 @@ const config = {
   RENT_SELECTOR: (env as unknown as { TEST_SELECTOR: Staging['RENT_SELECTOR'] }).TEST_SELECTOR,
   RENT_DB: (env as unknown as { LOCAL_RENT: D1Database }).LOCAL_RENT,
   RENT_RELEASE: release,
+  RENT_D1_ID: '12345678-1234-4123-8123-123456789abc',
   RENT_MANIFEST: manifest,
   RENT_CONTROL_TOKEN: 'c'.repeat(40),
   APP_VERSION: { id: 'bot-version' },
@@ -226,4 +227,57 @@ it('T04 rejects a missing selector even for an authenticated staging control', a
     RENT_SELECTOR: undefined,
   } as any);
   expect(result.status).toBe(503);
+});
+
+it('M07 acknowledges duplicate deliveries and expires new input while paused without booking work', async () => {
+  const calls = telegram();
+  await open();
+  const claim = await begin(10);
+  await finish(claim.token!, true);
+  expect((await staging.fetch(webhook(messageUpdate(10, '/pay')), config)).status).toBe(200);
+  expect(calls).not.toHaveBeenCalled();
+  expect((await staging.fetch(webhook(messageUpdate(11, '/pay')), config)).status).toBe(200);
+  expect(messages[0].text).toMatch(/paused/i);
+  expect(await status()).toMatchObject({ active: 1, paused: true });
+  await coordinator().command({ action: 'resolve', generation: 1, token: claim.token });
+  await control('resume', 1);
+  expect((await begin(11)).duplicate).toBe(true);
+});
+
+it('T09 T10 cannot replace B in an active generation or accept its buttons on another dataset', async () => {
+  await open();
+  await switchTo('d1');
+  const replacement = { ...config, RENT_D1_ID: '98765432-1234-4123-8123-123456789abc' };
+  const incoming = selector(replacement);
+  await expect(incoming.command({ action: 'begin', role: 'bot', release, update: 42 })).rejects.toThrow();
+  await control('pause', 2);
+  await control('reserve', 2);
+  await expect(incoming.command({ action: 'complete', generation: 2, release })).rejects.toThrow();
+  expect(await status()).toMatchObject({ generation: 2, backend: 'd1', paused: true });
+  await control('complete', 2);
+  await control('select', 2, 'airtable');
+  await control('reserve', 3);
+  await incoming.command({ action: 'complete', generation: 3, release });
+  await incoming.command({ action: 'resume', generation: 3, release });
+  telegram();
+  await staging.fetch(webhook(callbackUpdate(50, tagButton(2, 'tenancy:rec1'))), replacement);
+  expect(messages[0].text).toMatch(/expired/i);
+});
+
+it('M07 allows only an exact reservation replacement while paused and drained', async () => {
+  await open();
+  await control('pause', 1);
+  const broken = 'e'.repeat(40),
+    fixed = 'd'.repeat(40);
+  await coordinator().command({ action: 'reserve', generation: 1, release: broken });
+  const reserve = { action: 'reserve', generation: 1, release: fixed };
+  await expect(coordinator().command(reserve)).rejects.toThrow();
+  await expect(coordinator().command({ ...reserve, replace: release })).rejects.toThrow();
+  await coordinator().command({ ...reserve, replace: broken });
+  await expect(coordinator().command({ ...reserve, replace: broken })).rejects.toThrow();
+  await expect(
+    coordinator().command({ action: 'complete', generation: 1, release: broken }),
+  ).rejects.toThrow();
+  await coordinator().command({ action: 'complete', generation: 1, release: fixed });
+  expect(await status()).toMatchObject({ release: fixed, paused: true, active: 0 });
 });

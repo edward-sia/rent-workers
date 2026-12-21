@@ -132,7 +132,7 @@ Use HTTPS on the approved staging host. Send the dedicated control token as a Be
 | Reopen | Check both identities and the empty queue again. POST `{"action":"resume","generation":2}` with the returned generation. Start a new Telegram command after the next clock second. |
 | Return | Pause and drain again, select `airtable` with the current generation and resume with the new one. Confirm B is unchanged and A still has its original records. |
 
-Use the actual generation from GET at each step. After first activation the initial state is paused on A at generation 1. Resume A before the first trial. A switch never registers a webhook. Earlier buttons, old typed replies and repeated update IDs cannot initiate a save on another store.
+Use the actual generation from GET at each step. After first activation the initial state is paused on A at generation 1. Resume A before the first trial. A switch never registers a webhook. During a pause, the bot acknowledges duplicates and tells the operator to restart new requests after maintenance. It touches no rental data. Failed notices can retry delivery without running the original command. Earlier buttons, old typed replies and repeated update IDs cannot initiate a save on another store.
 
 If a control response is missing, inspect state before acting. A failed operation may leave an active ticket or pause the pair automatically. Verify the invocation has ended and reconcile its records on the original store. Only after inspection, resolve that specific ticket with `{"action":"resolve","generation":2,"token":"<pending-ticket>","inspected":true}`. Resolution never replays a save or reopens admissions. Check for a payment manually before retrying.
 
