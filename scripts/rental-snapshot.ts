@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { calendarTime, validateBillPeriod, isHistoricalBond } from '@rent/tenancy';
 
-export const stagingBase = 'appzRYFa1yW5pQDEW';
 export const names = [
   'Properties',
   'Tenants',
@@ -13,12 +12,11 @@ export const names = [
   'Rent Changes',
 ] as const;
 export type Name = (typeof names)[number];
-type Kind = 'text' | 'singleLineText' | 'date' | 'cents' | 'day' | 'period' | Name;
+type Kind = 'text' | 'utility' | 'date' | 'cents' | 'day' | 'period' | Name;
 type Entity = {
   table: string;
   fields: Record<string, [string, Kind]>;
   derived: string[];
-  airtableOnly: string[];
   required: string[];
 };
 export const entities: Record<Name, Entity> = {
@@ -27,21 +25,19 @@ export const entities: Record<Name, Entity> = {
     fields: {
       Name: ['name', 'text'],
       'Rental Mode': ['mode', 'text'],
-      Gas: ['gas', 'singleLineText'],
-      Electricity: ['electricity', 'singleLineText'],
-      Internet: ['internet', 'singleLineText'],
-      Water: ['water', 'singleLineText'],
+      Gas: ['gas', 'utility'],
+      Electricity: ['electricity', 'utility'],
+      Internet: ['internet', 'utility'],
+      Water: ['water', 'utility'],
     },
     required: ['Name', 'Rental Mode'],
     derived: ['Rooms'],
-    airtableOnly: ['Council', 'Max Residents', 'Status'],
   },
   Tenants: {
     table: 'tenants',
     fields: { Name: ['name', 'text'], Notes: ['notes', 'text'] },
     required: ['Name'],
     derived: ['Tenancies'],
-    airtableOnly: ['Phone', 'Emergency Contact', 'Languages', 'ID_Documents'],
   },
   Rooms: {
     table: 'rooms',
@@ -53,7 +49,6 @@ export const entities: Record<Name, Entity> = {
     },
     required: ['Code', 'Property'],
     derived: ['Tenancies'],
-    airtableOnly: ['Notes'],
   },
   Tenancies: {
     table: 'tenancies',
@@ -78,7 +73,6 @@ export const entities: Record<Name, Entity> = {
       'Status',
       'Health',
     ],
-    airtableOnly: ['Bond', 'Notes'],
   },
   Charges: {
     table: 'charges',
@@ -92,7 +86,6 @@ export const entities: Record<Name, Entity> = {
     },
     required: ['Label', 'Tenancy', 'Type', 'Amount', 'Due Date'],
     derived: ['Payments', 'Rent Changes', 'Amount Paid', 'Balance', 'Days Overdue', 'Status', 'Health'],
-    airtableOnly: ['Notes'],
   },
   Payments: {
     table: 'payments',
@@ -106,7 +99,6 @@ export const entities: Record<Name, Entity> = {
     },
     required: ['Label', 'Charge', 'Amount'],
     derived: [],
-    airtableOnly: ['Receipt', 'Incoming_Transactions'],
   },
   'Rent Changes': {
     table: 'rent_changes',
@@ -121,9 +113,12 @@ export const entities: Record<Name, Entity> = {
     },
     required: ['Tenancy', 'Type', 'Effective Date', 'Previous Amount', 'New Amount'],
     derived: [],
-    airtableOnly: [],
   },
 };
+
+export function columnNames(name: Name) {
+  return ['id', 'created_at', ...Object.values(entities[name].fields).map(([column]) => column)];
+}
 
 export type Value = string | number | null;
 export type DataRow = Record<string, Value> & { id: string; created_at: string };
@@ -176,7 +171,7 @@ function field(value: unknown, kind: Kind, ids: Record<Name, Set<string>>): Valu
     check(typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 28, 'day');
     return value;
   }
-  if (kind === 'text' || kind === 'singleLineText' || kind === 'date' || kind === 'period') {
+  if (kind === 'text' || kind === 'utility' || kind === 'date' || kind === 'period') {
     check(typeof value === 'string', 'type');
     if (kind === 'date' || kind === 'period') calendarTime(kind === 'date' ? value : value + '-01');
     return value;
@@ -204,11 +199,6 @@ export function normalize(records: Records, asOf: string): Entry[] {
     const entity = entities[name];
     for (const r of records[name]) {
       const row: DataRow = { id: r.id, created_at: r.createdTime };
-      for (const key of Object.keys(r.fields)) {
-        // Older snapshots can still contain these values. Never map them to D1.
-        if (entity.airtableOnly.includes(key)) continue;
-        check(Object.hasOwn(entity.fields, key) || entity.derived.includes(key), 'unexpected field');
-      }
       for (const [key, [column, kind]] of Object.entries(entity.fields)) {
         row[column] = field(r.fields[key], kind, ids);
         if (entity.required.includes(key))

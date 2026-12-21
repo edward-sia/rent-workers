@@ -1,19 +1,11 @@
 import { addDaysISO, calendarTime, resolveSchedule, type RentChange } from '@rent/tenancy';
 import { previewGeneration, type BillingSnapshot } from '@rent/database';
-import {
-  cents,
-  check,
-  digest,
-  entities,
-  names,
-  type Entry,
-  type Name,
-  type DataRow,
-} from './rental-snapshot';
+import { cents, check, digest, entities, names } from './rental-snapshot';
+import type { DataRow, Entry, Name } from './rental-snapshot';
 import { validateSnapshot, type Snapshot } from './export-rental-data';
 
-function group(rows: DataRow[], key: string) {
-  const result = new Map<string, DataRow[]>();
+function group<T>(rows: T[], key: keyof T) {
+  const result = new Map<string, T[]>();
   for (const row of rows) {
     const id = String(row[key]);
     const list = result.get(id) ?? [];
@@ -30,7 +22,7 @@ const sum = (rows: DataRow[], key: string) =>
     return next;
   }, 0);
 
-function schedule(entries: Entry[], day: string): BillingSnapshot {
+function schedule(entries: Entry[], day: string) {
   const tenancies: BillingSnapshot['tenancies'] = [];
   const existing: BillingSnapshot['existing'] = [];
   const changes: RentChange[] = [];
@@ -75,7 +67,6 @@ function schedule(entries: Entry[], day: string): BillingSnapshot {
   return { tenancies, existing, changes };
 }
 
-// Source rollups are independent evidence. Never import them as writable balances.
 export async function calculate(entries: Entry[], day: string, capturedAt: string) {
   const rows = (n: Name) => entries.filter((x) => x.name === n).map((x) => x.row);
   const charges = rows('Charges'),
@@ -98,6 +89,7 @@ export async function calculate(entries: Entry[], day: string, capturedAt: strin
     }
   }
   const reminders: { id: string; lease: string; due: string; cents: number; section: string }[] = [];
+  const horizon = addDaysISO(day, 14);
   const totals = new Map<string, number>();
   for (const bill of charges) {
     const receipts = byCharge(bill.id);
@@ -113,7 +105,7 @@ export async function calculate(entries: Entry[], day: string, capturedAt: strin
       'Days Overdue': overdue,
       Health: status === 'Paid' ? '🟢' : status === 'Overdue' ? '🔴' : '🟡',
     });
-    if (balance > 0 && due <= addDaysISO(day, 14)) {
+    if (balance > 0 && due <= horizon) {
       const lease = String(bill.tenancy_id),
         section = due < day ? 'now' : 'soon';
       reminders.push({ id: bill.id, lease, due, cents: balance, section });
@@ -138,9 +130,9 @@ export async function calculate(entries: Entry[], day: string, capturedAt: strin
     });
   }
   const snapshot = schedule(entries, day);
-  // Validate even former tenancies that the monthly job omits.
+  const changesByLease = group(snapshot.changes, 'tenancyId');
   for (const lease of leases) {
-    const history = snapshot.changes!.filter((c) => c.tenancyId === lease.id);
+    const history = changesByLease(lease.id);
     resolveSchedule(history);
     for (const c of history) check(c.effectiveDate >= String(lease.start_date), 'decision date');
   }
@@ -160,38 +152,37 @@ export async function calculate(entries: Entry[], day: string, capturedAt: strin
     };
   });
   const byBill = new Map(charges.map((b) => [b.id, b]));
-  function grouped(section: string) {
-    return leases
-      .flatMap((lease) => {
-        const bills = reminders
-          .filter((x) => x.lease === lease.id && x.section === section)
-          .sort(
-            (a, b) =>
-              a.due.localeCompare(b.due) ||
-              String(byBill.get(a.id)!.kind).localeCompare(String(byBill.get(b.id)!.kind)),
-          );
-        return bills.length
-          ? [
-              {
-                id: lease.id,
-                label: String(lease.label),
-                subtotal: totals.get(section + '-' + lease.id),
-                first: bills[0]!.due,
-                ids: bills.map((b) => b.id),
-              },
-            ]
-          : [];
-      })
-      .sort(
+  function reminderGroups(section: 'now' | 'soon') {
+    const remindersByLease = group(
+      reminders.filter((bill) => bill.section === section),
+      'lease',
+    );
+    const groups = [];
+    for (const { id, label } of leases) {
+      const bills = remindersByLease(id);
+      if (!bills.length) continue;
+      bills.sort(
         (a, b) =>
-          a.first.localeCompare(b.first) || a.label.localeCompare(b.label) || a.id.localeCompare(b.id),
+          a.due.localeCompare(b.due) ||
+          String(byBill.get(a.id)!.kind).localeCompare(String(byBill.get(b.id)!.kind)),
       );
+      groups.push({
+        id,
+        label: String(label),
+        subtotal: totals.get(section + '-' + id),
+        first: bills[0]!.due,
+        ids: bills.map((b) => b.id),
+      });
+    }
+    return groups.sort(
+      (a, b) => a.first.localeCompare(b.first) || a.label.localeCompare(b.label) || a.id.localeCompare(b.id),
+    );
   }
   const preview = await previewGeneration({ readGeneration: async () => snapshot }, new Date(capturedAt));
   return {
     derived,
     occupancy,
-    groups: { now: grouped('now'), soon: grouped('soon') },
+    groups: { now: reminderGroups('now'), soon: reminderGroups('soon') },
     reminders: reminders.sort(
       (a, b) => a.due.localeCompare(b.due) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
     ),
@@ -204,7 +195,9 @@ export async function calculate(entries: Entry[], day: string, capturedAt: strin
   };
 }
 
-export async function preflight(bundle: Snapshot, now: Date) {
+export type ValidatedSnapshot = Awaited<ReturnType<typeof preflight>>;
+
+export async function preflight(bundle: Snapshot, now = new Date()) {
   const entries = validateSnapshot(bundle, now);
   const expected = await calculate(entries, bundle.day, bundle.capturedAt);
   check(!expected.preview.pending.some((x) => 'conflict' in x), 'billing conflict');
@@ -214,7 +207,6 @@ export async function preflight(bundle: Snapshot, now: Date) {
       for (const [key, want] of Object.entries(derived)) {
         const raw = fields[key];
         if (raw === undefined) {
-          // Airtable omits empty arrays and blank rollups. Require nonblank results.
           if (Array.isArray(want) && want.length === 0) continue;
           if (want === 0 && ['Total Billed', 'Total Paid', 'Amount Paid', 'Days Overdue'].includes(key))
             continue;
@@ -229,5 +221,5 @@ export async function preflight(bundle: Snapshot, now: Date) {
       }
     }
   }
-  return { entries, expected };
+  return { bundle, entries, expected };
 }

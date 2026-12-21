@@ -1,6 +1,13 @@
 import { expect, it, vi } from 'vitest';
-import { capture, validateSnapshot, stagingBase, readSnapshot, verifyFresh } from '../export-rental-data';
-import { digest, entities, names } from '../rental-snapshot';
+import {
+  capture,
+  deferredFields,
+  validateSnapshot,
+  stagingBase,
+  readSnapshot,
+  verifyFresh,
+} from '../export-rental-data';
+import { digest, entities } from '../rental-snapshot';
 import { source, stamp } from './rental-fixtures';
 
 it('M02 captures both passes in stable order and verifies counts and checksums', async () => {
@@ -94,11 +101,9 @@ it('requests only supported fields on both passes and every page, even when the 
         pages++;
         const url = new URL(path, 'https://example.invalid');
         const fields = url.searchParams.getAll('fields[]');
-        const name = names.find((n) =>
-          schema.some((t) => t.name === n && t.id === url.pathname.split('/').at(-1)),
-        )!;
+        const name = schema.find((table) => table.id === url.pathname.split('/').at(-1))!.name;
         expect(fields).toEqual([...Object.keys(entities[name].fields), ...entities[name].derived]);
-        for (const excluded of entities[name].airtableOnly) expect(fields).not.toContain(excluded);
+        for (const excluded of deferredFields[name]) expect(fields).not.toContain(excluded);
       }
       return response;
     },

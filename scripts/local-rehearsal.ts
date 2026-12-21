@@ -1,3 +1,4 @@
+import { rentalSchemaVersion } from '../packages/database-d1/src/schema';
 import type { D1Database } from '@cloudflare/workers-types';
 import { Miniflare } from 'miniflare';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -10,7 +11,6 @@ export function localTarget(name: string) {
   return name;
 }
 
-// There is no option to accept a remote ID, URL, production credentials or an arbitrary existing D1.
 export async function withRehearsal<T>(
   directory: string,
   name: string,
@@ -47,10 +47,20 @@ export async function withRehearsal<T>(
   }
 }
 
-// Pin the actual DDL (including triggers and partial indexes) in the bootstrap transaction.
 export const installedSchema = `(SELECT json_group_array(sql) FROM
   (SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*'
     AND name NOT GLOB '_cf_*' ORDER BY type,name))`;
+
+type TargetState = {
+  manifest: string;
+  cursor: number;
+  sealed: number;
+  schema_version: number;
+  version: number;
+  revision: number;
+  intact: number;
+  extra: number;
+};
 
 export async function targetState(db: D1Database) {
   return db
@@ -60,14 +70,16 @@ export async function targetState(db: D1Database) {
     (SELECT count(*) FROM operations)+(SELECT count(*) FROM write_guard) AS extra
     FROM rehearsal CROSS JOIN rental_meta WHERE rehearsal.singleton=1 AND rental_meta.singleton=1`,
     )
-    .first<{
-      manifest: string;
-      cursor: number;
-      sealed: number;
-      schema_version: number;
-      version: number;
-      revision: number;
-      intact: number;
-      extra: number;
-    }>();
+    .first<TargetState>();
+}
+
+export function validTarget(state: TargetState, recovery = false) {
+  const loading = state.sealed === 0 && state.version === 0;
+  const ready = state.sealed === 1 && state.version === rentalSchemaVersion;
+  return (
+    state.intact === 1 &&
+    state.schema_version === rentalSchemaVersion &&
+    (loading || ready) &&
+    (recovery || state.extra === 0)
+  );
 }

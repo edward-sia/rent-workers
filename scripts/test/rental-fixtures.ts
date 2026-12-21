@@ -1,24 +1,15 @@
+import { deferredFields } from '../export-rental-data';
 import type { D1Database } from '@cloudflare/workers-types';
 import { Miniflare } from 'miniflare';
-import { startingRecords, order } from '../../packages/database/test/records';
-import { entities, type Name, type SourceRecord } from '../rental-snapshot';
+import { startingRecords, tableIds } from '../../packages/database/test/records';
+import { entities, names, type Name, type SourceRecord } from '../rental-snapshot';
 export const stamp = new Date('2026-12-09T01:00:00.000Z');
 
 export function source(issue = '') {
   const raw = startingRecords();
-  const tables = [
-    'Properties',
-    'Rooms',
-    'Tenants',
-    'Tenancies',
-    'Charges',
-    'Payments',
-    'Rent Changes',
-  ] as const;
   const rows = {} as Record<Name, SourceRecord[]>;
-  tables.forEach((name, i) => {
-    rows[name] = raw[order[i]!]!.map((r) => ({ ...r, createdTime: stamp.toISOString() }));
-  });
+  for (const name of names)
+    rows[name] = raw[tableIds[name]]!.map((r) => ({ ...r, createdTime: stamp.toISOString() }));
   rows['Rent Changes'].push({
     id: 'recChange',
     createdTime: stamp.toISOString(),
@@ -126,33 +117,20 @@ export function source(issue = '') {
   if (issue === 'duplicate') rows.Tenants.push(rows.Tenants[0]!);
   let calls = 0,
     pass = 0;
-  const schema = tables.map((name, i) => ({
+  const types: Record<string, string> = { cents: 'currency', day: 'number', date: 'date' };
+  const schema = names.map((name) => ({
     name,
-    id: order[i],
-    fields: [
-      ...Object.keys(entities[name].fields),
-      ...entities[name].derived,
-      ...entities[name].airtableOnly,
-    ].map((key) => {
-      const kind = entities[name].fields[key]?.[1];
-      const link = tables.includes((kind ?? key) as Name);
-      const type = link
-        ? 'multipleRecordLinks'
-        : kind === 'cents'
-          ? 'currency'
-          : kind === 'day'
-            ? 'number'
-            : kind === 'date'
-              ? 'date'
-              : entities[name].derived.includes(key)
-                ? 'formula'
-                : 'singleLineText';
-      return {
-        name: key,
-        type,
-        ...(link ? { options: { linkedTableId: order[tables.indexOf((kind ?? key) as Name)] } } : {}),
-      };
-    }),
+    id: tableIds[name],
+    fields: [...Object.keys(entities[name].fields), ...entities[name].derived, ...deferredFields[name]].map(
+      (key) => {
+        const kind = entities[name].fields[key]?.[1];
+        const link = (kind ?? key) as Name;
+        if (names.includes(link))
+          return { name: key, type: 'multipleRecordLinks', options: { linkedTableId: tableIds[link] } };
+        if (entities[name].derived.includes(key)) return { name: key, type: 'formula' };
+        return { name: key, type: types[kind ?? ''] ?? 'singleLineText' };
+      },
+    ),
   }));
   return {
     pages: () => calls,
@@ -164,7 +142,7 @@ export function source(issue = '') {
         return { tables: issue === 'schema' ? schema.slice(1) : schema };
       }
       const url = new URL('https://example.invalid' + path);
-      const name = tables[order.indexOf(url.pathname.split('/').at(-1)!)]!;
+      const name = schema.find((table) => table.id === url.pathname.split('/').at(-1))!.name;
       const records = structuredClone(rows[name]);
       if (pass === 2 && name === 'Tenants' && issue === 'drift') records[0]!.fields.Name = 'Changed';
       if (name === 'Charges') {

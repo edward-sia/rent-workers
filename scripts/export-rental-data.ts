@@ -3,21 +3,20 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
-import {
-  check,
-  digest,
-  entities,
-  metadata,
-  names,
-  normalize,
-  recordSchema,
-  stagingBase,
-  type Name,
-  type Records,
-  type Schema,
-} from './rental-snapshot';
+import { check, digest, entities, metadata, names, normalize, recordSchema } from './rental-snapshot';
+import type { Name, Records, Schema } from './rental-snapshot';
 
-export { stagingBase };
+export const stagingBase = 'appzRYFa1yW5pQDEW';
+export const deferredFields: Record<Name, string[]> = {
+  Properties: ['Council', 'Max Residents', 'Status'],
+  Tenants: ['Phone', 'Emergency Contact', 'Languages', 'ID_Documents'],
+  Rooms: ['Notes'],
+  Tenancies: ['Bond', 'Notes'],
+  Charges: ['Notes'],
+  Payments: ['Receipt', 'Incoming_Transactions'],
+  'Rent Changes': [],
+};
+
 type Reader = (path: string) => Promise<unknown>;
 const page = z.object({ records: z.array(recordSchema), offset: z.string().min(1).optional() });
 const shape = z
@@ -42,16 +41,25 @@ export type Snapshot = Omit<z.infer<typeof shape>, 'records' | 'manifest'> & {
   manifest: { schemaHash: string; tables: Record<Name, { count: number; checksum: string }> };
 };
 const compare = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
-const dayOf = (date: Date) =>
-  date.toLocaleDateString('en-CA', {
-    timeZone: 'Australia/Melbourne',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
+const dayOf = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Australia/Melbourne', year: 'numeric', month: '2-digit', day: '2-digit',
+}).format;
 
 function includedFields(name: Name) {
   return [...Object.keys(entities[name].fields), ...entities[name].derived];
+}
+
+function supportedRecords(name: Name, records: Records[Name]) {
+  const included = includedFields(name);
+  return records.map(({ fields, ...record }) => {
+    const selected: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(fields)) {
+      if (deferredFields[name].includes(key)) continue;
+      check(included.includes(key), 'unexpected field');
+      selected[key] = value;
+    }
+    return { ...record, fields: selected };
+  });
 }
 
 function verifySchema(schema: Schema) {
@@ -60,16 +68,12 @@ function verifySchema(schema: Schema) {
     const tables = schema.filter((t) => t.name === name);
     check(tables.length === 1, 'schema');
     const fields = tables[0]!.fields.map((f) => f.name);
-    check(
-      new Set(fields).size === fields.length && includedFields(name).every((k) => fields.includes(k)),
-      'schema',
-    );
-    const known = [...includedFields(name), ...entities[name].airtableOnly];
-    check(
-      fields.every((k) => known.includes(k)),
-      'schema',
-    );
+    const included = includedFields(name);
+    check(new Set(fields).size === fields.length, 'schema');
+    for (const key of included) check(fields.includes(key), 'schema');
     for (const f of tables[0]!.fields) {
+      if (deferredFields[name].includes(f.name)) continue;
+      check(included.includes(f.name), 'schema');
       const kind = entities[name].fields[f.name]?.[1];
       const link = (kind ?? f.name) as Name;
       if (names.includes(link)) {
@@ -82,7 +86,7 @@ function verifySchema(schema: Schema) {
         );
       } else if (kind === 'cents' || kind === 'day')
         check(['currency', 'number'].includes(f.type), 'schema amount');
-      else if (kind === 'singleLineText') check(f.type === kind, 'schema utility');
+      else if (kind === 'utility') check(f.type === 'singleLineText', 'schema utility');
       else if (kind === 'date') check(f.type === 'date', 'schema date');
       else if (kind)
         check(
@@ -98,7 +102,6 @@ function verifySchema(schema: Schema) {
   }
 }
 
-// Read twice while the operator holds edits and billing. Neither pass can request a write.
 async function scan(read: Reader) {
   const schema = z
     .object({ tables: z.array(metadata) })
@@ -123,14 +126,7 @@ async function scan(read: Reader) {
     do {
       if (offset) params.set('offset', offset);
       const part = page.parse(await read(`/${stagingBase}/${table.id}?${params}`));
-      for (const record of part.records) {
-        // Enforce the projection before either pass is compared, checksummed or written.
-        for (const key of Object.keys(record.fields)) {
-          if (entities[name].airtableOnly.includes(key)) delete record.fields[key];
-          else check(fields.includes(key), 'unexpected field');
-        }
-        rows.push(record);
-      }
+      rows.push(...supportedRecords(name, part.records));
       offset = part.offset;
       if (offset) {
         check(!seen.has(offset), 'pagination');
@@ -191,6 +187,7 @@ export function validateSnapshot(data: unknown, now = new Date()) {
   );
   const records = bundle.records as Records;
   check(digest(manifest(bundle.schema, records)) === digest(bundle.manifest), 'manifest');
+  for (const name of names) records[name] = supportedRecords(name, records[name]);
   return normalize(records, bundle.day);
 }
 

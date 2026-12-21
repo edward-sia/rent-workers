@@ -3,11 +3,11 @@ import type { D1Database } from '@cloudflare/workers-types';
 import { readD1Migrations } from '@cloudflare/vitest-pool-workers/config';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { check, entities, type Entry } from './rental-snapshot';
-import { preflight } from './rental-checks';
+import { check, columnNames, entities, type Entry } from './rental-snapshot';
+import { preflight, type ValidatedSnapshot } from './rental-checks';
 import { compareRows } from './reconcile-databases';
 import { mainScript, readSnapshot, reportFailure, type Snapshot } from './export-rental-data';
-import { installedSchema, targetState, withRehearsal } from './local-rehearsal';
+import { installedSchema, targetState, validTarget, withRehearsal } from './local-rehearsal';
 export { localTarget } from './local-rehearsal';
 
 const migrations = join(dirname(fileURLToPath(import.meta.url)), '../packages/database-d1/migrations');
@@ -40,86 +40,69 @@ async function initialize(db: D1Database, key: string) {
     );
   const marker = await targetState(db);
   check(marker && marker.manifest === key, 'manifest');
-  check(
-    marker.intact === 1 &&
-      !marker.extra &&
-      marker.schema_version === rentalSchemaVersion &&
-      ((marker.sealed === 0 && marker.version === 0) ||
-        (marker.sealed === 1 && marker.version === rentalSchemaVersion)),
-    'destination state',
-  );
+  check(validTarget(marker), 'destination state');
   return marker;
 }
+
 function insert(db: D1Database, { name, row }: Entry) {
-  const model = entities[name],
-    columns = ['id', 'created_at', ...Object.values(model.fields).map(([column]) => column)];
+  const columns = columnNames(name);
+  const placeholders = columns.map(() => '?').join(',');
   return db
-    .prepare(
-      'INSERT INTO ' +
-        model.table +
-        ' (' +
-        columns.join(',') +
-        ') VALUES (' +
-        columns.map(() => '?').join(',') +
-        ')',
-    )
+    .prepare(`INSERT INTO ${entities[name].table} (${columns.join(',')}) VALUES (${placeholders})`)
     .bind(...columns.map((key) => row[key]));
 }
 
-export async function importSnapshot(
-  db: D1Database,
-  bundle: Snapshot,
-  options: { now?: Date; batchSize?: number; afterBatch?: (position: number) => void } = {},
-) {
-  const now = options.now ?? new Date(),
-    size = options.batchSize ?? 32;
+type ImportOptions = { now?: Date; batchSize?: number; afterBatch?: (position: number) => void };
+
+export async function importSnapshot(db: D1Database, bundle: Snapshot, options: ImportOptions = {}) {
+  return loadValidated(db, await preflight(bundle, options.now), options);
+}
+
+async function loadValidated(db: D1Database, validated: ValidatedSnapshot, options: ImportOptions = {}) {
+  const { bundle, entries } = validated;
+  const size = options.batchSize ?? 32;
   check(Number.isInteger(size) && size >= 1 && size <= 40, 'batch size');
-  const validated = await preflight(bundle, now);
-  const { entries } = validated;
   const state = await initialize(db, bundle.checksum);
   check(state.cursor >= 0 && state.cursor <= entries.length, 'progress');
-  let inserted = 0;
-  const guard = () => db.prepare('INSERT INTO write_guard SELECT 0 WHERE changes()<>1');
+  const requireOneChange = () => db.prepare('INSERT INTO write_guard SELECT 0 WHERE changes()<>1');
   for (let cursor = state.cursor; cursor < entries.length; cursor += size) {
     const part = entries.slice(cursor, cursor + size);
     await db.batch([
       db
         .prepare('UPDATE rehearsal SET cursor=cursor+? WHERE manifest=? AND cursor=? AND sealed=0')
         .bind(part.length, bundle.checksum, cursor),
-      guard(),
+      requireOneChange(),
       ...part.map((entry) => insert(db, entry)),
     ]);
-    inserted += part.length;
     options.afterBatch?.(cursor + part.length);
   }
   const revision = await db.prepare('SELECT revision FROM rental_meta').first<number>('revision');
-  const result = await compareRows(db, bundle, validated, state.sealed ? 'sealed' : 'loading');
+  const result = await compareRows(db, validated, state.sealed ? 'sealed' : 'loading');
   check(result.verified, 'reconciliation');
   if (!state.sealed) {
     await db.batch([
       db
         .prepare('UPDATE rehearsal SET sealed=1 WHERE sealed=0 AND manifest=? AND cursor=?')
         .bind(bundle.checksum, entries.length),
-      guard(),
+      requireOneChange(),
       db
         .prepare('UPDATE rental_meta SET version=? WHERE version=0 AND revision=?')
         .bind(rentalSchemaVersion, revision),
-      guard(),
+      requireOneChange(),
     ]);
   }
-  return { ...result, inserted };
+  return { ...result, inserted: entries.length - state.cursor };
 }
 
 async function main() {
   const [mode, file, dir, name, ...extra] = process.argv.slice(2);
   check(file && !extra.length, 'usage');
-  const bundle = readSnapshot(file);
-  const { entries } = await preflight(bundle, new Date());
+  const validated = await preflight(readSnapshot(file));
   if (mode === '--validate' && !dir && !name) {
-    console.log(JSON.stringify({ valid: true, records: entries.length }));
+    console.log(JSON.stringify({ valid: true, records: validated.entries.length }));
     return;
   }
   check(mode === '--local' && dir && name, 'local target required');
-  console.log(JSON.stringify(await withRehearsal(dir, name, true, (db) => importSnapshot(db, bundle))));
+  console.log(JSON.stringify(await withRehearsal(dir, name, true, (db) => loadValidated(db, validated))));
 }
 if (mainScript(import.meta.url)) main().catch(reportFailure);

@@ -45,4 +45,4 @@ Keep `@rent/database-d1` local to Vitest. Use fictional fixtures and run the [D1
 
 Keep [snapshot rehearsals](docs/rental-rehearsal.md) local and synthetic in tests. The staging-only exporter is read-only and separately authorised. Preserve private file checks, manifest identity, the incomplete-database guard, and redacted reports. Run `npm run typecheck` and `npm test -- export-rental-data.test import-d1.test reconcile-databases.test property-utilities.test` after changes.
 
-Map only Gas, Electricity, Internet and Water as optional property utility text. Preserve exact values privately and keep them out of Telegram. Keep the 13 `airtableOnly` fields in the original base. Exclude them from new snapshots and D1. Reject unknown fields. Never turn `Tenancies.Bond` into a bill. Preserve Bond charges and linked payments.
+Keep the 13 deferred fields in the original base. Handle exclusions in the [exporter](scripts/export-rental-data.ts) and reject unknown fields. Preserve Gas, Electricity, Internet and Water as private optional text. Keep them out of Telegram. Preserve Bond charges and linked payments without billing `Tenancies.Bond`.

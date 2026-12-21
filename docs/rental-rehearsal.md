@@ -11,7 +11,7 @@ npm run typecheck
 npm test -- export-rental-data.test import-d1.test reconcile-databases.test property-utilities.test
 ```
 
-The tests exercise the local D1 engine through Miniflare. They recreate the seven tables from the versioned SQL migration. They never fetch records from a real base. The snapshot fixture extends the PR 1 fictional data with computed fields and a dated rent decision.
+Miniflare creates all seven tables from the versioned SQL migrations. The snapshot tests add computed fields and a dated rent decision to the [shared fictional rentals](../packages/database/test/walkthrough.ts).
 
 | Check | Evidence |
 |---|---|
@@ -63,7 +63,7 @@ Preserve the original single-line text, including leading zeroes, punctuation an
 
 The separate `Tenancies.Bond` field is deferred. Never convert it into a charge. Existing `Charges` rows of type `Bond`, including valid historical bonds with a period, retain their original IDs, dates, amounts and linked receipts. New bonds remain periodless.
 
-**Keep the original Airtable base accessible.** The 13 fields below stay there, including when populated. The exporter excludes them from new snapshots, including receipt attachment metadata and links to documents or incoming transactions. The importer and reconciliation ignore only these agreed exclusions. Unexpected fields on a rental table still stop the rehearsal.
+**Keep the original Airtable base accessible.** The [exporter](../scripts/export-rental-data.ts) excludes the following fields from new snapshots even when populated. It rejects unexpected fields. The [import mapping](../scripts/rental-snapshot.ts) contains only supported fields.
 
 The exclusion is specific to each table. For example, tenant and payment notes still migrate, as do room status and charge status. Reconciliation covers the supported data only. A snapshot cannot restore the original base in full.
 
@@ -79,5 +79,7 @@ The exclusion is specific to each table. For example, tenant and payment notes s
 ## Boundaries before live use
 
 Existing files are not rewritten. Older snapshots can contain deferred values. Their original checksums are verified before those fields are ignored. Keep those files protected and use a fresh filtered snapshot and a fresh rehearsal name for new comparisons. Never retire the original base or remove deferred values as part of this process.
+
+Before a live trial, compare the [source schema](../scripts/check-airtable-schema.ts), [reads](../packages/database-airtable/src/store.ts) and [writes](../packages/database-airtable/src/writes.ts) with the full field inventory. Check missing and multiple links, Unicode room codes, labels, receipts and balances. Inventory related tables, views, attachments and incoming transactions. D1 has no replacement for external automations or Health and overdue reports.
 
 Reject ambiguous financial ownership, unsupported charge types, duplicate rental periods and invalid rent history. The formula checks use a common business date and model the tenancy overdue rollup as the maximum overdue days. Confirm live rollup settings, account time boundaries, manual overrides, credits, external reports and automation separately. Investigate differences without editing the original or silently filling missing values. A real staging export, import, recovery, remote target or switch requires a later decision.

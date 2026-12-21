@@ -10,7 +10,7 @@ beforeEach(async () => {
   await seed();
 });
 
-it('reads the same linked leases, labels and receipts as the Airtable walkthrough', async () => {
+it('reads linked leases, balances and receipts for current and former residents', async () => {
   const store = createD1Store(db, today);
   const p = store.readPortfolio(today);
   expect(await p.rooms()).toHaveLength(3);
@@ -23,8 +23,8 @@ it('reads the same linked leases, labels and receipts as the Airtable walkthroug
   expect(review.tenancy?.Tenant).toEqual(['recPerson2']);
   const picker = await store.listPaymentTenancies(today);
   expect(picker).toHaveLength(4);
-  // The fourth lease ended in March but still has two unpaid historical bills.
-  expect(picker.find((t) => t.id === 'recLease4')?.fields.Balance).toBe(1400);
+  const formerLease = picker.find((t) => t.id === 'recLease4');
+  expect(formerLease?.fields.Balance).toBe(1400);
   expect(await store.listOutstanding({ purpose: 'pay', today, tenancyId: 'recLease2' })).toHaveLength(3);
   expect(await store.listMoveOutCharges('2026-09-30', 'recLease2')).toHaveLength(3);
   const plan = await previewGeneration(store, new Date('2026-12-15T00:00:00Z'));

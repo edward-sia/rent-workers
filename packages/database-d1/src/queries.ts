@@ -75,7 +75,6 @@ function bill(r: Bill, today: string): Row<Charge> {
 export function queries({ all }: Pick<Connection, 'all'>, businessDate: string) {
   async function properties() {
     const rows = await all<Stored & { name: string; mode: 'By room' | 'By unit' | 'Entire property' }>(
-      // Utility account details belong to the snapshot, not Telegram sessions.
       'SELECT id,created_at,name,mode FROM properties ORDER BY rowid',
     );
     return rows.map((r) => row(r, { Name: r.name, 'Rental Mode': r.mode }));
