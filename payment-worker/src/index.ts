@@ -10,6 +10,8 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const startedAt = Date.now();
     const url = new URL(request.url);
+    if (url.pathname === '/__rental') return new Response(null, { status: 404 });
+    if ('RENT_SELECTOR' in env || 'RENT_DB' in env || 'RENT_MAINTENANCE' in env) return new Response(null, { status: 503 });
     if (request.method === 'GET' && url.pathname === '/health') {
       return Response.json({
         ok: true,

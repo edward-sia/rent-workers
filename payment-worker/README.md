@@ -297,7 +297,7 @@ Open Telegram, find the bot, and send `/help`.
 | `npm run dev` | Local dev with Wrangler |
 | `npm run deploy` | Deploy to Cloudflare |
 | `npm run deploy -- --env=""` | Deploy production explicitly |
-| `npm run deploy -- --env staging` | Deploy `payment-bot-staging` |
+| [Staging workflow](../docs/staging-cicd.md) | Deploy the reviewed pair together |
 | `npm run types` | Regenerate Worker binding types |
 | `npm run typecheck` | Type-check this worker |
 | `npm run build` | Wrangler deploy dry-run |
@@ -314,7 +314,7 @@ npm run build
 
 ## Testing
 
-The local D1 walkthrough passes a store factory directly to the bot and uses record references. Preserve the existing Airtable links and recovery wording for deployed Workers. Never select a backend from a Telegram update. See [local D1 tests and limits](../packages/database-d1/README.md).
+Staging trials use [staging.ts](src/staging.ts) and one SQLite-backed [selector](src/staging-selector.ts). Verify the webhook secret and user before admission. Scope sessions, callbacks and confirmation claims to the generation. Pass every save outcome to the coordinator. An uncertain outcome requires inspection. Keep `ConfirmLock` and the existing KV namespace. See the [switch procedure](../docs/runbook.md#staging-database-switch).
 
 `financial-parity.test.ts` and `history-scale.test.ts` exercise payment links, webhook replays, balances and long histories. See the [offline regression matrix](../docs/regression-coverage.md).
 

@@ -265,8 +265,9 @@ export async function propertyReview(data: Data, s: PortfolioState): Promise<Rev
   }
 }
 
-export async function writeReviewed(review: Review, state: ReviewState, local: boolean) {
+export async function writeReviewed(review: Review, state: ReviewState, local: boolean, observe?: (result: SaveResult) => void) {
   const result = await review.save(state);
+  observe?.(result);
   const done = result.ids;
   if (result.status === 'committed') return { ok: true as const, done };
   if (local) {

@@ -67,20 +67,27 @@ npx wrangler secret put AUTHORIZED_USER_ID --env staging
 
 ## Deployment Flow
 
-`.github/workflows/deploy-staging.yml` runs on every push to `main` and can also be started manually.
+[GitHub Actions](../.github/workflows/deploy-staging.yml) serialises main-branch deployments. The [guard](../scripts/staging-deploy.ts) checks the live staging bindings before publishing. Tests, including the two-Worker rehearsal, use fictional data.
 
-It does:
+| Mode | Result |
+|---|---|
+| `auto` on push or dispatch | Before activation, deploy both staging scripts with `--env airtable`, preserve pending updates and verify the webhook and health. Once either script shows a trial or maintenance binding, skip publication. |
+| `activate` on manual dispatch | Close legacy traffic in an approved maintenance window. Install the bot's SQLite selector after the existing ConfirmLock migration, then the generator's cross-script binding. Initialise paused on A. |
+| `update` on manual dispatch | Require a paused, drained selector and reserve the release before deployment. Verify both active version IDs, shared selector and release. Leave the pair paused. |
 
-1. Install dependencies.
-2. Run `npm run typecheck`.
-3. Run `npm run lint --if-present`.
-4. Run `npm run test`.
-5. Run `npm run build`.
-6. Deploy `charge-generator` with `--env staging`.
-7. Deploy `payment-worker` with `--env staging`.
-8. Register the staging Telegram webhook to `STAGING_PAYMENT_BOT_URL`.
-9. Smoke test both staging `/health` endpoints.
-10. Verify Telegram webhook registration with `getWebhookInfo`.
+**Before first activation**, obtain separate approval for staging resources, data preparation and the maintenance window. No workflow provisions D1 or imports records. Reconcile the approved staging dataset separately. Keep the current staging URLs and namespace, the existing Worker secrets and the separate portfolio flag. Verify the deployment token can read script settings, deployments and the staging D1 identity.
+
+Set these values in the staging GitHub Environment only.
+
+| Setting | Purpose |
+|---|---|
+| Secret `STAGING_RENT_CONTROL_TOKEN` | A dedicated high-entropy operator secret of at least 32 characters, distinct from all bot, billing and provider credentials. Both Workers receive it as a secret. |
+| Variable `STAGING_RENT_D1_ID` | Approved UUID of `rent-staging`. The workflow replaces the dry-build placeholder in its disposable checkout. |
+| Variable `STAGING_RENT_MANIFEST` | The approved 64-character lowercase snapshot checksum. The D1 target must carry the [sealed rehearsal marker](rental-rehearsal.md). |
+
+Stop edits, imports, manual runs and Telegram input. Avoid the scheduled run. Verify earlier saves and billing are finished and the Telegram queue is empty. Dispatch from reviewed main with the desired mode, the expected generation (0 for activation) and confirmation `staging-maintenance`. The workflow checks both versions and health. Use the [runbook](runbook.md#staging-database-switch) to inspect and resume separately.
+
+For an interrupted update, inspect both deployments and the reservation. Retry the same reviewed revision with `update` and the current paused generation. An incomplete first installation uses generation 0. Preserve any pending Telegram updates. Do not deploy a single Worker or change bindings manually to bypass the hold. Investigate unexpected state before retrying.
 
 ## Local Verification
 
@@ -92,9 +99,10 @@ npm run lint
 npm run test
 npm run build
 npm run build:staging
+npm run build:production
 ```
 
-`npm run deploy:staging` deploys both staging Workers from a local machine if Cloudflare auth is available.
+`npm run deploy:staging` runs the workflow guard and requires the reviewed GitHub Actions context. Use dry builds locally.
 
 ## Production Policy
 

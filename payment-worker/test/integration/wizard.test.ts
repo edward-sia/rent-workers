@@ -10,7 +10,7 @@ const USER_ID = 1234;
 const TENANCIES = 'tblvVmo12VikITRH6';
 const CHARGES = 'tblNCw6ZxspNxiKCu';
 const PAYMENTS = 'tbl8Zl9C9fzBDPllu';
-const testEnv = env as unknown as Env;
+const testEnv = env as unknown as Env & { SESSION_KV: KVNamespace };
 
 interface MockReplyOptions {
   body?: unknown;

@@ -1,11 +1,13 @@
-import type { RentalStore } from '@rent/database';
+import type { SessionStore } from './session';
+import type { RentalStore, SaveResult } from '@rent/database';
 import type { FirstPaymentOption, PlannedCharge } from '@rent/tenancy';
 import type { PortfolioState } from './portfolio-view';
 import type { ConfirmLock } from './confirm-lock';
 
 // ── Cloudflare Worker env bindings ───────────────────────
 export interface Env {
-  /** Injected by the offline harness only. No Wrangler binding or runtime selector. */
+  generation?: number;
+  observeSave?: (result: SaveResult) => void;
   rentalStore?: () => RentalStore;
   PORTFOLIO_ENABLED?: string;
   PROPERTIES_TABLE_ID?: string;
@@ -15,7 +17,7 @@ export interface Env {
   AIRTABLE_TOKEN: string;      // PAT: data.records:read + write
   AIRTABLE_BASE_ID: string;    // app6He8xRaUzNBTDl
   AUTHORIZED_USER_ID: string;  // your Telegram numeric user ID
-  SESSION_KV: KVNamespace;
+  SESSION_KV: SessionStore;
   CONFIRM_LOCK: DurableObjectNamespace<ConfirmLock>; // one Confirm write per operation
 }
 

@@ -10,7 +10,7 @@ export const CHARGES = 'tblNCw6ZxspNxiKCu';
 export const PAYMENTS = 'tbl8Zl9C9fzBDPllu';
 export const TENANTS = 'tblsesIqj1VuokNcP';
 export const ROOMS = 'tblBrzawaTuwahBQg';
-export const testEnv = env as unknown as Env;
+export const testEnv = env as unknown as Env & { SESSION_KV: KVNamespace };
 
 export interface MockReplyOptions {
   body?: unknown;

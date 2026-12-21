@@ -18,6 +18,25 @@
   "env": {
     "staging": {
       "name": "charge-generator-staging",
+      "main": "src/staging.ts",
+      "vars": { "AIRTABLE_BASE_ID": "appzRYFa1yW5pQDEW" },
+      "triggers": { "crons": ["0 0 15 * *"] },
+      "version_metadata": { "binding": "APP_VERSION" },
+      "durable_objects": {
+        "bindings": [
+          { "name": "RENT_SELECTOR", "class_name": "StagingSelector", "script_name": "payment-bot-staging" }
+        ]
+      },
+      "d1_databases": [
+        {
+          "binding": "RENT_DB",
+          "database_name": "rent-staging",
+          "database_id": "00000000-0000-0000-0000-000000000000"
+        }
+      ]
+    },
+    "airtable": {
+      "name": "charge-generator-staging",
       "vars": {
         "AIRTABLE_BASE_ID": "appzRYFa1yW5pQDEW"
       },

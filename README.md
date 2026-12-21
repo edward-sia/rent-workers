@@ -37,9 +37,9 @@ The [offline rehearsal](docs/rental-rehearsal.md) tests resumable imports and co
 
 Use Node.js 22. From the repo root, run `npm ci` to install dependencies. Run `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build` to check your changes.
 
-Both Workers use [RentalStore](packages/database/src/store.ts) for rental data. The [Airtable adapter](packages/database-airtable/src/store.ts) is the only deployed implementation. The [contract tests](packages/database/test/store-contract.test.ts) use the same fictional records as the Telegram walkthrough. Run them with `npm test -- store-contract.test.ts`.
+Both Workers use [RentalStore](packages/database/src/store.ts) for rental data. Production and automatic staging releases use the [Airtable adapter](packages/database-airtable/src/store.ts). The [contract tests](packages/database/test/store-contract.test.ts) use the same fictional records as the Telegram walkthrough. Run them with `npm test -- store-contract.test.ts`.
 
-[Local D1 verification](packages/database-d1/README.md) runs on fictional data in Vitest. `npm run test:walkthrough` runs 14 scenarios per backend. Both deployed Workers still use Airtable, with no D1 binding or migration.
+[Local D1 verification](packages/database-d1/README.md) runs on fictional data in Vitest. `npm run test:walkthrough` runs 14 scenarios per backend. An [operator-approved staging trial](docs/runbook.md#staging-database-switch) can switch both Workers together. Switching never copies data.
 
 The [offline regression matrix](docs/regression-coverage.md) lists the original 535 cases, new financial and billing checks, and the known risk of overlapping billing runs.
 
@@ -47,6 +47,6 @@ Run `npm run test:walkthrough` to replay the [11 Telegram walkthroughs and three
 
 - Worker setup and local development: [Monthly rent job](./charge-generator/README.md) · [Telegram bot](./payment-worker/README.md)
 - Shared code: [Rent and tenancy rules](./packages/tenancy/) · [Rental operations](./packages/database/) · [Airtable adapter](./packages/database-airtable/) · [Airtable client](./packages/airtable-client/)
-A merge to `main` deploys staging. Release production separately with the manual GitHub Actions workflow after checking the same revision in staging. Automatic Cloudflare production deployment is disabled.
+Merges to `main` deploy staging automatically until trial activation. After activation, only an approved deployment while paused can update staging. Release production separately with the manual GitHub Actions workflow after checking the same revision in staging. Automatic Cloudflare production deployment is disabled.
 
 - Deployment and troubleshooting: [Staging](./docs/staging-cicd.md) · [Production](./docs/production-cicd.md) · [Runbook](./docs/runbook.md)

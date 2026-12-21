@@ -7,14 +7,14 @@ export default defineWorkersProject(async () => ({
     include: ['test/integration/**/*.test.ts'],
     poolOptions: {
       workers: {
-        main: './src/index.ts',
+        main: './test/integration/worker.ts',
         singleWorker: true,
         miniflare: {
           compatibilityDate: '2026-04-26',
           compatibilityFlags: ['nodejs_compat'],
           d1Databases: ['LOCAL_RENT'],
           kvNamespaces: ['SESSION_KV'],
-          durableObjects: { CONFIRM_LOCK: 'ConfirmLock' },
+          durableObjects: { CONFIRM_LOCK: 'ConfirmLock', TEST_SELECTOR: { className: 'StagingSelector', useSQLite: true } },
           bindings: {
             MIGRATIONS: await readD1Migrations(fileURLToPath(new URL('../packages/database-d1/migrations/', import.meta.url))),
             TELEGRAM_BOT_TOKEN: 'test:bot:token',

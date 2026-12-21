@@ -4,7 +4,7 @@ Operational notes for the productionized Workers.
 
 ## Rental data access
 
-Airtable remains the only deployed backend. There are no new bindings, secrets, commands or migration steps. Each Telegram update and billing run has its own [rental store](../packages/database/src/store.ts). For a missing record inspect the [adapter's projections and filters](../packages/database-airtable/src/store.ts). For an interrupted operation inspect the [write order and verification checks](../packages/database-airtable/src/writes.ts).
+Production and pre-activation staging use Airtable. Only an approved staging trial can switch stores. Each Telegram update and billing run has its own [rental store](../packages/database/src/store.ts). For a missing record inspect the [adapter's projections and filters](../packages/database-airtable/src/store.ts). For an interrupted operation inspect the [write order and verification checks](../packages/database-airtable/src/writes.ts).
 
 A committed save returns the verified record IDs in order and the affected amounts where representable in whole cents. A changed review is a conflict. A definite rejection before the first save leaves the operation unchanged. An ambiguous response can mean the request committed. A partial result identifies only the verified prefix, so check the next record too. Existing ConfirmLock claims, manual verification and retry limits still apply. The store does not add transaction guarantees across Airtable calls.
 
@@ -16,7 +16,7 @@ Run `npm test -- store-contract.test.ts` to exercise these contracts offline. Th
 
 Run `npm test -- packages/database-d1 store-contract.test.ts d1-recovery.test.ts` and `npm run test:walkthrough`. The [mapping, safety checks and measured budgets](../packages/database-d1/README.md) describe the disposable Vitest database. Run from the repository root without live credentials. The D1 walkthrough injects a fresh store for each update and uses local storage, synthetic records and intercepted Telegram and Discord requests. The Airtable walkthrough remains offline. No environment setup, remote migration or release is needed.
 
-A D1 conflict leaves the logical save unapplied. A missing acknowledgement requires checking the saved records before retrying. A D1 reference is an ID, not an Airtable URL. These behaviours are local only. Do not use the live generator to verify this test path.
+A D1 conflict leaves the logical save unapplied. A missing acknowledgement requires checking the saved records before retrying. A D1 reference is an ID, not an Airtable URL. The staging trial uses the same save rules. Do not use the live generator to verify this test path.
 
 ## Rental snapshot tools
 
@@ -93,7 +93,7 @@ Use separate persistent Worker bindings for each environment (the existing Worke
 | PROPERTIES_TABLE_ID | Actual Properties table ID on the payment Worker and for the upgraded schema check |
 | PORTFOLIO_ENABLED | Payment Worker only. Leave absent or false until ready, then set the string true |
 
-Deploy compatible code first. Configure the generator to read dated history. Configure both bot table IDs together to enable compatible room and payment checks. Verify generation against known future bills before enabling the command. Each run reads projected charge and history pages, skips existing rent periods and flags ambiguous records. Check the next scheduled run separately. The schedule stays on the 15th at 00:00 UTC. A push to main deploys staging automatically. Production requires a separate [GitHub Actions release](production-cicd.md). Check the staging Telegram queue before merging or dispatching staging because that workflow drops pending updates. The production workflow preserves pending updates.
+Deploy compatible code first. Configure the generator to read dated history. Configure both bot table IDs together to enable compatible room and payment checks. Verify generation against known future bills before enabling the command. Each run reads projected charge and history pages, skips existing rent periods and flags ambiguous records. Check the next scheduled run separately. The schedule stays on the 15th at 00:00 UTC. Follow the [staging guard](staging-cicd.md#deployment-flow) before deploying. Both workflows preserve pending Telegram updates. Production needs a separate [GitHub Actions release](production-cicd.md).
 
 **Forward billing check.** Compare the old and new generator against the same staging data and scheduled date with all creates and notifications intercepted. Compare each tenancy link, period, due date, amount, type and label. Stop on differences. A valid period and due month may differ when both precede the generation target. In Telegram both must precede the current Melbourne month. Leave those historical bills and payments unchanged. The same month boundary applies to a legacy Bond carrying a period. For example, a valid August bond may share August with paid rent without blocking January. Keep it in the tenancy records and payment totals. Continue to reject ambiguous current or future coverage, malformed dates, duplicate rent periods and invalid links. Replay generation against the simulated first run and expect zero additional creates.
 
@@ -116,6 +116,27 @@ The webhook allows 50 seconds. The bot reserves eight seconds for other work and
 A portfolio tap reads each needed table once per update, plus pagination. Home reads properties and rooms. A tenancy review can also read agreements, renters, history and charges. Receipts add payments. Serial calls are spaced within the update. Other requests can still cause throttling. A configured payment checks the bill, agreement and renter before one create. Move-out can read rooms, properties, agreements and charges before up to two patches. Move-in checks rooms, properties, agreements and renter matches before up to seven creates and one patch.
 
 The longest move-in leaves one second for revalidation under this conservative model. In the simulated clock tests the original maximum used 40.9 seconds of Airtable time. With parallel reads at 450 ms per page over two pages the upgraded path used 41.8 seconds. At 501 ms per page it refused before writing. Measure actual pages and latency on staging. If the largest move-in repeatedly cannot fit, review that case before enabling it. The timeout, retries and hosting remain unchanged.
+
+## Staging database switch
+
+Only use this procedure after [approved activation](staging-cicd.md#deployment-flow). A is the original staging base. B is a reconciled staging D1 database. Switching changes the route for both Workers and leaves records where they were written.
+
+Use HTTPS on the approved staging host. Send the dedicated control token as a Bearer header from a protected client. Keep tokens, status output and claim IDs private. The generator accepts only GET at `/__rental`. Only the bot accepts control POSTs. Public health checks expose no routing information.
+
+| Step | Request to the bot at `/__rental` |
+|---|---|
+| Inspect | GET. Check backend, generation, release, paused state, active claims and recent control history. Compare the generator's GET response with the bot's identity. |
+| Pause | POST `{"action":"pause","generation":1}` using the current generation. Stop user input, imports and edits first. Avoid cron. Check Telegram has no pending updates. |
+| Drain | GET until active is zero. Never assume a timeout released a claim. |
+| Select | POST `{"action":"select","generation":1,"backend":"d1"}`. Both Workers must verify the same selector, release and manifest. B requires a sealed, intact schema. A successful selection advances the generation and leaves traffic paused. |
+| Reopen | Check both identities and the empty queue again. POST `{"action":"resume","generation":2}` with the returned generation. Start a new Telegram command after the next clock second. |
+| Return | Pause and drain again, select `airtable` with the current generation and resume with the new one. Confirm B is unchanged and A still has its original records. |
+
+Use the actual generation from GET at each step. After first activation the initial state is paused on A at generation 1. Resume A before the first trial. A switch never registers a webhook. Earlier buttons, old typed replies and repeated update IDs cannot initiate a save on another store.
+
+If a control response is missing, inspect state before acting. A failed operation may leave an active ticket or pause the pair automatically. Verify the invocation has ended and reconcile its records on the original store. Only after inspection, resolve that specific ticket with `{"action":"resolve","generation":2,"token":"<pending-ticket>","inspected":true}`. Resolution never replays a save or reopens admissions. Check for a payment manually before retrying.
+
+If queued input, a missing resource or a version mismatch prevents verification, leave the pair paused. Preserve updates and investigate with the operator. Never drop the queue, force the other store or clear another session.
 
 ## Staging deploy failed
 

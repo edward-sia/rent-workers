@@ -420,6 +420,7 @@ export function createBot(env: Env, startedAt?: number): Bot {
       label, amountCents, paidDate: session.date,
       method: session.method, notes: `Recorded via payment-bot on ${new Date().toLocaleString()}`,
     });
+    env.observeSave?.(result);
     if (result.status !== 'committed') {
       logAirtableFailure('pay', 'create Payments', result.error);
       const status = httpStatusOf(result.error);

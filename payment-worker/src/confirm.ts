@@ -32,7 +32,7 @@ export type Claim = 'claimed' | 'taken' | 'failed';
 export async function claimConfirm(env: Env, userId: number, opId: string, flow: string): Promise<Claim> {
   try {
     const lock = env.CONFIRM_LOCK.get(env.CONFIRM_LOCK.idFromName(String(userId)));
-    return (await lock.claim(opId)) ? 'claimed' : 'taken';
+    return (await lock.claim(env.generation ? `${env.generation}:${opId}` : opId)) ? 'claimed' : 'taken';
   } catch (e) {
     logAirtableFailure(flow, 'claim Confirm', e);
     return 'failed';
