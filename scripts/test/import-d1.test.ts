@@ -28,7 +28,7 @@ it('M03 resumes only the same manifest and makes repeat import a no-op', async (
     const revision = await db.prepare('SELECT revision FROM rental_meta').first('revision');
     expect((await importSnapshot(db, bundle, options)).inserted).toBe(0);
     expect(await db.prepare('SELECT revision FROM rental_meta').first('revision')).toBe(revision);
-    expect(await db.prepare('SELECT version FROM rental_meta').first('version')).toBe(1);
+    expect(await db.prepare('SELECT version FROM rental_meta').first('version')).toBe(2);
   });
 });
 

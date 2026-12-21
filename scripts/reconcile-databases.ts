@@ -1,3 +1,4 @@
+import { rentalSchemaVersion } from '../packages/database-d1/src/schema';
 import { queries } from '../packages/database-d1/src/queries';
 import { previewGeneration } from '@rent/database';
 import { occupancy } from '@rent/tenancy';
@@ -131,7 +132,8 @@ export async function compareRows(
     !before ||
     !before.intact ||
     (mode !== 'recovery' && before.extra) ||
-    before.version !== completed ||
+    before.schema_version !== rentalSchemaVersion ||
+    before.version !== (completed ? rentalSchemaVersion : 0) ||
     before.sealed !== completed ||
     before.manifest !== bundle.checksum ||
     before.cursor !== entries.length - (mode === 'recovery' ? 1 : 0)

@@ -13,7 +13,7 @@ export const names = [
   'Rent Changes',
 ] as const;
 export type Name = (typeof names)[number];
-type Kind = 'text' | 'date' | 'cents' | 'day' | 'period' | Name;
+type Kind = 'text' | 'singleLineText' | 'date' | 'cents' | 'day' | 'period' | Name;
 type Entity = {
   table: string;
   fields: Record<string, [string, Kind]>;
@@ -24,10 +24,17 @@ type Entity = {
 export const entities: Record<Name, Entity> = {
   Properties: {
     table: 'properties',
-    fields: { Name: ['name', 'text'], 'Rental Mode': ['mode', 'text'] },
+    fields: {
+      Name: ['name', 'text'],
+      'Rental Mode': ['mode', 'text'],
+      Gas: ['gas', 'singleLineText'],
+      Electricity: ['electricity', 'singleLineText'],
+      Internet: ['internet', 'singleLineText'],
+      Water: ['water', 'singleLineText'],
+    },
     required: ['Name', 'Rental Mode'],
     derived: ['Rooms'],
-    unsupported: ['Gas', 'Electricity', 'Internet', 'Water', 'Council', 'Max Residents', 'Status'],
+    unsupported: ['Council', 'Max Residents', 'Status'],
   },
   Tenants: {
     table: 'tenants',
@@ -169,9 +176,9 @@ function field(value: unknown, kind: Kind, ids: Record<Name, Set<string>>): Valu
     check(typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 28, 'day');
     return value;
   }
-  if (kind === 'text' || kind === 'date' || kind === 'period') {
+  if (kind === 'text' || kind === 'singleLineText' || kind === 'date' || kind === 'period') {
     check(typeof value === 'string', 'type');
-    if (kind !== 'text') calendarTime(kind === 'date' ? value : value + '-01');
+    if (kind === 'date' || kind === 'period') calendarTime(kind === 'date' ? value : value + '-01');
     return value;
   }
   check(Array.isArray(value) && value.length === 1 && ids[kind].has(value[0]), 'link');

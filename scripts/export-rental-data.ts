@@ -83,6 +83,7 @@ function verifySchema(schema: Schema) {
         );
       } else if (kind === 'cents' || kind === 'day')
         check(['currency', 'number'].includes(f.type), 'schema amount');
+      else if (kind === 'singleLineText') check(f.type === kind, 'schema utility');
       else if (kind === 'date') check(f.type === 'date', 'schema date');
       else if (kind)
         check(

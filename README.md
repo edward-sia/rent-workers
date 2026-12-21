@@ -33,7 +33,7 @@ Operators can check how much time a slow reminder spent reading Airtable and sen
 
 ## Working on the repo
 
-[Rental snapshot rehearsal](docs/rental-rehearsal.md) covers the read-only export format, local D1 validation, interrupted imports and per-record comparisons. The tests run on fictional data only.
+[Rental snapshot rehearsal](docs/rental-rehearsal.md) covers the read-only export format, local D1 validation, interrupted imports and per-record comparisons. The tests run on fictional data only. Local D1 preserves Gas, Electricity, Internet and Water as optional property text. Other unmapped fields remain deferred.
 
 Use Node.js 22. From the repo root, run `npm ci` to install dependencies. Run `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build` to check your changes.
 

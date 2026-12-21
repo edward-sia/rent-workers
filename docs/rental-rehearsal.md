@@ -1,6 +1,6 @@
 # Rental snapshot rehearsal
 
-This is an offline migration rehearsal. The Workers still use Airtable. No schema, deployed binding, selector, release workflow or live destination is changed by these tools. CI uses fictional records only. A successful local comparison is evidence about that snapshot alone. The recovery helper checks the entire restored dataset plus one approved receipt, so unrelated edits block recovery.
+This is an offline migration rehearsal. The Workers still use Airtable. No live schema, deployed binding, selector, release workflow or live destination is changed by these tools. CI uses fictional records only. A successful local comparison is evidence about that snapshot alone. The recovery helper checks the entire restored dataset plus one approved receipt, so unrelated edits block recovery.
 
 ## Offline verification
 
@@ -8,7 +8,7 @@ From the repository root with Node 22 and `npm ci`, run:
 
 ```sh
 npm run typecheck
-npm test -- export-rental-data.test import-d1.test reconcile-databases.test
+npm test -- export-rental-data.test import-d1.test reconcile-databases.test property-utilities.test
 ```
 
 The tests exercise the local D1 engine through Miniflare. They recreate the seven tables from the versioned SQL migration. They never fetch records from a real base. The snapshot fixture extends the PR 1 fictional data with computed fields and a dated rent decision.
@@ -48,8 +48,32 @@ node --import tsx scripts/export-rental-data.ts "$STAGING_BASE_ID" "$PRIVATE_DIR
 
 The exporter checks the exact staging base, disallows redirects, performs two paginated GET passes, sorts records by ID and compares the results. It writes one new file containing raw rental records, creation times, links, derived values, schema and SHA-256 checksums. A checksum detects accidental modification. It does not authenticate the operator or source. Two matching passes cannot prove a provider returned every page if both passes omit the same records. Compare source counts separately and keep the source quiescent. Recheck freshness immediately before a future trial. A change, different Melbourne business day or age over 24 hours requires a fresh comparison or snapshot.
 
+## Property utilities and deferred fields
+
+Local D1 schema version 2 adds four nullable text columns to `properties`. The snapshot file format remains version 1. Use a fresh local target name for an older rehearsal. A paused version 2 import resumes only against the same snapshot and schema. The application still uses Airtable.
+
+| Airtable property field | Local column |
+|---|---|
+| Gas | `gas` |
+| Electricity | `electricity` |
+| Internet | `internet` |
+| Water | `water` |
+
+Preserve the original single-line text, including leading zeroes, punctuation and whitespace. A missing value becomes SQL NULL and an empty string remains empty. Reconciliation checks each property and column individually. Only counts and field categories appear in reports. Utility details are excluded from Telegram's property projection.
+
+The separate `Tenancies.Bond` field is deferred. Never convert it into a charge. Existing `Charges` rows of type `Bond`, including valid historical bonds with a period, retain their original IDs, dates, amounts and linked receipts. New bonds remain periodless.
+
 ## Boundaries before live use
 
-Only the [seven rental entities](../packages/database-d1/README.md) are mapped. The exporter preserves other fields on those records, including attachment metadata. It does not download attachment bytes or export records from unrelated tables. Attachment URLs can expire. Populated unmapped fields stop validation, including property utilities, contact details, room and bill notes, legacy tenancy bond data, document links, receipt attachments and incoming transactions. Agree on preservation of each before adopting a real base.
+Only the [seven rental entities](../packages/database-d1/README.md) are mapped. The exporter preserves other fields on those records, including attachment metadata. It does not download attachment bytes or export records from unrelated tables. Attachment URLs can expire. Populated unmapped fields stop validation, including the 13 deferred fields below. If a value is present, stop before any writes and retain the source. Deferral does not authorise removing data to make an import pass.
+
+| Table | Deferred fields |
+|---|---|
+| Properties | Council, Max Residents, Status |
+| Tenants | Phone, Emergency Contact, Languages, ID_Documents |
+| Rooms | Notes |
+| Tenancies | Bond, Notes |
+| Charges | Notes |
+| Payments | Receipt, Incoming_Transactions |
 
 Reject ambiguous financial ownership, unsupported charge types, duplicate rental periods and invalid rent history. The formula checks use a common business date and model the tenancy overdue rollup as the maximum overdue days. Confirm live rollup settings, account time boundaries, manual overrides, credits, external reports and automation separately. Investigate differences without editing the original or silently filling missing values. A real staging export, import, recovery, remote target or switch requires a later decision.

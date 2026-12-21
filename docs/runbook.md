@@ -22,6 +22,8 @@ A D1 conflict leaves the logical save unapplied. A missing acknowledgement requi
 
 See [Rental snapshot rehearsal](rental-rehearsal.md) for the local commands, quarantine rules and unsupported fields. Only the synthetic tests belong in CI. Do not run the exporter or move staging data during a deployment check. A cleared local rehearsal does not enable a Worker or authorise a cutover.
 
+For property utilities, use a new disposable rehearsal name for schema version 2. Do not resume a version 1 rehearsal. Verify all four text fields by property ID and retain existing Bond charge and payment links. Stop on populated deferred fields, including `Tenancies.Bond`, and keep the source intact. See [the field decisions](rental-rehearsal.md#property-utilities-and-deferred-fields).
+
 ## Offline regression checks
 
 See the [case matrix and baseline](regression-coverage.md) for full verification and known failures. Run `npm test -- financial-parity history-scale billing-race` for receipt precision, replay, long histories and overlapping generation. Keep manual generation separate from cron. If a payment response is lost, verify the receipt before attempting another save.

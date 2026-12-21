@@ -1,3 +1,4 @@
+import { rentalSchemaVersion } from './schema';
 import type { RentalStore, RentBill, Review, SaveResult } from '@rent/database';
 import { buildBondCharge, buildRentCharge, calendarTime } from '@rent/tenancy';
 import { type Connection, unavailable } from './connection';
@@ -44,7 +45,8 @@ export function writes({ db, prepare: q, revision }: Connection, today: string) 
   const guard = (version: number) =>
     q(
       `INSERT INTO write_guard SELECT 0
-    WHERE NOT EXISTS(SELECT 1 FROM rental_meta WHERE version=1 AND revision=?)`,
+    WHERE NOT EXISTS(SELECT 1 FROM rental_meta WHERE version=? AND revision=?)`,
+      rentalSchemaVersion,
       version,
     );
   const changed = () => q('INSERT INTO write_guard SELECT 0 WHERE changes() <> 1');
@@ -177,7 +179,10 @@ export function writes({ db, prepare: q, revision }: Connection, today: string) 
     try {
       const snapshot = await revision();
       const results = await db.batch<{ id: string }>([
-        q('INSERT INTO write_guard SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM rental_meta WHERE version=1)'),
+        q(
+          'INSERT INTO write_guard SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM rental_meta WHERE version=?)',
+          rentalSchemaVersion,
+        ),
         q(
           `INSERT INTO charges(id,tenancy_id,kind,period,due_date,amount_cents,label)
           SELECT json_extract(j.value,'$.id'),t.id,'Rent',json_extract(j.value,'$.period'),

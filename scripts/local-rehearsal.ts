@@ -55,7 +55,7 @@ export const installedSchema = `(SELECT json_group_array(sql) FROM
 export async function targetState(db: D1Database) {
   return db
     .prepare(
-      `SELECT manifest,cursor,sealed,version,revision,
+      `SELECT manifest,cursor,sealed,schema_version,version,revision,
     schema_json=${installedSchema} AS intact,
     (SELECT count(*) FROM operations)+(SELECT count(*) FROM write_guard) AS extra
     FROM rehearsal CROSS JOIN rental_meta WHERE rehearsal.singleton=1 AND rental_meta.singleton=1`,
@@ -64,6 +64,7 @@ export async function targetState(db: D1Database) {
       manifest: string;
       cursor: number;
       sealed: number;
+      schema_version: number;
       version: number;
       revision: number;
       intact: number;

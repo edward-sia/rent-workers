@@ -1,3 +1,4 @@
+import { rentalMigrations, rentalSchemaVersion } from '../packages/database-d1/src/schema';
 import type { D1Database } from '@cloudflare/workers-types';
 import { readD1Migrations } from '@cloudflare/vitest-pool-workers/config';
 import { dirname, join } from 'node:path';
@@ -20,14 +21,17 @@ async function initialize(db: D1Database, key: string) {
   ).results;
   if (!tables.length) {
     const files = await readD1Migrations(migrations);
-    check(files.length === 1 && files[0]!.name === '0001_rental.sql', 'schema version');
+    check(
+      files.length === rentalSchemaVersion && files.every((file, i) => file.name === rentalMigrations[i]),
+      'schema version',
+    );
     await db.batch([
-      ...files[0]!.queries.map((q) => db.prepare(q)),
+      ...files.flatMap((file) => file.queries.map((q) => db.prepare(q))),
       db.prepare('UPDATE rental_meta SET version=0'),
       db.prepare(
-        'CREATE TABLE rehearsal(singleton INTEGER PRIMARY KEY CHECK(singleton=1), manifest TEXT NOT NULL, cursor INTEGER NOT NULL, sealed INTEGER NOT NULL, schema_json TEXT NOT NULL) STRICT',
+        'CREATE TABLE rehearsal(singleton INTEGER PRIMARY KEY CHECK(singleton=1), manifest TEXT NOT NULL, cursor INTEGER NOT NULL, sealed INTEGER NOT NULL, schema_version INTEGER NOT NULL, schema_json TEXT NOT NULL) STRICT',
       ),
-      db.prepare(`INSERT INTO rehearsal VALUES(1,?,0,0,${installedSchema})`).bind(key),
+      db.prepare(`INSERT INTO rehearsal VALUES(1,?,0,0,?,${installedSchema})`).bind(key, rentalSchemaVersion),
     ]);
   } else
     check(
@@ -39,8 +43,9 @@ async function initialize(db: D1Database, key: string) {
   check(
     marker.intact === 1 &&
       !marker.extra &&
-      marker.sealed === marker.version &&
-      [0, 1].includes(marker.version),
+      marker.schema_version === rentalSchemaVersion &&
+      ((marker.sealed === 0 && marker.version === 0) ||
+        (marker.sealed === 1 && marker.version === rentalSchemaVersion)),
     'destination state',
   );
   return marker;
@@ -96,7 +101,9 @@ export async function importSnapshot(
         .prepare('UPDATE rehearsal SET sealed=1 WHERE sealed=0 AND manifest=? AND cursor=?')
         .bind(bundle.checksum, entries.length),
       guard(),
-      db.prepare('UPDATE rental_meta SET version=1 WHERE version=0 AND revision=?').bind(revision),
+      db
+        .prepare('UPDATE rental_meta SET version=? WHERE version=0 AND revision=?')
+        .bind(rentalSchemaVersion, revision),
       guard(),
     ]);
   }
