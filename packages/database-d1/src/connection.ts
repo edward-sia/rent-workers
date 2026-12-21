@@ -1,3 +1,6 @@
+import { rentalSchemaVersion } from './schema';
+import type { D1Database } from '@cloudflare/workers-types';
+
 type Value = string | number | null;
 
 export const unavailable = () => Error('Rental database unavailable');
@@ -12,7 +15,7 @@ export function connection(db: D1Database) {
         version: number;
         revision: number;
       }>();
-      if (meta?.version !== 1) throw unavailable();
+      if (meta?.version !== rentalSchemaVersion) throw unavailable();
       return meta.revision;
     } catch {
       throw unavailable();
