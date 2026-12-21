@@ -33,6 +33,8 @@ Operators can check how much time a slow reminder spent reading Airtable and sen
 
 ## Working on the repo
 
+[Rental snapshot rehearsal](docs/rental-rehearsal.md) covers the read-only export format, local D1 validation, interrupted imports and per-record comparisons. The tests run on fictional data only.
+
 Use Node.js 22. From the repo root, run `npm ci` to install dependencies. Run `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build` to check your changes.
 
 Both Workers use [RentalStore](packages/database/src/store.ts) for rental data. The [Airtable adapter](packages/database-airtable/src/store.ts) is the only deployed implementation. The [contract tests](packages/database/test/store-contract.test.ts) use the same fictional records as the Telegram walkthrough. Run them with `npm test -- store-contract.test.ts`.

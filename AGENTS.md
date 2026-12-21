@@ -42,3 +42,5 @@ Use the shared `validateBillPeriod` rule for cross-month bills. Leave historical
 Keep `/portfolio` private and opt-in. Share due-date pricing in `packages/tenancy` between Telegram reviews and generation. Preserve Monthly Rent as the baseline and keep compatible readers active when management is disabled. See [rollout and recovery](docs/runbook.md#telegram-portfolio-rollout).
 
 Keep `@rent/database-d1` local to Vitest. Use fictional fixtures and run the [D1 checks](packages/database-d1/README.md) plus both walkthroughs. Keep deployed Worker bindings and default Airtable routing unchanged. An operation must roll back if a required write affects zero rows.
+
+Keep [snapshot rehearsals](docs/rental-rehearsal.md) local and synthetic in tests. The staging-only exporter is read-only and separately authorised. Preserve private file checks, manifest identity, the incomplete-database guard, and redacted reports. Run `npm run typecheck` and `npm test -- export-rental-data.test import-d1.test reconcile-databases.test` after changes.

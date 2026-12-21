@@ -1,0 +1,55 @@
+# Rental snapshot rehearsal
+
+This is an offline migration rehearsal. The Workers still use Airtable. No schema, deployed binding, selector, release workflow or live destination is changed by these tools. CI uses fictional records only. A successful local comparison is evidence about that snapshot alone.
+
+## Offline verification
+
+From the repository root with Node 22 and `npm ci`, run:
+
+```sh
+npm run typecheck
+npm test -- export-rental-data.test import-d1.test reconcile-databases.test
+```
+
+The tests exercise the local D1 engine through Miniflare. They recreate the seven tables from the versioned SQL migration. They never fetch records from a real base. The snapshot fixture extends the PR 1 fictional data with computed fields and a dated rent decision.
+
+| Check | Evidence |
+|---|---|
+| M02 | Reject unknown format or source, inconsistent passes, repeated offsets, schema or data drift, missing files and unsafe destinations. |
+| M03 | Resume after each of seven entity boundaries. A matching repeat writes no records. A different manifest or a changed partial load cannot be certified. |
+| M04 | Detect wrong owners even for equal receipts, one cent, changed IDs, timestamps, links and notes. Trial comparison requires explicit one-to-one creation-step pairs. |
+| M05 | Compare simulated Airtable rollups, Health, status, credits and overdue days at a fixed business date. Hosted formula verification remains separate. |
+| M08 | Restore the synthetic original, simulate one extra D1 receipt and recover it twice into a disposable in-memory copy. Verify one linked payment, the balance and unchanged original. This is not a live rollback procedure. |
+
+## Local command interface
+
+Use a private, non-symlink directory outside the repository, owned by the operator and accessible only to that account (mode 0700). The input file must be private (0600). Use absolute physical paths. The following commands assume an already authorised snapshot. They do not fetch any live records.
+
+```sh
+node --import tsx scripts/import-d1.ts --validate "$PRIVATE_DIR/snapshot.json"
+node --import tsx scripts/import-d1.ts --local "$PRIVATE_DIR/snapshot.json" "$PRIVATE_DIR" rehearsal-one
+node --import tsx scripts/reconcile-databases.ts "$PRIVATE_DIR/snapshot.json" "$PRIVATE_DIR" rehearsal-one
+```
+
+- Validation checks the version, staging identity, timestamps, checksums, field mappings, monetary precision, relationship ownership, historical billing rules, computed values and forward billing. Stop on any error.
+- The importer accepts a local name beginning with `rehearsal-` and a fresh directory or a previously marked rehearsal. It has no remote mode and needs no credentials. Never point it at an existing application database.
+- Installation and marking the destination unavailable happen in one transaction. Each bounded insert batch advances a cursor in the same transaction. Resume with exactly the same snapshot and name. If review is required, preserve the interrupted destination and use a fresh name for corrected data.
+- Only a reconciled, unchanged revision can leave quarantine. No Worker is routed to it. Comparisons check source IDs and creation times exactly. Generated trial IDs are compared separately using an explicit pairing. User notes are never ignored.
+- Output is limited to counts, categories and status. A failed command exits nonzero. Never publish a snapshot, record values, credential or raw error in CI, Discord or a PR. The operator owns retention. Remove disposable targets after review and keep the protected source only through the approved recovery window.
+
+## Read-only exporter for a future approved staging exercise
+
+Do not run this as part of development, CI, deployment or a routine staging smoke test. Obtain explicit approval, verify recovery and pause writes, automation and billing first. Use a separately provisioned staging-only token with read access to records and schema, supplied via `STAGING_RENT_READ_TOKEN`. Never use the production token.
+
+```sh
+node --import tsx scripts/export-rental-data.ts "$STAGING_BASE_ID" "$PRIVATE_DIR/snapshot.json"
+node --import tsx scripts/export-rental-data.ts "$STAGING_BASE_ID" "$PRIVATE_DIR/snapshot.json" --verify-fresh
+```
+
+The exporter checks the exact staging base, disallows redirects, performs two paginated GET passes, sorts records by ID and compares the results. It writes one new file containing raw rental records, creation times, links, derived values, schema and SHA-256 checksums. A checksum detects accidental modification. It does not authenticate the operator or source. Two matching passes cannot prove a provider returned every page if both passes omit the same records. Compare source counts separately and keep the source quiescent. Recheck freshness immediately before a future trial. A change, different Melbourne business day or age over 24 hours requires a fresh comparison or snapshot.
+
+## Boundaries before live use
+
+Only the [seven rental entities](../packages/database-d1/README.md) are mapped. The exporter preserves other fields on those records, including attachment metadata. It does not download attachment bytes or export records from unrelated tables. Attachment URLs can expire. Populated unmapped fields stop validation, including property utilities, contact details, room and bill notes, legacy tenancy bond data, document links, receipt attachments and incoming transactions. Agree on preservation of each before adopting a real base.
+
+Reject ambiguous financial ownership, unsupported charge types, duplicate rental periods and invalid rent history. The formula checks use a common business date and model the tenancy overdue rollup as the maximum overdue days. Confirm live rollup settings, account time boundaries, manual overrides, credits, external reports and automation separately. Investigate differences without editing the original or silently filling missing values. A real staging export, import, recovery, remote target or switch requires a later decision.

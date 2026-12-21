@@ -18,6 +18,10 @@ Run `npm test -- packages/database-d1 store-contract.test.ts d1-recovery.test.ts
 
 A D1 conflict leaves the logical save unapplied. A missing acknowledgement requires checking the saved records before retrying. A D1 reference is an ID, not an Airtable URL. These behaviours are local only. Do not use the live generator to verify this test path.
 
+## Rental snapshot tools
+
+See [Rental snapshot rehearsal](rental-rehearsal.md) for the local commands, quarantine rules and unsupported fields. Only the synthetic tests belong in CI. Do not run the exporter or move staging data during a deployment check. A cleared local rehearsal does not enable a Worker or authorise a cutover.
+
 ## Offline regression checks
 
 See the [case matrix and baseline](regression-coverage.md) for full verification and known failures. Run `npm test -- financial-parity history-scale billing-race` for receipt precision, replay, long histories and overlapping generation. Keep manual generation separate from cron. If a payment response is lost, verify the receipt before attempting another save.
