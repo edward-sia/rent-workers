@@ -4,9 +4,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { check, entities, type Entry } from './rental-snapshot';
 import { preflight } from './rental-checks';
-import { reconcile } from './reconcile-databases';
+import { compareRows } from './reconcile-databases';
 import { mainScript, readSnapshot, reportFailure, type Snapshot } from './export-rental-data';
-import { withRehearsal } from './local-rehearsal';
+import { installedSchema, targetState, withRehearsal } from './local-rehearsal';
 export { localTarget } from './local-rehearsal';
 
 const migrations = join(dirname(fileURLToPath(import.meta.url)), '../packages/database-d1/migrations');
@@ -14,7 +14,7 @@ async function initialize(db: D1Database, key: string) {
   const tables = (
     await db
       .prepare(
-        "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'",
+        "SELECT name FROM sqlite_schema WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*'",
       )
       .all<{ name: string }>()
   ).results;
@@ -25,20 +25,24 @@ async function initialize(db: D1Database, key: string) {
       ...files[0]!.queries.map((q) => db.prepare(q)),
       db.prepare('UPDATE rental_meta SET version=0'),
       db.prepare(
-        'CREATE TABLE rehearsal(singleton INTEGER PRIMARY KEY CHECK(singleton=1), manifest TEXT NOT NULL, cursor INTEGER NOT NULL, sealed INTEGER NOT NULL) STRICT',
+        'CREATE TABLE rehearsal(singleton INTEGER PRIMARY KEY CHECK(singleton=1), manifest TEXT NOT NULL, cursor INTEGER NOT NULL, sealed INTEGER NOT NULL, schema_json TEXT NOT NULL) STRICT',
       ),
-      db.prepare('INSERT INTO rehearsal VALUES(1,?,0,0)').bind(key),
+      db.prepare(`INSERT INTO rehearsal VALUES(1,?,0,0,${installedSchema})`).bind(key),
     ]);
   } else
     check(
       tables.some((t) => t.name === 'rehearsal'),
       'non-rehearsal destination',
     );
-  const marker = await db
-    .prepare('SELECT manifest,cursor,sealed,version FROM rehearsal CROSS JOIN rental_meta')
-    .first<{ manifest: string; cursor: number; sealed: number; version: number }>();
+  const marker = await targetState(db);
   check(marker && marker.manifest === key, 'manifest');
-  check(marker.sealed === marker.version && [0, 1].includes(marker.version), 'destination state');
+  check(
+    marker.intact === 1 &&
+      !marker.extra &&
+      marker.sealed === marker.version &&
+      [0, 1].includes(marker.version),
+    'destination state',
+  );
   return marker;
 }
 function insert(db: D1Database, { name, row }: Entry) {
@@ -65,7 +69,8 @@ export async function importSnapshot(
   const now = options.now ?? new Date(),
     size = options.batchSize ?? 32;
   check(Number.isInteger(size) && size >= 1 && size <= 40, 'batch size');
-  const { entries } = await preflight(bundle, now);
+  const validated = await preflight(bundle, now);
+  const { entries } = validated;
   const state = await initialize(db, bundle.checksum);
   check(state.cursor >= 0 && state.cursor <= entries.length, 'progress');
   let inserted = 0;
@@ -83,7 +88,7 @@ export async function importSnapshot(
     options.afterBatch?.(cursor + part.length);
   }
   const revision = await db.prepare('SELECT revision FROM rental_meta').first<number>('revision');
-  const result = await reconcile(db, bundle, now);
+  const result = await compareRows(db, bundle, validated, state.sealed ? 'sealed' : 'loading');
   check(result.verified, 'reconciliation');
   if (!state.sealed) {
     await db.batch([

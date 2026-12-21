@@ -46,3 +46,27 @@ export async function withRehearsal<T>(
     await mf.dispose();
   }
 }
+
+// Pin the actual DDL (including triggers and partial indexes) in the bootstrap transaction.
+export const installedSchema = `(SELECT json_group_array(sql) FROM
+  (SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*'
+    AND name NOT GLOB '_cf_*' ORDER BY type,name))`;
+
+export async function targetState(db: D1Database) {
+  return db
+    .prepare(
+      `SELECT manifest,cursor,sealed,version,revision,
+    schema_json=${installedSchema} AS intact,
+    (SELECT count(*) FROM operations)+(SELECT count(*) FROM write_guard) AS extra
+    FROM rehearsal CROSS JOIN rental_meta WHERE rehearsal.singleton=1 AND rental_meta.singleton=1`,
+    )
+    .first<{
+      manifest: string;
+      cursor: number;
+      sealed: number;
+      version: number;
+      revision: number;
+      intact: number;
+      extra: number;
+    }>();
+}

@@ -1,6 +1,6 @@
 # Rental snapshot rehearsal
 
-This is an offline migration rehearsal. The Workers still use Airtable. No schema, deployed binding, selector, release workflow or live destination is changed by these tools. CI uses fictional records only. A successful local comparison is evidence about that snapshot alone.
+This is an offline migration rehearsal. The Workers still use Airtable. No schema, deployed binding, selector, release workflow or live destination is changed by these tools. CI uses fictional records only. A successful local comparison is evidence about that snapshot alone. The recovery helper checks the entire restored dataset plus one approved receipt, so unrelated edits block recovery.
 
 ## Offline verification
 
@@ -34,7 +34,7 @@ node --import tsx scripts/reconcile-databases.ts "$PRIVATE_DIR/snapshot.json" "$
 - Validation checks the version, staging identity, timestamps, checksums, field mappings, monetary precision, relationship ownership, historical billing rules, computed values and forward billing. Stop on any error.
 - The importer accepts a local name beginning with `rehearsal-` and a fresh directory or a previously marked rehearsal. It has no remote mode and needs no credentials. Never point it at an existing application database.
 - Installation and marking the destination unavailable happen in one transaction. Each bounded insert batch advances a cursor in the same transaction. Resume with exactly the same snapshot and name. If review is required, preserve the interrupted destination and use a fresh name for corrected data.
-- Only a reconciled, unchanged revision can leave quarantine. No Worker is routed to it. Comparisons check source IDs and creation times exactly. Generated trial IDs are compared separately using an explicit pairing. User notes are never ignored.
+- Only a reconciled, unchanged revision can leave quarantine. Verification checks the exact manifest, installed SQL definitions, completion marker, and cursor. It compares the D1 reader’s grouped reminders, room occupancy and monthly preview with expectations from the source. Billing uses the UTC capture timestamp and reminders use the Melbourne day. No Worker is routed to it. Comparisons check source IDs and creation times exactly. Generated trial IDs are compared separately using an explicit pairing. User notes are never ignored.
 - Output is limited to counts, categories and status. A failed command exits nonzero. Never publish a snapshot, record values, credential or raw error in CI, Discord or a PR. The operator owns retention. Remove disposable targets after review and keep the protected source only through the approved recovery window.
 
 ## Read-only exporter for a future approved staging exercise

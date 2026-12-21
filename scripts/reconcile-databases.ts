@@ -1,8 +1,16 @@
+import { queries } from '../packages/database-d1/src/queries';
+import { previewGeneration } from '@rent/database';
+import { occupancy } from '@rent/tenancy';
+import {
+  bucketOutstandingCharges,
+  groupReminderChargesByTenant,
+  type ReminderCharge,
+} from '../payment-worker/src/outstanding';
 import type { D1Database } from '@cloudflare/workers-types';
 import { calculate, preflight } from './rental-checks';
 import { check, digest, entities, names, type DataRow, type Entry, type Name } from './rental-snapshot';
 import { mainScript, readSnapshot, reportFailure, type Snapshot } from './export-rental-data';
-import { withRehearsal } from './local-rehearsal';
+import { targetState, withRehearsal } from './local-rehearsal';
 
 export type TrialID = { table: Name; source: string; target: string };
 export function matchTrialIds(entries: Entry[], pairs: TrialID[], original: Entry[]) {
@@ -42,11 +50,16 @@ export function compareTrials(original: Entry[], left: Entry[], right: Entry[], 
   for (const trial of [left, right]) {
     check(new Set(trial.map((e) => e.row.id)).size === trial.length, 'mapping');
     check(trial.filter((e) => !baseline.has(e.row.id)).length === pairs.length, 'mapping');
-    for (const entry of original)
+    for (const entry of original) {
+      check(
+        trial.find((e) => e.row.id === entry.row.id)?.row.created_at === entry.row.created_at,
+        'historical timestamp',
+      );
       check(
         trial.some((e) => e.row.id === entry.row.id && e.name === entry.name),
         'missing original',
       );
+    }
   }
   for (const pair of pairs)
     check(
@@ -95,18 +108,35 @@ export async function recoverReceipt(
     'conflicting receipt',
   );
   const next = [...stable, recovered];
-  const totals = await calculate(next, source.day);
-  const actual = await db
-    .prepare('SELECT amount_cents-paid_cents AS balance FROM charges WHERE id=?')
-    .bind(row.charge_id)
-    .first('balance');
-  check(actual === totals.derived.get(String(row.charge_id))?.Balance, 'recovery balance');
+  const expected = await calculate(next, source.day, source.capturedAt);
+  const result = await compareRows(db, source, { entries: next, expected }, 'recovery');
+  check(result.verified, 'recovery mismatch');
   return next;
 }
 
 export async function reconcile(db: D1Database, bundle: Snapshot, now = new Date()) {
-  const { entries, expected } = await preflight(bundle, now);
+  return compareRows(db, bundle, await preflight(bundle, now), 'sealed');
+}
+
+export async function compareRows(
+  db: D1Database,
+  bundle: Snapshot,
+  { entries, expected }: Awaited<ReturnType<typeof preflight>>,
+  mode: 'sealed' | 'loading' | 'recovery',
+) {
+  const before = await targetState(db);
+  const completed = mode === 'loading' ? 0 : 1;
   const differences: Record<string, number> = {};
+  if (
+    !before ||
+    !before.intact ||
+    (mode !== 'recovery' && before.extra) ||
+    before.version !== completed ||
+    before.sealed !== completed ||
+    before.manifest !== bundle.checksum ||
+    before.cursor !== entries.length - (mode === 'recovery' ? 1 : 0)
+  )
+    differences.destination = 1;
   function mismatch(category: string) {
     differences[category] = (differences[category] ?? 0) + 1;
   }
@@ -168,7 +198,52 @@ export async function reconcile(db: D1Database, bundle: Snapshot, now = new Date
       .bind(bundle.day, bundle.day)
       .all();
     if (digest(reminder.results) !== digest(expected.reminders)) mismatch('reminder query');
-    const result = await calculate(actual, bundle.day);
+    // Read-only projections also work during quarantine. The Worker store stays disabled.
+    const store = queries(
+      {
+        all: async <T>(statement: string, ...args: (number | string | null)[]) =>
+          (
+            await db
+              .prepare(statement)
+              .bind(...args)
+              .all<T>()
+          ).results,
+      },
+      bundle.day,
+    );
+    const plan = await previewGeneration(store, new Date(bundle.capturedAt));
+    if (digest(plan) !== digest(expected.preview)) mismatch('billing projection');
+    const rows = await store.readRooms();
+    const phases = rows.rooms.map((r) => {
+      const active = rows.agreements.some(
+        (t) =>
+          t.fields.Room?.includes(r.id) &&
+          occupancy(t.fields['Start Date']!, t.fields['End Date'], bundle.day) === 'occupied',
+      );
+      const status = r.fields.Status;
+      return {
+        id: r.id,
+        status: status === 'Maintenance' || status === 'Archived' ? status : active ? 'Occupied' : 'Vacant',
+      };
+    });
+    if (digest(phases) !== digest(expected.occupancy)) mismatch('occupancy');
+    const buckets = bucketOutstandingCharges({
+      today: bundle.day,
+      horizonDays: 14,
+      tenancies: await store.reminderLabels(),
+      charges: await store.listOutstanding({ purpose: 'reminder', today: bundle.day }),
+    });
+    const groups = (bills: ReminderCharge[]) =>
+      groupReminderChargesByTenant(bills).map((g) => ({
+        id: g.tenancyId,
+        label: g.tenantLabel,
+        subtotal: Math.round(g.subtotal * 100),
+        first: g.charges[0]!.dueDate,
+        ids: g.charges.map((b) => b.chargeId),
+      }));
+    if (digest({ now: groups(buckets.payNow), soon: groups(buckets.dueSoon) }) !== digest(expected.groups))
+      mismatch('reminder order');
+    const result = await calculate(actual, bundle.day, bundle.capturedAt);
     for (const [id, fields] of expected.derived)
       if (!result.derived.has(id) || digest(result.derived.get(id)) !== digest(fields)) mismatch('derived');
     for (const key of ['reminders', 'summary', 'preview'] as const)
@@ -176,6 +251,7 @@ export async function reconcile(db: D1Database, bundle: Snapshot, now = new Date
   } catch {
     mismatch('invalid derived state');
   }
+  if (digest(before) !== digest(await targetState(db))) mismatch('concurrent modification');
   return { verified: Object.keys(differences).length === 0, records: actual.length, differences };
 }
 

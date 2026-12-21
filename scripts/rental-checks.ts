@@ -1,4 +1,4 @@
-import { addDaysISO, calendarTime, type RentChange } from '@rent/tenancy';
+import { addDaysISO, calendarTime, resolveSchedule, type RentChange } from '@rent/tenancy';
 import { previewGeneration, type BillingSnapshot } from '@rent/database';
 import {
   cents,
@@ -76,7 +76,7 @@ function schedule(entries: Entry[], day: string): BillingSnapshot {
 }
 
 // Source rollups are independent evidence. Never import them as writable balances.
-export async function calculate(entries: Entry[], day: string) {
+export async function calculate(entries: Entry[], day: string, capturedAt: string) {
   const rows = (n: Name) => entries.filter((x) => x.name === n).map((x) => x.row);
   const charges = rows('Charges'),
     payments = rows('Payments'),
@@ -138,12 +138,60 @@ export async function calculate(entries: Entry[], day: string) {
     });
   }
   const snapshot = schedule(entries, day);
-  const preview = await previewGeneration(
-    { readGeneration: async () => snapshot },
-    new Date(day + 'T00:00:00Z'),
-  );
+  // Validate even former tenancies that the monthly job omits.
+  for (const lease of leases) {
+    const history = snapshot.changes!.filter((c) => c.tenancyId === lease.id);
+    resolveSchedule(history);
+    for (const c of history) check(c.effectiveDate >= String(lease.start_date), 'decision date');
+  }
+  const byRoom = group(leases, 'room_id');
+  const occupancy = rows('Rooms').map((r) => {
+    const occupied = byRoom(r.id).filter(
+      (l) => String(l.start_date) <= day && (!l.end_date || l.end_date > day),
+    );
+    check(occupied.length <= 1, 'overlapping occupancy');
+    return {
+      id: r.id,
+      status: ['Maintenance', 'Archived'].includes(String(r.status))
+        ? r.status
+        : occupied.length
+          ? 'Occupied'
+          : 'Vacant',
+    };
+  });
+  const byBill = new Map(charges.map((b) => [b.id, b]));
+  function grouped(section: string) {
+    return leases
+      .flatMap((lease) => {
+        const bills = reminders
+          .filter((x) => x.lease === lease.id && x.section === section)
+          .sort(
+            (a, b) =>
+              a.due.localeCompare(b.due) ||
+              String(byBill.get(a.id)!.kind).localeCompare(String(byBill.get(b.id)!.kind)),
+          );
+        return bills.length
+          ? [
+              {
+                id: lease.id,
+                label: String(lease.label),
+                subtotal: totals.get(section + '-' + lease.id),
+                first: bills[0]!.due,
+                ids: bills.map((b) => b.id),
+              },
+            ]
+          : [];
+      })
+      .sort(
+        (a, b) =>
+          a.first.localeCompare(b.first) || a.label.localeCompare(b.label) || a.id.localeCompare(b.id),
+      );
+  }
+  const preview = await previewGeneration({ readGeneration: async () => snapshot }, new Date(capturedAt));
   return {
     derived,
+    occupancy,
+    groups: { now: grouped('now'), soon: grouped('soon') },
     reminders: reminders.sort(
       (a, b) => a.due.localeCompare(b.due) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
     ),
@@ -158,7 +206,7 @@ export async function calculate(entries: Entry[], day: string) {
 
 export async function preflight(bundle: Snapshot, now: Date) {
   const entries = validateSnapshot(bundle, now);
-  const expected = await calculate(entries, bundle.day);
+  const expected = await calculate(entries, bundle.day, bundle.capturedAt);
   check(!expected.preview.pending.some((x) => 'conflict' in x), 'billing conflict');
   for (const name of names) {
     for (const { id, fields } of bundle.records[name]) {

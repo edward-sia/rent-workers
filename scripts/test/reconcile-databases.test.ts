@@ -1,3 +1,4 @@
+import { calculate } from '../rental-checks';
 import { expect, it } from 'vitest';
 import { capture, stagingBase, validateSnapshot } from '../export-rental-data';
 import { importSnapshot } from '../import-d1';
@@ -118,4 +119,112 @@ it('M04 compares separate trial IDs and system creation times without masking ed
   other.row.notes = 'original plus a change';
   expect(compare().verified).toBe(false);
   expect(() => compareTrials(initial, [...initial, trial], [...initial, other], [])).toThrow('mapping');
+});
+
+it('never certifies a quarantined database or a different manifest even with identical business rows', async () => {
+  await rehearsal(async (db) => {
+    const original = await capture(stagingBase, source().read, stamp);
+    await expect(
+      importSnapshot(db, original, {
+        now: stamp,
+        afterBatch: () => {
+          throw Error('paused');
+        },
+      }),
+    ).rejects.toThrow('paused');
+    expect((await reconcile(db, original, stamp)).verified).toBe(false);
+    await importSnapshot(db, original, { now: stamp });
+    const later = new Date(stamp.getTime() + 1);
+    const other = await capture(stagingBase, source().read, later);
+    expect((await reconcile(db, other, later)).verified).toBe(false);
+  });
+});
+
+it.each(['swapped', 'unrelated'] as const)(
+  'M08 refuses a second unapproved difference (%s)',
+  async (issue) => {
+    await rehearsal(async (db) => {
+      const original = await capture(stagingBase, source().read, stamp);
+      const target = await capture(stagingBase, source(issue).read, stamp);
+      await importSnapshot(db, target, { now: stamp });
+      await db
+        .prepare(
+          "INSERT INTO payments(id,label,charge_id,amount_cents) VALUES('recTrial','Demo','recBill1M12',1000)",
+        )
+        .run();
+      if (issue === 'unrelated')
+        await db
+          .prepare(
+            "INSERT INTO payments(id,label,charge_id,amount_cents) VALUES('recOther','Demo','recBill2M12',1000)",
+          )
+          .run();
+      await expect(
+        recoverReceipt(db, original, validateSnapshot(original, stamp), 'recTrial', stamp),
+      ).rejects.toThrow();
+    });
+  },
+);
+
+it('uses UTC for the billing month and Melbourne for occupancy and grouped reminders', async () => {
+  const snap = await capture(stagingBase, source().read, stamp);
+  const entries = validateSnapshot(snap, stamp);
+  const first = entries.find((e) => e.row.id === 'recLease1')!;
+  first.row.label = 'ZZZ';
+  const result = await calculate(entries, '2027-01-01', '2026-12-31T14:00:00.000Z');
+  expect(result.preview.period).toBe('2027-01');
+  expect(result.occupancy.find((r) => r.id === 'recRoom1')?.status).toBe('Occupied');
+  expect(result.groups.now.map((x) => x.id)).toEqual(['recLease4', 'recLease2', 'recLease3', 'recLease1']);
+});
+
+it('refuses a shared change to a historical timestamp across both trials', async () => {
+  const snap = await capture(stagingBase, source().read, stamp);
+  const original = validateSnapshot(snap, stamp);
+  const altered = structuredClone(original);
+  altered[0]!.row.created_at = '2001-01-01T00:00:00.000Z';
+  expect(() => compareTrials(original, altered, altered, [])).toThrow('historical timestamp');
+});
+
+it('M03 will not verify or resume a target missing a receipt trigger', async () => {
+  await rehearsal(async (db) => {
+    const bundle = await capture(stagingBase, source().read, stamp);
+    await importSnapshot(db, bundle, { now: stamp });
+    await db.prepare('DROP TRIGGER receipt_total').run();
+    expect((await reconcile(db, bundle, stamp)).verified).toBe(false);
+    await expect(importSnapshot(db, bundle, { now: stamp })).rejects.toThrow('destination');
+  });
+});
+
+it('M05 retains credit, blank rollups and a restored decision on a past cross-month bill set', async () => {
+  const api = source();
+  const r = api.rows;
+  r.Payments[0]!.fields.Amount = 701;
+  Object.assign(r.Charges[0]!.fields, { 'Amount Paid': 701, Balance: -1 });
+  Object.assign(r.Tenancies[0]!.fields, { 'Total Paid': 701, Balance: 2099 });
+  delete r.Charges[1]!.fields['Amount Paid'];
+  r.Charges[1]!.fields.Period = '2026-08';
+  for (const [i, type] of ['One-off', 'Restore'].entries()) {
+    const id = 'recAdjustment' + i;
+    r['Rent Changes'].push({
+      id,
+      createdTime: new Date(stamp.getTime() - 3000 + i * 1000).toISOString(),
+      fields: {
+        Tenancy: ['recLease1'],
+        Charge: ['recBill1M12'],
+        Type: type,
+        'Effective Date': '2026-12-01',
+        'Previous Amount': i ? 600 : 700,
+        'New Amount': i ? 700 : 600,
+        Reason: 'Test',
+      },
+    });
+    (r.Tenancies[0]!.fields['Rent Changes'] as string[]).push(id);
+    (r.Charges[3]!.fields['Rent Changes'] as string[]).push(id);
+  }
+  const bundle = await capture(stagingBase, api.read, stamp);
+  await rehearsal(async (db) => {
+    expect((await importSnapshot(db, bundle, { now: stamp })).verified).toBe(true);
+    expect(await db.prepare("SELECT paid_cents FROM charges WHERE id='recBill1M9'").first('paid_cents')).toBe(
+      70100,
+    );
+  });
 });

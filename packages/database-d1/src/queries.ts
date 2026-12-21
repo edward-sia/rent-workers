@@ -72,7 +72,7 @@ function bill(r: Bill, today: string): Row<Charge> {
   });
 }
 
-export function queries({ all }: Connection, businessDate: string) {
+export function queries({ all }: Pick<Connection, 'all'>, businessDate: string) {
   async function properties() {
     const rows = await all<Stored & { name: string; mode: 'By room' | 'By unit' | 'Entire property' }>(
       'SELECT * FROM properties ORDER BY rowid',

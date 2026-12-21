@@ -1,3 +1,5 @@
+import type { D1Database } from '@cloudflare/workers-types';
+
 type Value = string | number | null;
 
 export const unavailable = () => Error('Rental database unavailable');
