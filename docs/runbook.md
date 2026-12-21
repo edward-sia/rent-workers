@@ -20,9 +20,9 @@ A D1 conflict leaves the logical save unapplied. A missing acknowledgement requi
 
 ## Rental snapshot tools
 
-See [Rental snapshot rehearsal](rental-rehearsal.md) for the local commands, quarantine rules and unsupported fields. Only the synthetic tests belong in CI. Do not run the exporter or move staging data during a deployment check. A cleared local rehearsal does not enable a Worker or authorise a cutover.
+See [Rental snapshot rehearsal](rental-rehearsal.md) for the local commands, quarantine rules and Airtable-only fields. Only the synthetic tests belong in CI. Do not run the exporter or move staging data during a deployment check. A cleared local rehearsal does not enable a Worker or authorise a cutover.
 
-For property utilities, use a new disposable rehearsal name for schema version 2. Do not resume a version 1 rehearsal. Verify all four text fields by property ID and retain existing Bond charge and payment links. Stop on populated deferred fields, including `Tenancies.Bond`, and keep the source intact. See [the field decisions](rental-rehearsal.md#property-utilities-and-deferred-fields).
+For property utilities, use a new disposable rehearsal name for schema version 2. Do not resume a version 1 rehearsal. Verify all four text fields by property ID and retain existing Bond charge and payment links. Keep the original Airtable base accessible. The 13 deferred fields, including `Tenancies.Bond`, are excluded from new snapshots and D1. A successful comparison covers only supported fields. Stop on unexpected fields. See [the field decisions](rental-rehearsal.md#property-utilities-and-deferred-fields).
 
 ## Offline regression checks
 

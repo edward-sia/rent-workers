@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { capture, validateSnapshot, stagingBase, readSnapshot } from '../export-rental-data';
+import { capture, validateSnapshot, stagingBase, readSnapshot, verifyFresh } from '../export-rental-data';
+import { digest, entities, names } from '../rental-snapshot';
 import { source, stamp } from './rental-fixtures';
 
 it('M02 captures both passes in stable order and verifies counts and checksums', async () => {
@@ -22,21 +23,14 @@ it('M02 refuses production and arbitrary URLs before calling the transport', asy
   expect(read).not.toHaveBeenCalled();
 });
 
-it.each([
-  'cycle',
-  'truncated',
-  'drift',
-  'schema',
-  'duplicate',
-  'link',
-  'extra',
-  'money',
-  'attachment',
-] as const)('M02 fails closed on %s', async (problem) => {
-  await expect(
-    capture(stagingBase, source(problem).read, stamp).then((x) => validateSnapshot(x, stamp)),
-  ).rejects.toThrow();
-});
+it.each(['cycle', 'truncated', 'drift', 'schema', 'duplicate', 'link', 'extra', 'money'] as const)(
+  'M02 fails closed on %s',
+  async (problem) => {
+    await expect(
+      capture(stagingBase, source(problem).read, stamp).then((x) => validateSnapshot(x, stamp)),
+    ).rejects.toThrow();
+  },
+);
 
 it('rejects an incompatible format before importing', async () => {
   const snapshot = await capture(stagingBase, source().read, stamp);
@@ -62,7 +56,6 @@ it('M02 rejects an unexpected computed field in metadata', async () => {
 });
 
 it('M02 expires an otherwise valid rehearsal when the source changes after capture', async () => {
-  const { verifyFresh } = await import('../export-rental-data');
   const snapshot = await capture(stagingBase, source().read, stamp);
   await expect(verifyFresh(snapshot, source('swapped').read, stamp)).rejects.toThrow('source changed');
 });
@@ -82,4 +75,61 @@ it('rejects a stable but incompatible amount field type', async () => {
       stamp,
     ),
   ).rejects.toThrow('schema');
+});
+
+it('requests only supported fields on both passes and every page, even when the source returns extras', async () => {
+  const api = source('attachment');
+  api.rows.Payments[0]!.fields.Notes = 'Payment note';
+  api.rows.Tenants[0]!.fields.Notes = 'Tenant note';
+  api.rows.Rooms[0]!.fields.Notes = 'private room note';
+  api.rows.Tenancies[0]!.fields.Bond = 123;
+  api.rows.Properties[0]!.fields.Gas = 'Gas supply';
+  const schema = (await api.read('/meta/bases/' + stagingBase + '/tables')).tables!;
+  let pages = 0;
+  const snapshot = await capture(
+    stagingBase,
+    async (path) => {
+      const response = await api.read(path);
+      if (!path.startsWith('/meta/')) {
+        pages++;
+        const url = new URL(path, 'https://example.invalid');
+        const fields = url.searchParams.getAll('fields[]');
+        const name = names.find((n) =>
+          schema.some((t) => t.name === n && t.id === url.pathname.split('/').at(-1)),
+        )!;
+        expect(fields).toEqual([...Object.keys(entities[name].fields), ...entities[name].derived]);
+        for (const excluded of entities[name].airtableOnly) expect(fields).not.toContain(excluded);
+      }
+      return response;
+    },
+    stamp,
+  );
+  expect(pages).toBe(16);
+  expect(JSON.stringify(snapshot)).not.toMatch(/attFake|private room note/);
+  expect(snapshot.records.Payments[0]!.fields.Notes).toBe('Payment note');
+  expect(snapshot.records.Tenants[0]!.fields.Notes).toBe('Tenant note');
+  expect(snapshot.records.Properties[0]!.fields.Gas).toBe('Gas supply');
+  expect(snapshot.records.Charges[0]!.fields.Status).toBeDefined();
+});
+
+it('does not expire a supported snapshot for Airtable-only edits but still detects utility changes', async () => {
+  const api = source();
+  const snapshot = await capture(stagingBase, api.read, stamp);
+  api.rows.Tenants[0]!.fields.Phone = 'private';
+  await verifyFresh(snapshot, api.read, stamp);
+  api.rows.Properties[0]!.fields.Gas = 'new supplier';
+  await expect(verifyFresh(snapshot, api.read, stamp)).rejects.toThrow('source changed');
+});
+
+it('validates previous snapshot checksums before omitting only the agreed Airtable fields', async () => {
+  const original = await capture(stagingBase, source().read, stamp);
+  const expected = validateSnapshot(original, stamp);
+  const { checksum, ...older } = structuredClone(original);
+  older.records.Tenancies[0]!.fields.Bond = 900;
+  older.manifest.tables.Tenancies.checksum = digest(older.records.Tenancies);
+  expect(() => validateSnapshot({ ...older, checksum }, stamp)).toThrow('checksum');
+  expect(validateSnapshot({ ...older, checksum: digest(older) }, stamp)).toEqual(expected);
+  older.records.Tenancies[0]!.fields.Unapproved = 'unknown';
+  older.manifest.tables.Tenancies.checksum = digest(older.records.Tenancies);
+  expect(() => validateSnapshot({ ...older, checksum: digest(older) }, stamp)).toThrow('unexpected field');
 });

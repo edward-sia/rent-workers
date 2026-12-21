@@ -46,7 +46,7 @@ node --import tsx scripts/export-rental-data.ts "$STAGING_BASE_ID" "$PRIVATE_DIR
 node --import tsx scripts/export-rental-data.ts "$STAGING_BASE_ID" "$PRIVATE_DIR/snapshot.json" --verify-fresh
 ```
 
-The exporter checks the exact staging base, disallows redirects, performs two paginated GET passes, sorts records by ID and compares the results. It writes one new file containing raw rental records, creation times, links, derived values, schema and SHA-256 checksums. A checksum detects accidental modification. It does not authenticate the operator or source. Two matching passes cannot prove a provider returned every page if both passes omit the same records. Compare source counts separately and keep the source quiescent. Recheck freshness immediately before a future trial. A change, different Melbourne business day or age over 24 hours requires a fresh comparison or snapshot.
+The exporter checks the exact staging base, disallows redirects, performs two paginated GET passes, sorts records by ID and compares the results. It requests only mapped and derived fields on each record page. The new file contains those values, their schema, creation times, supported links and SHA-256 checksums. A checksum detects accidental modification. It does not authenticate the operator or source. Two matching passes cannot prove a provider returned every page if both passes omit the same records. Compare source counts separately and keep the source quiescent. Recheck freshness immediately before a future trial. A change to supported data, a different Melbourne business day or age over 24 hours requires a fresh comparison or snapshot. Edits confined to the Airtable-only fields do not invalidate a new snapshot.
 
 ## Property utilities and deferred fields
 
@@ -63,9 +63,9 @@ Preserve the original single-line text, including leading zeroes, punctuation an
 
 The separate `Tenancies.Bond` field is deferred. Never convert it into a charge. Existing `Charges` rows of type `Bond`, including valid historical bonds with a period, retain their original IDs, dates, amounts and linked receipts. New bonds remain periodless.
 
-## Boundaries before live use
+**Keep the original Airtable base accessible.** The 13 fields below stay there, including when populated. The exporter excludes them from new snapshots, including receipt attachment metadata and links to documents or incoming transactions. The importer and reconciliation ignore only these agreed exclusions. Unexpected fields on a rental table still stop the rehearsal.
 
-Only the [seven rental entities](../packages/database-d1/README.md) are mapped. The exporter preserves other fields on those records, including attachment metadata. It does not download attachment bytes or export records from unrelated tables. Attachment URLs can expire. Populated unmapped fields stop validation, including the 13 deferred fields below. If a value is present, stop before any writes and retain the source. Deferral does not authorise removing data to make an import pass.
+The exclusion is specific to each table. For example, tenant and payment notes still migrate, as do room status and charge status. Reconciliation covers the supported data only. A snapshot cannot restore the original base in full.
 
 | Table | Deferred fields |
 |---|---|
@@ -75,5 +75,9 @@ Only the [seven rental entities](../packages/database-d1/README.md) are mapped. 
 | Tenancies | Bond, Notes |
 | Charges | Notes |
 | Payments | Receipt, Incoming_Transactions |
+
+## Boundaries before live use
+
+Existing files are not rewritten. Older snapshots can contain deferred values. Their original checksums are verified before those fields are ignored. Keep those files protected and use a fresh filtered snapshot and a fresh rehearsal name for new comparisons. Never retire the original base or remove deferred values as part of this process.
 
 Reject ambiguous financial ownership, unsupported charge types, duplicate rental periods and invalid rent history. The formula checks use a common business date and model the tenancy overdue rollup as the maximum overdue days. Confirm live rollup settings, account time boundaries, manual overrides, credits, external reports and automation separately. Investigate differences without editing the original or silently filling missing values. A real staging export, import, recovery, remote target or switch requires a later decision.

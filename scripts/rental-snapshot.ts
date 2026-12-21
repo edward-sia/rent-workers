@@ -18,7 +18,7 @@ type Entity = {
   table: string;
   fields: Record<string, [string, Kind]>;
   derived: string[];
-  unsupported: string[];
+  airtableOnly: string[];
   required: string[];
 };
 export const entities: Record<Name, Entity> = {
@@ -34,14 +34,14 @@ export const entities: Record<Name, Entity> = {
     },
     required: ['Name', 'Rental Mode'],
     derived: ['Rooms'],
-    unsupported: ['Council', 'Max Residents', 'Status'],
+    airtableOnly: ['Council', 'Max Residents', 'Status'],
   },
   Tenants: {
     table: 'tenants',
     fields: { Name: ['name', 'text'], Notes: ['notes', 'text'] },
     required: ['Name'],
     derived: ['Tenancies'],
-    unsupported: ['Phone', 'Emergency Contact', 'Languages', 'ID_Documents'],
+    airtableOnly: ['Phone', 'Emergency Contact', 'Languages', 'ID_Documents'],
   },
   Rooms: {
     table: 'rooms',
@@ -53,7 +53,7 @@ export const entities: Record<Name, Entity> = {
     },
     required: ['Code', 'Property'],
     derived: ['Tenancies'],
-    unsupported: ['Notes'],
+    airtableOnly: ['Notes'],
   },
   Tenancies: {
     table: 'tenancies',
@@ -78,7 +78,7 @@ export const entities: Record<Name, Entity> = {
       'Status',
       'Health',
     ],
-    unsupported: ['Bond', 'Notes'],
+    airtableOnly: ['Bond', 'Notes'],
   },
   Charges: {
     table: 'charges',
@@ -92,7 +92,7 @@ export const entities: Record<Name, Entity> = {
     },
     required: ['Label', 'Tenancy', 'Type', 'Amount', 'Due Date'],
     derived: ['Payments', 'Rent Changes', 'Amount Paid', 'Balance', 'Days Overdue', 'Status', 'Health'],
-    unsupported: ['Notes'],
+    airtableOnly: ['Notes'],
   },
   Payments: {
     table: 'payments',
@@ -106,7 +106,7 @@ export const entities: Record<Name, Entity> = {
     },
     required: ['Label', 'Charge', 'Amount'],
     derived: [],
-    unsupported: ['Receipt', 'Incoming_Transactions'],
+    airtableOnly: ['Receipt', 'Incoming_Transactions'],
   },
   'Rent Changes': {
     table: 'rent_changes',
@@ -121,7 +121,7 @@ export const entities: Record<Name, Entity> = {
     },
     required: ['Tenancy', 'Type', 'Effective Date', 'Previous Amount', 'New Amount'],
     derived: [],
-    unsupported: [],
+    airtableOnly: [],
   },
 };
 
@@ -205,7 +205,8 @@ export function normalize(records: Records, asOf: string): Entry[] {
     for (const r of records[name]) {
       const row: DataRow = { id: r.id, created_at: r.createdTime };
       for (const key of Object.keys(r.fields)) {
-        if (entity.unsupported.includes(key)) throw Error('unmapped field');
+        // Older snapshots can still contain these values. Never map them to D1.
+        if (entity.airtableOnly.includes(key)) continue;
         check(Object.hasOwn(entity.fields, key) || entity.derived.includes(key), 'unexpected field');
       }
       for (const [key, [column, kind]] of Object.entries(entity.fields)) {

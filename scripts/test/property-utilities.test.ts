@@ -55,6 +55,8 @@ it('imports an existing periodless bond and its payment exactly once, without sy
   const api = source('states');
   api.rows.Properties[0]!.fields.Water = 'Example Water';
   const lease = api.rows.Tenancies[0]!.fields;
+  lease.Bond = 900;
+  api.rows.Tenancies[1]!.fields.Bond = 500;
   const bill = api.rows.Charges.find((x) => x.id === 'recHistoricalBond')!;
   delete bill.fields.Period;
   Object.assign(bill.fields, {
@@ -116,13 +118,15 @@ it.each([
   ['Charges', 'Notes'],
   ['Payments', 'Receipt'],
   ['Payments', 'Incoming_Transactions'],
-] as const)('keeps %s.%s in the snapshot and blocks silent loss', async (table, key) => {
+] as const)('leaves %s.%s only in Airtable without blocking supported records', async (table, key) => {
   const api = source();
   const value = key === 'Bond' ? 900 : 'deferred';
   api.rows[table][0]!.fields[key] = value;
   const snapshot = await capture(stagingBase, api.read, stamp);
-  expect(snapshot.records[table].some((r) => r.fields[key] === value)).toBe(true);
-  expect(() => validateSnapshot(snapshot, stamp)).toThrow('unmapped field');
+  expect(api.rows[table][0]!.fields[key]).toEqual(value);
+  expect(snapshot.records[table].every((r) => !Object.hasOwn(r.fields, key))).toBe(true);
+  expect(snapshot.schema.find((t) => t.name === table)!.fields.some((f) => f.name === key)).toBe(false);
+  expect(validateSnapshot(snapshot, stamp)).toHaveLength(32);
 });
 
 it('rejects utility metadata drift even when no property has a value', async () => {

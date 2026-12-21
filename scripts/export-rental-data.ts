@@ -50,6 +50,10 @@ const dayOf = (date: Date) =>
     day: '2-digit',
   });
 
+function includedFields(name: Name) {
+  return [...Object.keys(entities[name].fields), ...entities[name].derived];
+}
+
 function verifySchema(schema: Schema) {
   check(new Set(schema.map((t) => t.id)).size === schema.length, 'schema');
   for (const name of names) {
@@ -57,15 +61,10 @@ function verifySchema(schema: Schema) {
     check(tables.length === 1, 'schema');
     const fields = tables[0]!.fields.map((f) => f.name);
     check(
-      new Set(fields).size === fields.length &&
-        [...Object.keys(entities[name].fields), ...entities[name].derived].every((k) => fields.includes(k)),
+      new Set(fields).size === fields.length && includedFields(name).every((k) => fields.includes(k)),
       'schema',
     );
-    const known = [
-      ...Object.keys(entities[name].fields),
-      ...entities[name].derived,
-      ...entities[name].unsupported,
-    ];
+    const known = [...includedFields(name), ...entities[name].airtableOnly];
     check(
       fields.every((k) => known.includes(k)),
       'schema',
@@ -107,21 +106,31 @@ async function scan(read: Reader) {
     .tables.sort(compare);
   verifySchema(schema);
   const records = {} as Records;
+  const selected: Schema = [];
   for (const name of names) {
     const table = schema.find((t) => t.name === name)!;
+    const fields = includedFields(name);
+    const params = new URLSearchParams({ pageSize: '100' });
+    for (const field of fields) params.append('fields[]', field);
+    selected.push({
+      id: table.id,
+      name,
+      fields: table.fields.filter((f) => fields.includes(f.name)),
+    });
     const seen = new Set<string>();
     let offset: string | undefined;
     const rows = [];
     do {
-      const path =
-        '/' +
-        stagingBase +
-        '/' +
-        table.id +
-        '?pageSize=100' +
-        (offset ? '&offset=' + encodeURIComponent(offset) : '');
-      const part = page.parse(await read(path));
-      rows.push(...part.records);
+      if (offset) params.set('offset', offset);
+      const part = page.parse(await read(`/${stagingBase}/${table.id}?${params}`));
+      for (const record of part.records) {
+        // Enforce the projection before either pass is compared, checksummed or written.
+        for (const key of Object.keys(record.fields)) {
+          if (entities[name].airtableOnly.includes(key)) delete record.fields[key];
+          else check(fields.includes(key), 'unexpected field');
+        }
+        rows.push(record);
+      }
       offset = part.offset;
       if (offset) {
         check(!seen.has(offset), 'pagination');
@@ -130,7 +139,7 @@ async function scan(read: Reader) {
     } while (offset);
     records[name] = rows.sort(compare);
   }
-  return { schema, records };
+  return { schema: selected, records };
 }
 
 export async function verifyFresh(snapshot: Snapshot, read: Reader, now = new Date()) {

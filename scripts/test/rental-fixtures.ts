@@ -132,7 +132,7 @@ export function source(issue = '') {
     fields: [
       ...Object.keys(entities[name].fields),
       ...entities[name].derived,
-      ...entities[name].unsupported,
+      ...entities[name].airtableOnly,
     ].map((key) => {
       const kind = entities[name].fields[key]?.[1];
       const link = tables.includes((kind ?? key) as Name);
