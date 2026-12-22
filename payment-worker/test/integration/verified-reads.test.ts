@@ -73,6 +73,9 @@ afterEach(() => {
 
 it.each([
   ['/reminder', 'Resident 4'],
+  ['/reminder@payment_bot', 'Resident 4'],
+  ['/pay@Payment_Bot', 'Resident 4'],
+  ['/portfolio@payment_bot', 'Example House'],
   ['/pay', 'Resident 4'],
   ['charge:recBill1M12', 'Resident 1 2026-12'],
   ['/portfolio', 'Example House'],
@@ -167,3 +170,68 @@ it('uses the verified row once for its exact charge and rejects a stale save', a
   expect(result.status).toBe('conflict');
   expect(await sql('SELECT count(*) AS n FROM payments').first('n')).toBe(4);
 });
+
+it.each([
+  ['/portfolio', { flow: 'pay', step: 'idle' }, 'Finish the current task'],
+  [
+    '/pay',
+    {
+      flow: 'portfolio',
+      step: 'portfolio',
+      privateChatId: USER_ID,
+      portfolio: { screen: 'date', draft: { kind: 'rent' } },
+    },
+    'Finish this task',
+  ],
+  ['/pay@another_bot', { flow: 'pay', step: 'idle' }, ''],
+] as const)('verifies only the dataset for a blocked %s', async (command, session, guidance) => {
+  await seed();
+  const original = JSON.stringify(session);
+  await config.SESSION_KV.put(sessionKey, original);
+  const prepare = vi.spyOn(db, 'prepare');
+  expect((await send(command)).status).toBe(200);
+  if (guidance) expect(replies.join()).toContain(guidance);
+  expect(replies.join()).not.toMatch(/Resident|Example House/);
+  expect(await config.SESSION_KV.get(sessionKey)).toBe(original);
+  expect(prepare).toHaveBeenCalledTimes(1);
+  expect(prepare.mock.calls[0]![0]).toContain('schema_json');
+  expect(prepare.mock.calls[0]![0]).not.toMatch(/from (charges|tenancies|rooms|properties)/i);
+});
+
+it.each([
+  [3999, 0, false],
+  [3500, 500, false],
+  [5000, 0, false],
+  [5000, 0, true],
+] as const)(
+  'times a %i ms verified reminder read and %i ms delivery once (failure %s)',
+  async (readMs, deliveryMs, fail) => {
+    const info = vi.spyOn(console, 'info').mockImplementation(() => {});
+    const prepare = db.prepare.bind(db);
+    vi.spyOn(db, 'prepare').mockImplementationOnce((query) => {
+      vi.setSystemTime(Date.now() + readMs);
+      if (fail) throw Error('private database detail');
+      return prepare(query);
+    });
+    vi.stubGlobal('fetch', async () => {
+      vi.setSystemTime(Date.now() + deliveryMs);
+      return Response.json({ ok: true, result: { message_id: 10 } });
+    });
+    expect((await send('/reminder')).status).toBe(fail ? 503 : 200);
+    const events = info.mock.calls.map(([record]) => record).filter((r) => r.event === 'reminder_slow');
+    const totalMs = readMs + deliveryMs;
+    expect(events).toEqual(
+      totalMs < 4000
+        ? []
+        : [
+            {
+              event: 'reminder_slow',
+              outcome: fail ? 'error' : 'success',
+              totalMs,
+              d1ReadMs: readMs,
+              telegramMs: deliveryMs,
+            },
+          ],
+    );
+  },
+);
