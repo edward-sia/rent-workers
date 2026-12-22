@@ -1,5 +1,5 @@
 import { createAirtableStore } from '@rent/database-airtable';
-import { env } from 'cloudflare:test';
+import { env, runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { admission, selector, type Staging, type TrackStore, type Control } from '@rent/database/selection';
 import staging from '../../src/staging';
@@ -42,7 +42,10 @@ async function switchTo(backend: string) {
   const selected = await control('select', paused.generation, backend);
   await control('resume', selected.generation);
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('staging coordinator', () => {
   it('T01–T03 opens explicitly on A, isolates B and returns to a new generation of A', async () => {
@@ -303,22 +306,25 @@ function freshMessage(id: number, text: string) {
   return webhook(update);
 }
 
-function loseReply(action: string) {
-  const owner = coordinator();
-  let lost = false;
-  const command = async (input: Parameters<typeof owner.command>[0]) => {
-    const result = await owner.command(input);
-    if (!lost && input.action === action) {
-      lost = true;
-      throw Error('simulated response loss');
-    }
-    return result;
-  };
+function disconnect(action: string, timing: 'before' | 'after' | 'always' = 'after') {
+  let failed = false;
   return {
     ...config,
     RENT_SELECTOR: {
       idFromName: () => 1,
-      get: () => ({ command }),
+      get() {
+        const owner = coordinator();
+        let disconnected = false;
+        return {
+          async command(input: Parameters<typeof owner.command>[0]) {
+            if (disconnected) throw Error('disconnected stub');
+            if (input.action !== action || (failed && timing !== 'always')) return owner.command(input);
+            if (timing === 'after') await owner.command(input);
+            failed = disconnected = true;
+            throw Error('simulated response loss');
+          },
+        };
+      },
     } as unknown as Staging['RENT_SELECTOR'],
   };
 }
@@ -356,7 +362,7 @@ it('M07 a failed D1 preflight retries just the restart notice, even if notificat
 it('M07 a lost begin reply leaves a restart notice without a stuck claim', async () => {
   await open();
   telegram();
-  const broken = loseReply('begin');
+  const broken = disconnect('begin');
   expect((await staging.fetch(freshMessage(41, '/pay'), broken)).status).toBe(503);
   expect((await staging.fetch(freshMessage(41, '/pay'), config)).status).toBe(200);
   expect(messages[0]?.text).toMatch(/nothing was saved/i);
@@ -366,7 +372,7 @@ it('M07 a lost begin reply leaves a restart notice without a stuck claim', async
 it('M07 losing the finish reply never dispatches a completed operation twice', async () => {
   await open();
   const run = vi.fn(async () => {});
-  await admission(loseReply('finish'), 'bot', run, 42).catch(() => {});
+  await admission(disconnect('finish'), 'bot', run, 42);
   await admission(config, 'bot', run, 42);
   expect(run).toHaveBeenCalledTimes(1);
   expect(await status()).toMatchObject({ active: 0, paused: false });
@@ -459,7 +465,7 @@ it('M07 an unacknowledged write checkpoint stops the save before it starts', asy
   const save = vi.fn(async () => ({ status: 'committed' as const, ids: ['rec1'], amounts: [] }));
   await expect(
     admission(
-      loseReply('writing'),
+      disconnect('writing'),
       'bot',
       async (_, track) => {
         const store = track({ ...createAirtableStore(config), moveOut: save });
@@ -542,4 +548,133 @@ it('M07 a confirmed write followed by a delivery failure stays committed and is 
   expect(messages[0].text).toMatch(/check/i);
   expect(messages[0].text).not.toMatch(/nothing was saved/i);
   expect(save).toHaveBeenCalledTimes(1);
+});
+
+it('M07 reconnects if finish never reached the selector and never repeats the work', async () => {
+  await open();
+  const run = vi.fn(async () => {});
+  await admission(disconnect('finish', 'before'), 'bot', run, 43);
+  await admission(config, 'bot', run, 43);
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(await status()).toMatchObject({ active: 0, paused: false });
+});
+
+function operator(body: object) {
+  return staging.fetch(
+    new Request(url + '/__rental', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + config.RENT_CONTROL_TOKEN },
+      body: JSON.stringify(body),
+    }),
+    config,
+  );
+}
+
+it.each([false, true])('M07 recovers a terminated payment request, write checkpoint %s', async (wrote) => {
+  await open();
+  const log = vi.spyOn(console, 'info').mockImplementation(() => {});
+  const save = vi.fn(async () => ({ status: 'committed' as const, ids: ['recDemo'], amounts: [] }));
+  const run = vi.fn(async (_: unknown, track: TrackStore) => {
+    if (!wrote) return;
+    const store = track({ ...createAirtableStore(config), recordPayment: save });
+    await store.recordPayment({
+      operationId: 'demo',
+      expected: 'review',
+      current: 'review',
+      chargeId: 'rec1',
+      amountCents: 101,
+      paidDate: '2026-12-08',
+      label: 'Fictional tenant',
+      method: 'Cash',
+      notes: '',
+    });
+  });
+  await expect(admission(disconnect('finish', 'always'), 'bot', run, 90)).rejects.toThrow();
+  const bill = await coordinator().command({ action: 'begin', role: 'billing', release });
+  const paused = await control('pause', 1);
+  expect(paused.active).toBe(2);
+  expect(paused.dataset).toBe(config.RENT_D1_ID + ':' + manifest);
+  const claim = paused.pending.find((c) => c.role === 'bot')!;
+  const notice = log.mock.calls.find(([item]) => item?.event === 'rental-invocation')?.[0];
+  expect(notice).toMatchObject({ role: 'bot', reference: expect.any(String) });
+  expect(JSON.stringify(log.mock.calls)).not.toContain(claim.token);
+  expect(JSON.stringify(log.mock.calls)).not.toContain('Fictional tenant');
+  expect(JSON.stringify(paused)).not.toContain(notice.reference);
+  const command = {
+    action: 'confirm-termination',
+    generation: 1,
+    role: 'bot',
+    token: claim.token,
+    reference: notice.reference,
+    terminated: true,
+  };
+  for (const invalid of [
+    { token: bill.token },
+    { role: 'billing' },
+    { generation: 0 },
+    { reference: crypto.randomUUID() },
+    { reference: claim.token },
+    { terminated: false },
+  ]) {
+    expect((await operator({ ...command, ...invalid })).ok).toBe(false);
+  }
+  expect((await operator({ action: 'resolve', token: claim.token, generation: 1, inspected: true })).ok).toBe(
+    false,
+  );
+  expect((await operator(command)).ok).toBe(true);
+  expect((await operator(command)).ok).toBe(false);
+  const held = await status();
+  expect(held).toMatchObject({ paused: true, active: 2, uncertain: 1 });
+  expect(held.pending.find((c) => c.role === 'billing')?.uncertain).toBe(false);
+  expect(held.history.at(-1)?.action).toBe('confirm-termination');
+  expect(JSON.stringify(held)).not.toContain(notice.reference);
+  await expect(finish(claim.token)).rejects.toThrow();
+  await expect(control('select', 1, 'd1')).rejects.toThrow();
+  const resolve = { action: 'resolve', generation: 1, token: claim.token, inspected: true };
+  expect((await operator(resolve)).ok).toBe(true);
+  expect(await status()).toMatchObject({ active: 1, paused: true });
+  await finish(bill.token!);
+  await control('resume', 1);
+  const notify = vi.fn(async () => {});
+  await admission(config, 'bot', run, 90, notify);
+  await admission(config, 'bot', run, 90, notify);
+  expect(notify).toHaveBeenCalledTimes(1);
+  expect(notify).toHaveBeenCalledWith(wrote ? 'inspect' : 'restart');
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(save).toHaveBeenCalledTimes(wrote ? 1 : 0);
+});
+
+it('M07 confirms only a terminated billing invocation while paused and leaves the switch closed', async () => {
+  await open();
+  const reference = crypto.randomUUID();
+  const job = await coordinator().command({ action: 'begin', role: 'billing', release, reference });
+  const command = {
+    action: 'confirm-termination',
+    generation: 1,
+    role: 'billing',
+    token: job.token,
+    reference,
+    terminated: true,
+  };
+  expect((await operator(command)).ok).toBe(false);
+  await control('pause', 1);
+  expect((await operator(command)).ok).toBe(true);
+  await expect(control('resume', 1)).rejects.toThrow();
+  expect((await operator({ action: 'resolve', generation: 1, token: job.token, inspected: true })).ok).toBe(
+    true,
+  );
+  expect(await status()).toMatchObject({ active: 0, paused: true });
+});
+
+it('M07 preserves a paused route saved before completion acknowledgements were tracked', async () => {
+  await open();
+  await control('pause', 1);
+  const ns = config.RENT_SELECTOR;
+  await runInDurableObject(ns.get(ns.idFromName('staging-rent')), (_, state) => {
+    state.storage.sql.exec("UPDATE selection SET state=json_remove(state,'$.lastFinished')");
+  });
+  await control('resume', 1);
+  const job = await begin(99);
+  await finish(job.token!);
+  expect(await status()).toMatchObject({ backend: 'airtable', generation: 1, active: 0 });
 });

@@ -136,11 +136,22 @@ Use the actual generation from GET at each step. After first activation the init
 
 ### Inspect an interrupted operation
 
-If a response is lost, read status before acting. A failed read or Telegram help reply releases its slot. If a request failed before a write, redelivery sends a restart notice. If delivery failed after a write started, redelivery asks the user to check the records. Neither path repeats a financial operation.
+A lost selector response triggers cleanup over a fresh connection. Repeating a completion acknowledgement cannot repeat a save. If no write began, Telegram redelivery sends a restart notice. If a write may have started, it asks the user to inspect the records.
 
-When paused, each pending entry identifies its role, operation, start time (`startedAt` in Unix milliseconds), private token and uncertainty flag. Leave running jobs alone. The selector rejects attempts to resolve them. If a job appears stuck, keep traffic paused and investigate. Elapsed time alone cannot establish whether a write finished.
+Pause the pair and read status. Each pending entry shows the role, operation, start time (`startedAt` in Unix milliseconds), ticket and uncertainty flag. Keep tickets private. If `uncertain` is already true, proceed to inspection. Otherwise treat the operation as running until you can verify it ended.
 
-For an uncertain entry, inspect receipts, bills or other affected records in the original store. Confirm the invocation ended. Only then POST `{"action":"resolve","generation":2,"token":"<inspected-ticket>","inspected":true}` using the actual generation and that entry's token. Recheck every remaining entry. Resolution does not reopen traffic.
+**Confirm termination only for a stopped invocation.**
+
+1. Find the `rental-invocation` event in the matching staging Worker's [invocation logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/). Match the role, release and start time. Use the same request ID to check the final invocation outcome, including scheduled background work. A timer, a lost connection or the start event alone cannot establish termination. If the log is absent or ambiguous, stay paused.
+2. POST the following to the protected bot endpoint. Substitute the current generation, role (`bot` or `billing`), ticket from status and separate reference from the log. The operator verifies termination. The selector checks the identifiers and does not query Cloudflare logs.
+
+```json
+{"action":"confirm-termination","generation":2,"role":"bot","token":"<pending-ticket>","reference":"<invocation-reference>","terminated":true}
+```
+
+3. Read status again. Only that entry should have changed to uncertain. Confirmation rejects later write checkpoints and keeps the pair paused. It does not release the ticket.
+
+**Inspect before resolving.** Check receipts, bills or other affected records on the original store. For billing, check the entire run. Confirm any outstanding writes have settled. Only then POST `{"action":"resolve","generation":2,"token":"<inspected-ticket>","inspected":true}` with the actual generation and ticket. Check every other entry. Resume separately after the queue drains. Never automatically repeat a save.
 
 ### Recover to Airtable during a reserved deployment
 

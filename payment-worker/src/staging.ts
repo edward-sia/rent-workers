@@ -47,6 +47,16 @@ const controls = z.union([
   z.object({ action: z.literal('select'), generation, backend: z.enum(['airtable', 'd1']) }).strict(),
   z
     .object({
+      action: z.literal('confirm-termination'),
+      generation,
+      role: z.enum(['bot', 'billing']),
+      token: z.string().uuid(),
+      reference: z.string().uuid(),
+      terminated: z.literal(true),
+    })
+    .strict(),
+  z
+    .object({
       action: z.literal('resolve'),
       generation,
       token: z.string().uuid(),

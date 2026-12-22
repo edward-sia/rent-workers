@@ -21,20 +21,52 @@ export type Command = (
       release: string;
       update?: number;
       token?: string;
+      reference?: string;
       notifyWhenPaused?: boolean;
     }
   | { action: 'writing'; token: string; operation: Operation }
   | { action: 'finish'; token: string; uncertain?: boolean; notice?: Notice }
   | { action: 'notified'; update: number }
+  | {
+      action: 'confirm-termination';
+      generation: number;
+      role: Role;
+      token: string;
+      reference: string;
+      terminated: true;
+      release: string;
+    }
   | { action: 'resolve'; generation: number; token: string; inspected?: boolean }
 ) & { dataset?: string };
-export type Status = {
+export type PendingClaim = {
+  role: Role;
+  operation: Operation | 'request';
+  startedAt: number;
+  token: string;
+  uncertain: boolean;
+};
+
+export type RouteState = {
   backend: Backend;
   generation: number;
   paused: boolean;
   release: string;
   opened: number;
   deployment?: string;
+  dataset?: string;
+  history: {
+    at: number;
+    operator: string;
+    action: Control['action'] | 'resolve' | 'confirm-termination';
+    from: Backend;
+    to: Backend;
+    generation: number;
+    outcome: 'accepted';
+  }[];
+};
+
+export type Status = RouteState & {
+  pending: PendingClaim[];
   active: number;
   uncertain: number;
   duplicate?: boolean;
@@ -67,9 +99,11 @@ export function selector(env: Staging) {
   )
     throw Error('Invalid staging configuration');
   const id = env.RENT_SELECTOR.idFromName('staging-rent');
-  const owner = env.RENT_SELECTOR.get(id) as unknown as { command(input: Command): Promise<Status | null> };
   return {
     async command(input: Command) {
+      const owner = env.RENT_SELECTOR.get(id) as unknown as {
+        command(input: Command): Promise<Status | null>;
+      };
       const result = await owner.command({ ...input, dataset: env.RENT_D1_ID + ':' + env.RENT_MANIFEST });
       if (!result) throw Error('Admission or control denied');
       return result;
@@ -123,6 +157,8 @@ export async function admission<T>(
 ) {
   const owner = selector(env);
   const requestId = crypto.randomUUID();
+  const reference = crypto.randomUUID();
+  console.info({ event: 'rental-invocation', role, reference });
   let ticket: Status;
   try {
     ticket = await owner.command({
@@ -131,6 +167,7 @@ export async function admission<T>(
       release: env.RENT_RELEASE,
       update,
       token: requestId,
+      reference,
       notifyWhenPaused: !!notify,
     });
   } catch (error) {

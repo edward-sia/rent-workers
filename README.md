@@ -39,7 +39,7 @@ Use Node.js 22. From the repo root, run `npm ci` to install dependencies. Run `n
 
 Both Workers use [RentalStore](packages/database/src/store.ts) for rental data. Production and automatic staging releases use the [Airtable adapter](packages/database-airtable/src/store.ts). The [contract tests](packages/database/test/store-contract.test.ts) use the same fictional records as the Telegram walkthrough. Run them with `npm test -- store-contract.test.ts`.
 
-[Local D1 verification](packages/database-d1/README.md) runs on fictional data in Vitest. `npm run test:walkthrough` runs 14 scenarios per backend. An [operator-approved staging trial](docs/runbook.md#staging-database-switch) can switch both Workers together. Switching never copies data. The [recovery procedure](docs/runbook.md#staging-database-switch) covers interrupted saves and a paused return to Airtable during a D1 outage.
+[Local D1 verification](packages/database-d1/README.md) runs on fictional data in Vitest. `npm run test:walkthrough` runs 14 scenarios per backend. An [operator-approved staging trial](docs/runbook.md#staging-database-switch) can switch both Workers together. Switching never copies data. The [recovery procedure](docs/runbook.md#inspect-an-interrupted-operation) covers dropped connections, terminated Workers and a paused return to Airtable during a D1 outage.
 
 The [offline regression matrix](docs/regression-coverage.md) lists the original 535 cases, new financial and billing checks, and the known risk of overlapping billing runs.
 

@@ -314,7 +314,7 @@ npm run build
 
 ## Testing
 
-Staging trials use [staging.ts](src/staging.ts) and one SQLite-backed [selector](src/staging-selector.ts). Verify the webhook secret and user before admission. Scope sessions, callbacks and confirmation claims to the generation. Use the monitored store for every save. Retry only the notice when Telegram redelivers a failed request. Keep uncertain writes paused for inspection. Keep `ConfirmLock` and the existing KV namespace. See the [switch procedure](../docs/runbook.md#staging-database-switch).
+Staging trials use [staging.ts](src/staging.ts) and one SQLite-backed [selector](src/staging-selector.ts). Verify the webhook secret and user before admission. Scope sessions, callbacks and confirmation claims to the generation. Use the monitored store for every save. Redelivery after [confirmed termination](../docs/runbook.md#inspect-an-interrupted-operation) retries only a restart or inspection notice. Keep the invocation reference out of status and the private ticket out of logs. Keep `ConfirmLock` and the existing KV namespace. See the [switch procedure](../docs/runbook.md#staging-database-switch).
 
 `financial-parity.test.ts` and `history-scale.test.ts` exercise payment links, webhook replays, balances and long histories. See the [offline regression matrix](../docs/regression-coverage.md).
 
