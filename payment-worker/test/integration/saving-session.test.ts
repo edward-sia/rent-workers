@@ -132,8 +132,8 @@ it.each(['airtable','d1'])('T09 protects all saving flows and picker entry point
     RENT_BOT_URL:'https://payment-bot-staging.demo.workers.dev',APP_VERSION:{id:'test'},
     AIRTABLE_BASE_ID:'appzRYFa1yW5pQDEW',
     RENT_DB:{prepare(sql:string){
-      if(!sql.includes('schema_json'))throw Error('unexpected query');
-      return {first:async()=>({version:2,schema_version:2,manifest:'b'.repeat(64),intact:1,sealed:1})};
+      if(!sql.includes('schema_json') || sql.includes('UNION ALL'))throw Error('unexpected query');
+      return {bind:()=>({all:async()=>({success:true,results:[{part:-1,payload:1}]})})};
     }} as unknown as D1Database,
   };
   const owner=selector(config);

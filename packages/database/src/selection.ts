@@ -111,22 +111,50 @@ export function selector(env: Staging) {
   };
 }
 
-export async function verifyDataset(env: Staging) {
-  const row = await env.RENT_DB.prepare(
-    `SELECT m.version,r.schema_version,r.sealed,r.manifest,
-      r.schema_json=(SELECT json_group_array(sql) FROM (SELECT sql FROM sqlite_schema
-        WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' ORDER BY type,name)) AS intact
-     FROM rental_meta m CROSS JOIN rehearsal r WHERE m.singleton=1 AND r.singleton=1`,
-  ).first();
+export type DatasetRead = { sql: string; columns: string; argument?: string };
+export type VerifiedReads = {
+  revision: number;
+  results: { sql: string; argument?: string; rows: unknown[] }[];
+};
+
+const verifiedRevision = `SELECT m.revision FROM rental_meta m CROSS JOIN rehearsal r
+  WHERE m.singleton=1 AND r.singleton=1 AND m.version=2 AND r.schema_version=2
+    AND r.sealed=1 AND r.manifest=?
+    AND r.schema_json=(SELECT json_group_array(sql) FROM (SELECT sql FROM sqlite_schema
+      WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' ORDER BY type,name))`;
+
+export async function verifyDataset(env: Staging, reads: DatasetRead[] = []): Promise<VerifiedReads> {
+  const parts = reads.map(({ sql, columns }, index) => {
+    const fields = columns
+      .split(' ')
+      .map((c) => `'${c}',q.${c}`)
+      .join(',');
+    return `SELECT ${index},json_object(${fields}) FROM verified CROSS JOIN (${sql}) q`;
+  });
+  const query = [
+    `WITH verified AS MATERIALIZED (${verifiedRevision})
+      SELECT -1 AS part,revision AS payload FROM verified`,
+    ...parts,
+  ].join(' UNION ALL ');
+  const args = reads.flatMap((r) => (r.argument === undefined ? [] : [r.argument]));
+  const result = await env.RENT_DB.prepare(query)
+    .bind(env.RENT_MANIFEST, ...args)
+    .all<{ part: number; payload: number | string }>();
+  const [header, ...rows] = result.results;
   if (
-    !row ||
-    row.version !== 2 ||
-    row.schema_version !== 2 ||
-    row.sealed !== 1 ||
-    row.manifest !== env.RENT_MANIFEST ||
-    row.intact !== 1
+    !result.success ||
+    header?.part !== -1 ||
+    typeof header.payload !== 'number' ||
+    !Number.isSafeInteger(header.payload)
   )
     throw Error('Unverified dataset');
+  const results = reads.map(({ sql, argument }) => ({ sql, argument, rows: [] as unknown[] }));
+  for (const { part, payload } of rows) {
+    const target = results[part];
+    if (!target || typeof payload !== 'string') throw Error('Invalid dataset result');
+    target.rows.push(JSON.parse(payload));
+  }
+  return { revision: header.payload, results };
 }
 
 function monitoredStore(
@@ -151,9 +179,10 @@ function monitoredStore(
 export async function admission<T>(
   env: Staging,
   role: Role,
-  run: (ticket: Status, track: TrackStore) => Promise<T>,
+  run: (ticket: Status, track: TrackStore, verified?: VerifiedReads) => Promise<T>,
   update?: number,
   notify?: (notice: Notice) => Promise<void>,
+  reads?: (ticket: Status) => Promise<DatasetRead[]>,
 ) {
   const owner = selector(env);
   const requestId = crypto.randomUUID();
@@ -211,8 +240,8 @@ export async function admission<T>(
       }
     });
   try {
-    if (backend === 'd1') await verifyDataset(env);
-    return await run(ticket, track);
+    const verified = backend === 'd1' ? await verifyDataset(env, await reads?.(ticket)) : undefined;
+    return await run(ticket, track, verified);
   } catch (error) {
     notice = started ? 'inspect' : 'restart';
     throw error;

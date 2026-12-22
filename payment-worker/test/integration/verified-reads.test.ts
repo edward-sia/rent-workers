@@ -1,6 +1,7 @@
 import { env } from 'cloudflare:test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { selector, type Staging } from '@rent/database/selection';
+import { createD1Store, initialReads } from '@rent/database-d1';
+import { selector, verifyDataset, type Staging } from '@rent/database/selection';
 import { db, migrate, sql, today } from '../../../packages/database-d1/test/local';
 import { seed } from '../../../packages/database-d1/test/seed';
 import { tagButton } from '../../src/session';
@@ -140,4 +141,29 @@ it('does not load portfolio rows in a group', async () => {
   expect(replies.join()).toMatch(/private chat/);
   expect(prepare).toHaveBeenCalledTimes(1);
   expect(prepare.mock.calls[0]![0]).not.toMatch(/from rooms|from properties/i);
+});
+
+it('uses the verified row once for its exact charge and rejects a stale save', async () => {
+  await seed();
+  const chargeId = 'recBill1M12';
+  const snapshot = await verifyDataset(config, initialReads.charge(chargeId));
+  const store = createD1Store(db, today, snapshot);
+  expect((await store.getCharge('recBill2M12'))?.Tenancy).toEqual(['recLease2']);
+  await sql('UPDATE charges SET amount_cents=50000 WHERE id=?', chargeId).run();
+  expect((await store.getCharge(chargeId))?.Balance).toBe(700);
+  expect((await store.getCharge(chargeId))?.Balance).toBe(500);
+  const result = await store.recordPayment({
+    operationId: 'stale',
+    expected: 'review',
+    current: 'review',
+    chargeId,
+    amountCents: 100,
+    expectedBalanceCents: 50000,
+    paidDate: today,
+    method: 'Cash',
+    label: 'Test',
+    notes: 'Test',
+  });
+  expect(result.status).toBe('conflict');
+  expect(await sql('SELECT count(*) AS n FROM payments').first('n')).toBe(4);
 });

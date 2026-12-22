@@ -43,6 +43,8 @@ Keep `/portfolio` private and opt-in. Share due-date pricing in `packages/tenanc
 
 Keep production and automatic staging releases on the original adapter. Only the staging trial entrypoints can select D1. Authenticate before admission and keep one ticket through all work, including scheduled billing. Track writes at the [store boundary](packages/database/src/selection.ts). Use a fresh selector stub for cleanup. Never retry a save or clear a live claim. [Confirm termination and inspect the original records](docs/runbook.md#inspect-an-interrupted-operation) before resolving abandoned work. Run `npm test -- staging-selector staging-isolation saving-session`, both walkthroughs and both environment dry builds. A failed required write must still roll back.
 
+Run `npm test -- verified-reads local-performance` when changing [D1 trial reads](docs/rental-parity.md#verified-reads). Keep input values bound, verify the dataset in the same statement and scope results to one update.
+
 Keep [snapshot rehearsals](docs/rental-rehearsal.md) local and synthetic in tests. The staging-only exporter is read-only and separately authorised. Preserve private file checks, manifest identity, the incomplete-database guard, and redacted reports. Run `npm run typecheck` and `npm test -- export-rental-data.test import-d1.test reconcile-databases.test property-utilities.test` after changes.
 
 Keep the 13 deferred fields in the original base. Handle exclusions in the [exporter](scripts/export-rental-data.ts) and reject unknown fields. Preserve Gas, Electricity, Internet and Water as private optional text. Keep them out of Telegram. Preserve Bond charges and linked payments without billing `Tenancies.Bond`.

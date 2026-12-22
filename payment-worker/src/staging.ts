@@ -1,5 +1,5 @@
 import { verifyAirtableAccess } from '@rent/database-airtable';
-import { createD1Store } from '@rent/database-d1';
+import { createD1Store, initialReads } from '@rent/database-d1';
 import {
   admission,
   authorised,
@@ -8,6 +8,7 @@ import {
   selector,
   unavailable,
   type Staging,
+  type VerifiedReads,
   type Status,
 } from '@rent/database/selection';
 import type { Update } from 'grammy/types';
@@ -15,7 +16,7 @@ import { z } from 'zod';
 import { requireWebhookSecret } from './auth';
 import { createBot } from './bot';
 import { melbourneDateISO } from './format';
-import { sessionsFor, buttonPrefix, tagButton } from './session';
+import { getSession, sessionsFor, type SessionStore, buttonPrefix, tagButton } from './session';
 import type { Env } from './types';
 
 export { ConfirmLock } from './confirm-lock';
@@ -137,15 +138,79 @@ async function control(request: Request, env: Config) {
   );
 }
 
+function expiredMessage(message: NonNullable<Update['message']>, opened: number) {
+  return message.date <= opened || (message.reply_to_message && message.reply_to_message.date <= opened);
+}
+
+function sessionPreview(kv: SessionStore) {
+  const pending = new Map<string, string | null>();
+  const preview = {
+    ...kv,
+    async get(key: string) {
+      const value = await kv.get(key);
+      pending.set(key, value);
+      return value;
+    },
+  };
+  const consume: SessionStore = {
+    get(key) {
+      const value = pending.get(key);
+      pending.delete(key);
+      return value === undefined ? kv.get(key) : Promise.resolve(value);
+    },
+    put(key, value, options) {
+      pending.delete(key);
+      return kv.put(key, value, options);
+    },
+    delete(key) {
+      pending.delete(key);
+      return kv.delete(key);
+    },
+  };
+  return { preview, consume };
+}
+
+async function firstReads(update: Update, env: Config, { generation, opened }: Status) {
+  if (update.message && expiredMessage(update.message, opened)) return [];
+  const { message, callback_query: callback } = update;
+  const entity = message?.entities?.[0];
+  const command =
+    entity?.type === 'bot_command' && entity.offset === 0
+      ? message?.text?.slice(0, entity.length)
+      : undefined;
+  if (command === '/reminder') return initialReads.reminder();
+  const prefix = buttonPrefix(generation) + 'charge:';
+  const charge = callback?.data?.startsWith(prefix) ? callback.data.slice(prefix.length) : undefined;
+  if (!charge && command !== '/pay' && command !== '/portfolio') return [];
+  const session = await getSession(Number(env.AUTHORIZED_USER_ID), sessionsFor(env.SESSION_KV, generation));
+  if (session.step === 'saving') return [];
+  if (
+    session.privateChatId !== undefined &&
+    (session.flow !== 'portfolio' || message?.chat.id !== session.privateChatId)
+  )
+    return [];
+  if (charge)
+    return session.flow === 'pay' && session.step === 'select_charge' ? initialReads.charge(charge) : [];
+  if (command === '/pay') return initialReads.tenants(melbourneDateISO());
+  return env.PORTFOLIO_ENABLED === 'true' &&
+    message?.chat.type === 'private' &&
+    message.chat.id === message.from?.id &&
+    (session.step === 'idle' || session.flow === 'portfolio')
+    ? initialReads.portfolio()
+    : [];
+}
+
 async function dispatch(
   update: Update,
   env: Config,
   ticket: Status,
   trackStore: Env['trackStore'],
   started: number,
+  verified?: VerifiedReads,
 ) {
   const { generation, backend, opened } = ticket;
-  const rentalStore = backend === 'd1' ? () => createD1Store(env.RENT_DB, melbourneDateISO()) : undefined;
+  const rentalStore =
+    backend === 'd1' ? () => createD1Store(env.RENT_DB, melbourneDateISO(), verified) : undefined;
   const bot = createBot(
     { ...env, generation, rentalStore, trackStore, SESSION_KV: sessionsFor(env.SESSION_KV, generation) },
     started,
@@ -167,11 +232,7 @@ async function dispatch(
     }
     callback.data = callback.data.slice(buttonPrefix(generation).length);
   }
-  if (
-    update.message &&
-    (update.message.date <= opened ||
-      (update.message.reply_to_message && update.message.reply_to_message.date <= opened))
-  ) {
+  if (update.message && expiredMessage(update.message, opened)) {
     await bot.api.sendMessage(update.message.chat.id, expired);
     return;
   }
@@ -191,10 +252,12 @@ export default {
       const update = await request.json<Update>();
       const actor = update.callback_query?.from ?? update.message?.from;
       if (!actor || String(actor.id) !== env.AUTHORIZED_USER_ID) return new Response('OK');
+      const { preview, consume } = sessionPreview(env.SESSION_KV);
       await admission(
         env,
         'bot',
-        (ticket, track) => dispatch(update, env, ticket, track, started),
+        (ticket, track, verified) =>
+          dispatch(update, { ...env, SESSION_KV: consume }, ticket, track, started, verified),
         update.update_id,
         async (notice) => {
           const api = createBot(env).api;
@@ -210,6 +273,7 @@ export default {
           if (chat) await api.sendMessage(chat.id, text);
           else if (update.callback_query) await api.answerCallbackQuery(update.callback_query.id, { text });
         },
+        (ticket) => firstReads(update, { ...env, SESSION_KV: preview }, ticket),
       );
       return new Response('OK');
     } catch {
