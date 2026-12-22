@@ -13,6 +13,15 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
 const read = (path: string) => readFileSync(path, 'utf8');
+it('keeps the Telegram username override in both staging modes only', () => {
+  const bot = read('payment-worker/wrangler.toml');
+  expect(bot.split('[env.staging]')[0]).not.toContain('TELEGRAM_BOT_USERNAME');
+  for (const mode of ['airtable', 'staging']) {
+    const vars = bot.split(`[env.${mode}.vars]`)[1]?.split('[')[0];
+    expect(vars).toMatch(/^TELEGRAM_BOT_USERNAME\s*=\s*"ChwqueudciBot"\s*$/m);
+  }
+});
+
 it('T12 M07 configures a staging-only shared selector, D1 and ordered SQLite migrations', () => {
   const bot = read('payment-worker/wrangler.toml');
   const generator = JSON.parse(read('charge-generator/wrangler.jsonc'));

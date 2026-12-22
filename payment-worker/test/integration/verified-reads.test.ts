@@ -12,6 +12,7 @@ const release = 'a'.repeat(40);
 const config = {
   ...testEnv,
   PORTFOLIO_ENABLED: 'true',
+  TELEGRAM_BOT_USERNAME: 'ChwqueudciBot',
   RENT_BOT_URL: 'https://bot.invalid',
   AIRTABLE_BASE_ID: 'appzRYFa1yW5pQDEW',
   RENT_SELECTOR: (env as unknown as { TEST_SELECTOR: Staging['RENT_SELECTOR'] }).TEST_SELECTOR,
@@ -73,9 +74,9 @@ afterEach(() => {
 
 it.each([
   ['/reminder', 'Resident 4'],
-  ['/reminder@payment_bot', 'Resident 4'],
-  ['/pay@Payment_Bot', 'Resident 4'],
-  ['/portfolio@payment_bot', 'Example House'],
+  ['/reminder@ChwqueudciBot', 'Resident 4'],
+  ['/pay@CHWQUEUDCIBOT', 'Resident 4'],
+  ['/portfolio@ChwqueudciBot', 'Example House'],
   ['/pay', 'Resident 4'],
   ['charge:recBill1M12', 'Resident 1 2026-12'],
   ['/portfolio', 'Example House'],
@@ -184,6 +185,7 @@ it.each([
     'Finish this task',
   ],
   ['/pay@another_bot', { flow: 'pay', step: 'idle' }, ''],
+  ['/pay@payment_bot', { flow: 'pay', step: 'idle' }, ''],
 ] as const)('verifies only the dataset for a blocked %s', async (command, session, guidance) => {
   await seed();
   const original = JSON.stringify(session);
