@@ -14,7 +14,7 @@ import {
 import type { Update } from 'grammy/types';
 import { z } from 'zod';
 import { requireWebhookSecret } from './auth';
-import { BOT_INFO, createBot } from './bot';
+import { botUsername, createBot } from './bot';
 import { portfolioEntry } from './portfolio';
 import { ReminderTiming } from './reminder-timing';
 import { melbourneDateISO } from './format';
@@ -172,11 +172,11 @@ function sessionPreview(kv: SessionStore) {
   return { preview, consume };
 }
 
-function commandForBot(message: Update['message']) {
+function commandForBot(message: Update['message'], username: string) {
   const entity = message?.entities?.find((e) => e.type === 'bot_command' && e.offset === 0);
   if (!entity) return;
   const match = message?.text?.slice(0, entity.length).match(/^(\/\w+)(?:@(\w+))?$/);
-  if (match?.[2] && match[2].toLowerCase() !== BOT_INFO.username.toLowerCase()) return;
+  if (match?.[2] && match[2].toLowerCase() !== username.toLowerCase()) return;
   return match?.[1];
 }
 
@@ -285,7 +285,7 @@ export default {
         },
         async ({ generation, opened }) => {
           if (update.message && expiredMessage(update.message, opened)) return { queries: [] };
-          const command = commandForBot(update.message);
+          const command = commandForBot(update.message, botUsername(env));
           if (command === '/reminder') {
             reminder = new ReminderTiming();
             return {

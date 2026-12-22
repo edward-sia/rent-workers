@@ -30,6 +30,8 @@ Keep financial tests on synthetic records. Compare posted amounts with the actua
 - `/reminder` output should stay sorted by due date: tenant groups use their earliest due date, and rows within a tenant are due-date ordered.
 - Update `payment-worker/README.md`, root `README.md`, `docs/runbook.md`, root `AGENTS.md`, and `CLAUDE.md` when bot commands or operational behavior change.
 
+Keep `TELEGRAM_BOT_USERNAME` identical in both staging modes. Test addressed commands with the configured username and with a different bot’s name.
+
 Staging trials use [staging.ts](src/staging.ts) and one SQLite-backed [selector](src/staging-selector.ts). Verify the webhook secret and user before admission. Scope sessions, callbacks and confirmation claims to the generation. Use the monitored store for every save. Redelivery after [confirmed termination](../docs/runbook.md#inspect-an-interrupted-operation) retries only a restart or inspection notice. Keep the invocation reference out of status and the private ticket out of logs. Keep `ConfirmLock` and the existing KV namespace. See the [switch procedure](../docs/runbook.md#staging-database-switch).
 
 The [paired journeys](test/integration/database-parity.test.ts) compare actions, messages, buttons and resulting records. Keep identical inputs in [the shared scenarios](test/integration/portfolio-scenarios.ts). Run `npm run test:parity` from the repository root. See [measurement limits](../docs/rental-parity.md).

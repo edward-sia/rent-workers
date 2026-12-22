@@ -37,6 +37,7 @@ name = "payment-bot-staging"
 
 [env.staging.vars]
 AIRTABLE_BASE_ID = "appzRYFa1yW5pQDEW"
+TELEGRAM_BOT_USERNAME = "ChwqueudciBot"
 
 [[env.staging.kv_namespaces]]
 binding = "SESSION_KV"
@@ -75,6 +76,7 @@ name = "payment-bot-staging"
 
 [env.airtable.vars]
 AIRTABLE_BASE_ID = "appzRYFa1yW5pQDEW"
+TELEGRAM_BOT_USERNAME = "ChwqueudciBot"
 
 [[env.airtable.kv_namespaces]]
 binding = "SESSION_KV"

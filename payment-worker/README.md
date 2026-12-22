@@ -364,6 +364,7 @@ Staging config:
 | `SESSION_KV` | `17e24003884e454dbd96d81acc37bf2d` |
 | `CONFIRM_LOCK` | Durable Object `ConfirmLock`, created by the first staging deploy |
 | Telegram bot | `@ChwqueudciBot` |
+| `TELEGRAM_BOT_USERNAME` | `ChwqueudciBot` in both staging environments |
 
 Staging secrets are set separately:
 

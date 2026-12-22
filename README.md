@@ -43,7 +43,7 @@ Both Workers use [RentalStore](packages/database/src/store.ts) for rental data. 
 
 The [offline regression matrix](docs/regression-coverage.md) lists the original 535 cases, new financial and billing checks, and the known risk of overlapping billing runs.
 
-Run `npm run test:parity` to compare the two stores after each action. `npm run benchmark:local` prints the [offline workload report](docs/rental-parity.md). The [verified read tests](docs/rental-parity.md#verified-reads) check one D1 statement per eligible trial read and verification alone for blocked commands. Hosted speed and cost still need a separate staging trial.
+Run `npm run test:parity` to compare the two stores after each action. `npm run benchmark:local` prints the [offline workload report](docs/rental-parity.md). The [verified read tests](docs/rental-parity.md#verified-reads) check one D1 statement per eligible trial read, including commands addressed to the staging bot, and verification alone for blocked commands. Hosted speed and cost still need a separate staging trial.
 
 Run `npm run test:walkthrough` to replay the [11 Telegram walkthroughs and three January billing scenarios](./docs/runbook.md#automated-portfolio-walkthrough) with fictional records. They also run automatically in `npm test`, including the GitHub staging and production workflows.
 
