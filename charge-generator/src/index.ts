@@ -7,11 +7,14 @@ export interface Env extends ChargesEnv {
 
 export default {
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    if ('RENT_SELECTOR' in env || 'RENT_DB' in env || 'RENT_MAINTENANCE' in env) throw Error('Unexpected staging bindings');
     ctx.waitUntil(generateCharges(env, new Date(event.scheduledTime)));
   },
 
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === '/__rental') return new Response(null, { status: 404 });
+    if ('RENT_SELECTOR' in env || 'RENT_DB' in env || 'RENT_MAINTENANCE' in env) return new Response(null, { status: 503 });
     if (url.pathname === '/health') {
       return Response.json({
         ok: true,

@@ -1,1 +1,1 @@
-export { createAirtableStore } from './store';
+export { createAirtableStore, verifyAirtableAccess } from './store';

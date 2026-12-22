@@ -1,0 +1,250 @@
+import type { RentalStore } from './store';
+import type { SaveResult } from './types';
+
+export type Backend = 'airtable' | 'd1';
+export type Role = 'bot' | 'billing';
+export type Notice = 'paused' | 'restart' | 'inspect';
+export type Operation = 'payment' | 'move-in' | 'move-out' | 'property' | 'room' | 'rent change' | 'billing';
+export type TrackStore = (store: RentalStore) => RentalStore;
+export type Control = { generation: number; release: string } & (
+  | { action: 'init' | 'pause' | 'resume' | 'complete' }
+  | { action: 'select'; backend: string }
+  | { action: 'reserve'; replace?: string }
+  | { action: 'recover-airtable'; deployment: string; inspected: true }
+);
+export type Command = (
+  | Control
+  | { action: 'status' }
+  | {
+      action: 'begin';
+      role: Role;
+      release: string;
+      update?: number;
+      token?: string;
+      reference?: string;
+      notifyWhenPaused?: boolean;
+    }
+  | { action: 'writing'; token: string; operation: Operation }
+  | { action: 'finish'; token: string; uncertain?: boolean; notice?: Notice }
+  | { action: 'notified'; update: number }
+  | {
+      action: 'confirm-termination';
+      generation: number;
+      role: Role;
+      token: string;
+      reference: string;
+      terminated: true;
+      release: string;
+    }
+  | { action: 'resolve'; generation: number; token: string; inspected?: boolean }
+) & { dataset?: string };
+export type PendingClaim = {
+  role: Role;
+  operation: Operation | 'request';
+  startedAt: number;
+  token: string;
+  uncertain: boolean;
+};
+
+export type RouteState = {
+  backend: Backend;
+  generation: number;
+  paused: boolean;
+  release: string;
+  opened: number;
+  deployment?: string;
+  dataset?: string;
+  history: {
+    at: number;
+    operator: string;
+    action: Control['action'] | 'resolve' | 'confirm-termination';
+    from: Backend;
+    to: Backend;
+    generation: number;
+    outcome: 'accepted';
+  }[];
+};
+
+export type Status = RouteState & {
+  pending: PendingClaim[];
+  active: number;
+  uncertain: number;
+  duplicate?: boolean;
+  notice?: Notice;
+  token?: string;
+};
+export interface Staging {
+  AIRTABLE_BASE_ID: string;
+  RENT_SELECTOR: DurableObjectNamespace;
+  RENT_DB: D1Database;
+  RENT_CONTROL_TOKEN: string;
+  RENT_RELEASE: string;
+  RENT_MANIFEST: string;
+  RENT_D1_ID: string;
+  APP_VERSION: { id: string };
+}
+
+export const controlPath = '/__rental';
+export function selector(env: Staging) {
+  if (
+    env.AIRTABLE_BASE_ID !== 'appzRYFa1yW5pQDEW' ||
+    !env.RENT_DB ||
+    !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(env.RENT_D1_ID) ||
+    env.RENT_D1_ID === '00000000-0000-0000-0000-000000000000' ||
+    !env.APP_VERSION?.id ||
+    !/^[a-f0-9]{40}$/.test(env.RENT_RELEASE) ||
+    !/^[a-f0-9]{64}$/.test(env.RENT_MANIFEST) ||
+    !env.RENT_CONTROL_TOKEN ||
+    env.RENT_CONTROL_TOKEN.length < 32
+  )
+    throw Error('Invalid staging configuration');
+  const id = env.RENT_SELECTOR.idFromName('staging-rent');
+  return {
+    async command(input: Command) {
+      const owner = env.RENT_SELECTOR.get(id) as unknown as {
+        command(input: Command): Promise<Status | null>;
+      };
+      const result = await owner.command({ ...input, dataset: env.RENT_D1_ID + ':' + env.RENT_MANIFEST });
+      if (!result) throw Error('Admission or control denied');
+      return result;
+    },
+  };
+}
+
+export async function verifyDataset(env: Staging) {
+  const row = await env.RENT_DB.prepare(
+    `SELECT m.version,r.schema_version,r.sealed,r.manifest,
+      r.schema_json=(SELECT json_group_array(sql) FROM (SELECT sql FROM sqlite_schema
+        WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' ORDER BY type,name)) AS intact
+     FROM rental_meta m CROSS JOIN rehearsal r WHERE m.singleton=1 AND r.singleton=1`,
+  ).first();
+  if (
+    !row ||
+    row.version !== 2 ||
+    row.schema_version !== 2 ||
+    row.sealed !== 1 ||
+    row.manifest !== env.RENT_MANIFEST ||
+    row.intact !== 1
+  )
+    throw Error('Unverified dataset');
+}
+
+function monitoredStore(
+  store: RentalStore,
+  write: <T extends SaveResult | SaveResult[]>(operation: Operation, save: () => Promise<T>) => Promise<T>,
+): RentalStore {
+  return {
+    ...store,
+    recordPayment: (input) => write('payment', () => store.recordPayment(input)),
+    moveIn: (input) => write('move-in', () => store.moveIn(input)),
+    moveOut: (input) => write('move-out', () => store.moveOut(input)),
+    saveProperty: (input) => write('property', () => store.saveProperty(input)),
+    saveRoom: (input) => write('room', () => store.saveRoom(input)),
+    applyRentDecision: (input) => write('rent change', () => store.applyRentDecision(input)),
+    generateRent: (input) => write('billing', () => store.generateRent(input)),
+    generateRents:
+      store.generateRents &&
+      ((bills) => (bills.length ? write('billing', () => store.generateRents!(bills)) : Promise.resolve([]))),
+  };
+}
+
+export async function admission<T>(
+  env: Staging,
+  role: Role,
+  run: (ticket: Status, track: TrackStore) => Promise<T>,
+  update?: number,
+  notify?: (notice: Notice) => Promise<void>,
+) {
+  const owner = selector(env);
+  const requestId = crypto.randomUUID();
+  const reference = crypto.randomUUID();
+  console.info({ event: 'rental-invocation', role, reference });
+  let ticket: Status;
+  try {
+    ticket = await owner.command({
+      action: 'begin',
+      role,
+      release: env.RENT_RELEASE,
+      update,
+      token: requestId,
+      reference,
+      notifyWhenPaused: !!notify,
+    });
+  } catch (error) {
+    await owner.command({ action: 'finish', token: requestId, notice: 'restart' }).catch(() => undefined);
+    throw error;
+  }
+  if (ticket.notice && notify && update !== undefined) {
+    await notify(ticket.notice);
+    await owner.command({ action: 'notified', update });
+    return;
+  }
+  if (ticket.duplicate) return;
+  const { token, backend } = ticket;
+  if (
+    !token ||
+    !['airtable', 'd1'].includes(backend) ||
+    !Number.isSafeInteger(ticket.generation) ||
+    ticket.generation < 1 ||
+    ticket.paused ||
+    ticket.release !== env.RENT_RELEASE
+  )
+    throw Error('Invalid admission');
+
+  let started = false;
+  let uncertain = false;
+  let notice: Notice | undefined;
+  const track: TrackStore = (store) =>
+    monitoredStore(store, async (operation, save) => {
+      if (!started) await owner.command({ action: 'writing', token, operation });
+      started = true;
+      try {
+        const result = await save();
+        const outcomes: SaveResult[] = Array.isArray(result) ? result : [result];
+        uncertain ||= outcomes.some(
+          (item) => item.status === 'unknown' || (item.status === 'partial' && item.uncertain),
+        );
+        return result;
+      } catch (error) {
+        uncertain = true;
+        throw error;
+      }
+    });
+  try {
+    if (backend === 'd1') await verifyDataset(env);
+    return await run(ticket, track);
+  } catch (error) {
+    notice = started ? 'inspect' : 'restart';
+    throw error;
+  } finally {
+    const finish = { action: 'finish', token, uncertain, notice } as const;
+    await owner.command(finish).catch(() => owner.command(finish));
+  }
+}
+
+export function authorised(request: Request, env: Staging) {
+  const secret = env.RENT_CONTROL_TOKEN;
+  const supplied = request.headers.get('Authorization') ?? '';
+  if (!secret || secret.length < 32 || supplied.length !== secret.length + 7) return false;
+  const expected = 'Bearer ' + secret;
+  let diff = 0;
+  for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ supplied.charCodeAt(i);
+  return diff === 0;
+}
+
+export async function identity(env: Staging, backend: string) {
+  const state = await selector(env).command({ action: 'status' });
+  if (backend === 'd1') await verifyDataset(env);
+  return {
+    version: env.APP_VERSION.id,
+    release: env.RENT_RELEASE,
+    manifest: env.RENT_MANIFEST,
+    database: env.RENT_D1_ID,
+    selector: env.RENT_SELECTOR.idFromName('staging-rent').toString(),
+    generation: state.generation,
+    backend: state.backend,
+    paused: state.paused,
+  };
+}
+
+export const unavailable = () => new Response('Service unavailable', { status: 503 });

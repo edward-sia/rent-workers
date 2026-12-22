@@ -8,6 +8,12 @@ import { z } from 'zod';
 import { safeFailure } from './errors';
 import { writes } from './writes';
 
+export async function verifyAirtableAccess(env: AirtableEnv, table: 'PAYMENTS' | 'CHARGES') {
+  const client = new AirtableClient(env, { timeoutMs: 3000, retries: 0 });
+  const rows = await client.fetchAll(TABLES[table], z.never(), { filterByFormula: 'FALSE()' });
+  if (rows.length) throw Error('Unexpected probe response');
+}
+
 const paymentTenancy = TenancySchema.extend({
   // Ignore an unusable optional schedule without hiding the tenant.
   'Due Day': z.number().optional().transform(day => TenancySchema.shape['Due Day'].safeParse(day).data),

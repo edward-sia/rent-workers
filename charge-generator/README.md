@@ -108,7 +108,7 @@ npm run deploy
 | `npm run dev` | Local dev with scheduled-test support |
 | `npm run deploy` | Deploy to Cloudflare |
 | `npm run deploy -- --env=""` | Deploy production explicitly |
-| `npm run deploy -- --env staging` | Deploy `charge-generator-staging` |
+| [Staging workflow](../docs/staging-cicd.md) | Deploy the reviewed pair together |
 | `npm run cf-typegen` | Regenerate Worker binding types |
 | `npm run typecheck` | Type-check this worker |
 | `npm run build` | Wrangler deploy dry-run |
@@ -176,7 +176,7 @@ Discord summaries and Cloudflare logs are intentionally minimized. They include 
 
 ## Testing
 
-The local D1 rehearsal uses the same generation preview with a set-based insert and per-tenancy results. Keep the default Airtable per-bill error reporting and the known overlap check intact. See [local D1 tests and limits](../packages/database-d1/README.md).
+During a [staging trial](../docs/runbook.md#staging-database-switch), the manual and scheduled handlers in [staging.ts](src/staging.ts) share one billing slot. Keep Discord and scheduled `waitUntil` work inside that slot. A failed read releases it. An uncertain bill blocks switching even if later bills succeed. For interrupted runs, [verify the whole invocation ended](../docs/runbook.md#inspect-an-interrupted-operation) and reconcile existing bills before retrying. Preserve the legacy C03 expected failure and manual-run precaution outside trials.
 
 `billing-race.test.ts` exercises overlapping cron and manual runs plus sequential retries after a failed Discord notification. See the [offline regression matrix](../docs/regression-coverage.md).
 

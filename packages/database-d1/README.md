@@ -1,6 +1,6 @@
 # Local D1 rental store
 
-This local implementation of the [rental contract](../database/src/store.ts) uses disposable databases. Vitest supplies `LOCAL_RENT` and the [offline rehearsal](../../docs/rental-rehearsal.md) uses Miniflare. Neither deployed Worker has a D1 binding.
+This local implementation of the [rental contract](../database/src/store.ts) uses disposable databases. Vitest supplies `LOCAL_RENT` and the [offline rehearsal](../../docs/rental-rehearsal.md) uses Miniflare. Only the [staging trial](../../docs/staging-cicd.md#deployment-flow) can bind a remote database. Production remains isolated.
 
 ## Reproduce
 

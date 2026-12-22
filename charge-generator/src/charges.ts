@@ -3,7 +3,6 @@ import { previewGeneration, type RentalStore } from '@rent/database';
 import { notifyDiscord } from './discord';
 
 export interface ChargesEnv {
-  /** Local test injection only. */
   rentalStore?: () => RentalStore;
   RENT_CHANGES_TABLE_ID?: string;
   AIRTABLE_TOKEN: string;

@@ -32,6 +32,7 @@ tag = "v1"
 new_sqlite_classes = ["ConfirmLock"]
 
 [env.staging]
+main = "src/staging.ts"
 name = "payment-bot-staging"
 
 [env.staging.vars]
@@ -41,7 +42,44 @@ AIRTABLE_BASE_ID = "appzRYFa1yW5pQDEW"
 binding = "SESSION_KV"
 id = "17e24003884e454dbd96d81acc37bf2d"
 
-# Bindings aren't inherited by environments. The migration above is.
 [[env.staging.durable_objects.bindings]]
+name = "CONFIRM_LOCK"
+class_name = "ConfirmLock"
+
+[[env.staging.durable_objects.bindings]]
+name = "RENT_SELECTOR"
+class_name = "StagingSelector"
+
+[[env.staging.migrations]]
+tag = "v1"
+new_sqlite_classes = ["ConfirmLock"]
+
+[[env.staging.migrations]]
+tag = "v2"
+new_sqlite_classes = ["StagingSelector"]
+
+[[env.staging.services]]
+binding = "RENT_GENERATOR"
+service = "charge-generator-staging"
+
+[env.staging.version_metadata]
+binding = "APP_VERSION"
+
+[[env.staging.d1_databases]]
+binding = "RENT_DB"
+database_name = "rent-staging"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[env.airtable]
+name = "payment-bot-staging"
+
+[env.airtable.vars]
+AIRTABLE_BASE_ID = "appzRYFa1yW5pQDEW"
+
+[[env.airtable.kv_namespaces]]
+binding = "SESSION_KV"
+id = "17e24003884e454dbd96d81acc37bf2d"
+
+[[env.airtable.durable_objects.bindings]]
 name = "CONFIRM_LOCK"
 class_name = "ConfirmLock"

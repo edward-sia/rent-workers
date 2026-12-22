@@ -1,4 +1,7 @@
-import { fetchMock } from 'cloudflare:test';
+import { env, fetchMock } from 'cloudflare:test';
+import { selector, type Staging } from '@rent/database/selection';
+import staging from '../../src/staging';
+import {tagButton} from '../../src/session';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AIRTABLE_ORIGIN,
@@ -120,3 +123,43 @@ describe('a session that is saving', () => {
   });
 
 });
+
+it.each(['airtable','d1'])('T09 protects all saving flows and picker entry points on %s',async backend=>{
+  const release='a'.repeat(40);
+  const config={
+    ...testEnv,RENT_SELECTOR:(env as unknown as {TEST_SELECTOR:Staging['RENT_SELECTOR']}).TEST_SELECTOR,
+    RENT_CONTROL_TOKEN:'q'.repeat(36),RENT_RELEASE:release,RENT_D1_ID:'12345678-1234-4123-8123-123456789abc', RENT_MANIFEST:'b'.repeat(64),
+    RENT_BOT_URL:'https://payment-bot-staging.demo.workers.dev',APP_VERSION:{id:'test'},
+    AIRTABLE_BASE_ID:'appzRYFa1yW5pQDEW',
+    RENT_DB:{prepare(sql:string){
+      if(!sql.includes('schema_json'))throw Error('unexpected query');
+      return {first:async()=>({version:2,schema_version:2,manifest:'b'.repeat(64),intact:1,sealed:1})};
+    }} as unknown as D1Database,
+  };
+  const owner=selector(config);
+  await owner.command({action:'init',release,generation:0});
+  await owner.command({action:'select',release,generation:1,backend});
+  await owner.command({action:'resume',release,generation:2});
+  let seq=0;
+  const key='session:2:'+USER_ID;
+  const telegram=stubTelegram(500);
+  for(const {session} of SAVING){
+    await config.SESSION_KV.put(key,JSON.stringify(session));
+    const buttons=[...BUTTONS,'tenancy:recT1','mi:r:recR1'];
+    const updates=[...buttons.map(button=>callbackUpdate(++seq,tagButton(2,button))),...TEXTS.map(text=>{
+      const update=messageUpdate(++seq,text) as {message:{date:number}};
+      update.message.date=Math.floor(Date.now()/1000)+1;
+      return update;
+    })];
+    for(const update of updates){
+      const res=await staging.fetch(new Request(config.RENT_BOT_URL,{
+        method:'POST',headers:{'X-Telegram-Bot-Api-Secret-Token':config.TELEGRAM_WEBHOOK_SECRET},
+        body:JSON.stringify(update),
+      }),config);
+      expect(res.status).toBe(200);
+      expect(await config.SESSION_KV.get(key)).toBe(JSON.stringify(session));
+    }
+  }
+  expect(airtable.calls).toBe(0);
+  expect(buttonData(telegram)).toEqual([]);
+},30000);

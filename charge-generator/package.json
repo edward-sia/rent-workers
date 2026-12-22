@@ -13,6 +13,7 @@
   "dependencies": {
     "@rent/airtable-client": "*",
     "@rent/database": "*",
+    "@rent/database-d1": "*",
     "@rent/database-airtable": "*",
     "@rent/tenancy": "*",
     "zod": "^3.23.8"

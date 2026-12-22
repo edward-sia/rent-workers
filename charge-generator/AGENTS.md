@@ -75,4 +75,4 @@ When changing behavior, config, secrets, file layout, commands, or operational s
 
 For limits and quotas, retrieve the relevant product `/platform/limits/` page.
 
-The local D1 rehearsal uses the same generation preview with a set-based insert and per-tenancy results. Keep the default Airtable per-bill error reporting and the known overlap check intact. See [local verification](../packages/database-d1/README.md).
+During a [staging trial](../docs/runbook.md#staging-database-switch), the manual and scheduled handlers in [staging.ts](src/staging.ts) share one billing slot. Keep Discord and scheduled `waitUntil` work inside that slot. A failed read releases it. An uncertain bill blocks switching even if later bills succeed. For interrupted runs, [verify the whole invocation ended](../docs/runbook.md#inspect-an-interrupted-operation) and reconcile existing bills before retrying. Preserve the legacy C03 expected failure and manual-run precaution outside trials.
