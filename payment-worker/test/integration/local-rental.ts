@@ -1,14 +1,39 @@
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { createD1Store } from '@rent/database-d1';
 import { db, migrate, sql, today } from '../../../packages/database-d1/test/local';
-import { seed } from '../../../packages/database-d1/test/seed';
-import { order, startingRecords, CHANGES } from '../../../packages/database/test/records';
+import { entities as mapping, names, cents } from '../../../scripts/rental-snapshot';
+import { order, startingRecords, CHANGES, tableIds } from '../../../packages/database/test/records';
 import { CHARGES, PAYMENTS } from './helpers';
 
 const entities = ['properties', 'rooms', 'tenants', 'tenancies', 'charges', 'payments', 'rent_changes'];
-export async function localRental() {
+type Tables = ReturnType<typeof startingRecords>;
+async function seed(tables: Tables) {
+  for (const name of names) {
+    const { fields, table } = mapping[name];
+    const columns = ['id', 'created_at', ...Object.values(fields).map(([column]) => column)];
+    const values = Object.keys(fields);
+    const rows = tables[tableIds[name]]!.map(({ id, fields: row, createdTime }) => [
+      id,
+      createdTime ?? '2026-12-01T00:00:00.000Z',
+      ...values.map((key) => {
+        const value = row[key];
+        if (value === undefined) return null;
+        if (Array.isArray(value)) return value[0]!;
+        return fields[key]![1] === 'cents' ? cents(value) : value;
+      }),
+    ]);
+    const select = columns.map((_, i) => `json_extract(value,'$[${i}]')`).join(',');
+    for (let i = 0; i < rows.length; i += 200)
+      await sql(
+        `INSERT INTO ${table}(${columns.join(',')}) SELECT ${select} FROM json_each(?)`,
+        JSON.stringify(rows.slice(i, i + 200)),
+      ).run();
+  }
+}
+
+export async function localRental(tables = startingRecords()) {
   await migrate();
-  await seed();
+  await seed(tables);
   // Observe physical mutations independently of the store's return value. A receipt's
   // derived paid_cents and billing_revision changes are not additional user edits.
   await db.batch([
@@ -30,13 +55,15 @@ export async function localRental() {
     ),
   ]);
   const create = () => createD1Store(db, today);
+  let observed = 0;
   async function sync(tables: ReturnType<typeof startingRecords>, writes: string[], initial = false) {
     const events = (
-      await sql('SELECT event FROM observed WHERE rowid>? ORDER BY rowid', writes.length).all<{
+      await sql('SELECT event FROM observed WHERE rowid>? ORDER BY rowid', observed).all<{
         event: string;
       }>()
     ).results;
     if (!events.length && !initial) return;
+    observed += events.length;
     writes.push(...events.map((x) => x.event));
     const p = create().readPortfolio(today);
     const changes = (await p.changes()).map((c) => ({
@@ -64,11 +91,26 @@ export async function localRental() {
       tables[order[i]!] = rows as (typeof tables)[string];
     });
     tables[CHANGES] = changes;
+    for (const [i, table] of [
+      [2, 'tenants'],
+      [5, 'payments'],
+    ] as const) {
+      const notes = await sql('SELECT id,notes FROM ' + table + ' WHERE notes IS NOT NULL').all<{
+        id: string;
+        notes: string;
+      }>();
+      for (const note of notes.results)
+        tables[order[i]!]!.find((r) => r.id === note.id)!.fields.Notes = note.notes;
+    }
+    const paidByBill = new Map<string, number>();
+    for (const { fields } of tables[PAYMENTS]!) {
+      const id = (fields.Charge as string[])[0]!;
+      paidByBill.set(id, (paidByBill.get(id) ?? 0) + cents(fields.Amount));
+    }
     for (const r of tables[CHARGES]!) {
-      const receipts = tables[PAYMENTS]!.filter((x) => (x.fields.Charge as string[])[0] === r.id);
-      const total = receipts.reduce((sum, x) => sum + Number(x.fields.Amount), 0);
-      expect(r.fields.Balance).toBe(Number(r.fields.Amount) - total);
-      r.fields['Amount Paid'] = total;
+      const paid = paidByBill.get(r.id) ?? 0;
+      expect(r.fields.Balance).toBe((cents(r.fields.Amount) - paid) / 100);
+      r.fields['Amount Paid'] = paid / 100;
       r.fields['Rent Changes'] = changes.filter((x) => x.fields.Charge?.[0] === r.id).map((x) => x.id);
     }
     for (const r of tables[order[3]!]!) {
@@ -83,8 +125,24 @@ export async function localRental() {
       );
     }
   }
-  const tables = startingRecords();
   // Read original rows using the same projection as subsequent snapshots.
   await sync(tables, [], true);
-  return { create, sync, tables };
+  async function externalReceipt(id: string, bill: string, amount: number) {
+    await sql(
+      "INSERT INTO payments(id,label,charge_id,amount_cents) VALUES(?,'External',?,?)",
+      id,
+      bill,
+      cents(amount),
+    ).run();
+    await sync(tables, []);
+  }
+  function loseResponseAfterCommit() {
+    const batch = db.batch.bind(db);
+    const spy = vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+      spy.mockRestore();
+      await batch(statements);
+      throw Error('Simulated lost acknowledgement');
+    });
+  }
+  return { create, sync, tables, externalReceipt, loseResponseAfterCommit };
 }

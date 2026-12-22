@@ -89,6 +89,10 @@ Stop edits, imports, manual runs and Telegram input. Avoid the scheduled run. Ve
 
 For an interrupted update, inspect both deployments and the reservation. Retry the same reviewed revision with `update` and the current paused generation. An incomplete first installation uses generation 0. To deploy a corrected revision instead of retrying a broken one, enter the exact outstanding 40-character reservation SHA in `replace`. Only a paused, drained pair accepts that replacement. Switch back to A before changing the D1 database or manifest. If both Workers already serve the reserved release but D1 cannot be verified, follow the [paused Airtable recovery procedure](runbook.md#staging-database-switch). Preserve any pending Telegram updates. Do not deploy a single Worker or change bindings manually to bypass the hold. Investigate unexpected state before retrying.
 
+## Comparison evidence
+
+CI verifies discovery of the [paired rental suites](rental-parity.md) and runs the synthetic benchmark offline. Only an approved future window can produce hosted evidence. Before any A/B writes, verify independently resettable copies and keep the original base intact. The current selector pins the original staging base. Do not run the live write comparison against that base.
+
 ## Local Verification
 
 Before pushing CI/CD changes:

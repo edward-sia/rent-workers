@@ -212,3 +212,5 @@ test/
 wrangler.jsonc
 tsconfig.json
 ```
+
+The [matched generator scenarios](../payment-worker/test/integration/portfolio-scenarios.ts) compare two January runs per branch, including charge ownership, amounts and Discord summaries. Run `npm run test:parity` from the repository root. See [measurement limits](../docs/rental-parity.md).
