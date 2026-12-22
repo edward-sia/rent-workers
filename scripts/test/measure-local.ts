@@ -8,7 +8,7 @@ import type { D1Database, D1PreparedStatement, D1Result } from '@cloudflare/work
 import { previewGeneration, type RentalStore } from '@rent/database';
 import { admission, selector, type Command, type Staging } from '@rent/database/selection';
 import { createAirtableStore } from '@rent/database-airtable';
-import { createD1Store } from '@rent/database-d1';
+import { createD1Store, initialReads } from '@rent/database-d1';
 import { matches } from '../../packages/database/test/fixture-filter';
 import { tableIds } from '../../packages/database/test/records';
 import { fetchReminderBuckets, sortPaymentTenancies } from '../../payment-worker/src/outstanding';
@@ -243,11 +243,11 @@ export async function measureLocal() {
       const output = await admission(
         { ...config, RENT_DB: connection },
         sample.path === 'generation' ? 'billing' : 'bot',
-        async (ticket, track) => {
+        async (ticket, track, verified) => {
           sample.observed = ticket.backend;
           const store =
             ticket.backend === 'd1'
-              ? createD1Store(connection, day)
+              ? createD1Store(connection, day, verified)
               : createAirtableStore({
                   AIRTABLE_BASE_ID: stagingBase,
                   AIRTABLE_TOKEN: 'fictional',
@@ -257,6 +257,21 @@ export async function measureLocal() {
           return execute(sample.path, track(store));
         },
         ++index,
+        undefined,
+        async () => {
+          switch (sample.path) {
+            case 'reminder':
+              return { queries: initialReads.reminder() };
+            case 'tenants':
+              return { queries: initialReads.tenants(day) };
+            case 'charge':
+              return { queries: initialReads.charge(bill) };
+            case 'portfolio':
+              return { queries: initialReads.portfolio() };
+            default:
+              return { queries: [] };
+          }
+        },
       );
       const databaseEnd = clock();
       const reply = Response.json(output);

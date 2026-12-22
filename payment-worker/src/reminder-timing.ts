@@ -4,12 +4,17 @@ const SLOW_REMINDER_MS = 4000;
 
 type ReminderTable = 'Tenancies' | 'Charges';
 
-/** One instance per command. The two table reads overlap. */
 export class ReminderTiming {
   private readonly started = Date.now();
   private readonly readMs: Record<ReminderTable, number | null> = { Tenancies: null, Charges: null };
   private readonly retries = { Tenancies: 0, Charges: 0 };
   private telegramMs = 0;
+  private d1ReadMs?: number;
+
+  finishD1Read(success: boolean) {
+    this.d1ReadMs = Date.now() - this.started;
+    if (!success) this.logIfSlow('error');
+  }
 
   async read<T>(table: ReminderTable, fetchTable: (hooks: ReadHooks) => Promise<T>): Promise<T> {
     const started = Date.now();
@@ -37,10 +42,10 @@ export class ReminderTiming {
   logIfSlow(outcome: 'success' | 'error'): void {
     const totalMs = Date.now() - this.started;
     if (totalMs < SLOW_REMINDER_MS) return;
-    console.info({
-      event: 'reminder_slow', outcome, totalMs,
-      tenanciesMs: this.readMs.Tenancies, chargesMs: this.readMs.Charges, telegramMs: this.telegramMs,
+    const reads = this.d1ReadMs === undefined ? {
+      tenanciesMs: this.readMs.Tenancies, chargesMs: this.readMs.Charges,
       tenanciesRetries: this.retries.Tenancies, chargesRetries: this.retries.Charges,
-    });
+    } : { d1ReadMs: this.d1ReadMs };
+    console.info({ event: 'reminder_slow', outcome, totalMs, ...reads, telegramMs: this.telegramMs });
   }
 }

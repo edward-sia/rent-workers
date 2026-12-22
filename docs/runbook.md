@@ -16,6 +16,8 @@ Run `npm test -- store-contract.test.ts` to exercise these contracts offline. Th
 
 Run `npm test -- packages/database-d1 store-contract.test.ts d1-recovery.test.ts` and `npm run test:walkthrough`. The [mapping, safety checks and measured budgets](../packages/database-d1/README.md) describe the disposable Vitest database. Run from the repository root without live credentials. The D1 walkthrough injects a fresh store for each update and uses local storage, synthetic records and intercepted Telegram and Discord requests. The Airtable walkthrough remains offline. No environment setup, remote migration or release is needed.
 
+Run `npm test -- bot-username verified-reads local-performance` offline to check [single-statement trial reads](rental-parity.md#verified-reads). A failed dataset check stops dispatch. Reconcile the sealed snapshot before resuming. No binding, migration or activation step is required for the optimization.
+
 A D1 conflict leaves the logical save unapplied. A missing acknowledgement requires checking the saved records before retrying. A D1 reference is an ID, not an Airtable URL. The staging trial uses the same save rules. Do not use the live generator to verify this test path.
 
 ## Rental snapshot tools
@@ -374,13 +376,15 @@ Then check Cloudflare -> `payment-bot` -> Logs. Repeated 401s from random client
 
 ## `/reminder` fails to load
 
-If a reminder is slow, search the `payment-bot` logs for `reminder_slow`. The command emits one info record on completion when it took at least 4,000 ms. For example:
+If a reminder is slow, search the `payment-bot` logs for `reminder_slow`. The command emits one info record on completion when it took at least 4,000 ms. This example shows an Airtable reminder.
 
 ```json
 {"event":"reminder_slow","outcome":"success","totalMs":6000,"tenanciesMs":300,"chargesMs":500,"telegramMs":5450,"tenanciesRetries":0,"chargesRetries":0}
 ```
 
-Here Telegram accounted for 5.45 seconds. Compare the **longer** table read with `telegramMs`, since Tenancies and Charges load in parallel. Each table duration includes all pages, retries and backoff. A retry counter counts extra attempts actually started across those pages. On an early failure a parallel read can still be pending when the command finishes; its duration is `null` and its retries are counted through that point. Telegram time includes each awaited send, including any failure reply. Total time runs from command-handler entry to completion.
+Here Telegram accounted for 5.45 seconds. Compare the **longer** table read with `telegramMs`, since Tenancies and Charges load in parallel. Each table duration includes all pages, retries and backoff. A retry counter counts extra attempts actually started across those pages. On an early failure a parallel read can still be pending when the command finishes; its duration is `null` and its retries are counted through that point. Telegram time includes each awaited send, including any failure reply. For Airtable, total time runs from command-handler entry to completion.
+
+For a D1 trial reminder, `totalMs` starts before the verified query. `d1ReadMs` covers dataset verification and both sets of rental rows together. A 3,500 ms read followed by a 500 ms send reaches the logging threshold. A failed read reports `outcome` as `error` and `telegramMs` as zero. Selector cleanup is excluded.
 
 In Cloudflare Logs for `payment-bot`, search for `reminder_airtable_timeout` at the command time. The Worker emits one warning for each attempt that reaches its deadline, even if the next attempt succeeds. For example:
 
@@ -515,7 +519,9 @@ moveout - End a tenancy
 cancel - Cancel current operation
 ```
 
-Do this once for the production bot and once for the staging bot (`@ChwqueudciBot`). The commands work without it. Only the menu needs it.
+Do this once for the production bot and once for the staging bot (`@ChwqueudciBot`). Only the menu needs it.
+
+If plain commands work but addressed commands fail, compare the staging bot’s username with `TELEGRAM_BOT_USERNAME` in both Wrangler staging environments. Store the username without the leading `@`. Run `npm test -- bot-username verified-reads staging-isolation` offline.
 
 ## Tests warn about compatibility date fallback
 

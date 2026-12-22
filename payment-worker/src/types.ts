@@ -12,6 +12,7 @@ export interface Env {
   PORTFOLIO_ENABLED?: string;
   PROPERTIES_TABLE_ID?: string;
   RENT_CHANGES_TABLE_ID?: string;
+  TELEGRAM_BOT_USERNAME?: string;
   TELEGRAM_BOT_TOKEN: string;   // from @BotFather
   TELEGRAM_WEBHOOK_SECRET: string;
   AIRTABLE_TOKEN: string;      // PAT: data.records:read + write

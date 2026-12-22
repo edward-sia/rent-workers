@@ -1,3 +1,4 @@
+import type { DatasetRead } from '@rent/database/selection';
 import type { Charge, Payment, RentalStore, Room, Row, Tenancy } from '@rent/database';
 import type { RentChange } from '@rent/tenancy';
 import type { Connection } from './connection';
@@ -41,6 +42,32 @@ export const reminderQuery = 'SELECT * FROM charges WHERE ' + outstanding + ' OR
 export const paymentQuery =
   'SELECT * FROM charges WHERE tenancy_id=? AND ' + outstanding + ' ORDER BY due_date';
 
+const labelsQuery = 'SELECT id,created_at,label FROM tenancies';
+const pickerQuery = `SELECT * FROM (${leaseQuery}) WHERE end_date IS NULL OR end_date>? OR balance>0`;
+const chargeQuery = 'SELECT * FROM charges WHERE id=?';
+const propertiesQuery = 'SELECT id,created_at,name,mode FROM properties ORDER BY rowid';
+const roomsQuery = 'SELECT * FROM rooms ORDER BY rowid';
+const billColumns = 'id created_at tenancy_id label kind period due_date amount_cents paid_cents';
+const outstandingBills = { sql: reminderQuery, columns: billColumns };
+
+export const initialReads = {
+  reminder: () => [{ sql: labelsQuery, columns: 'id created_at label' }, outstandingBills],
+  tenants: (today: string) => [
+    {
+      sql: pickerQuery,
+      argument: today,
+      columns:
+        'id created_at label room_id tenant_id start_date end_date due_day monthly_cents frequency balance',
+    },
+    outstandingBills,
+  ],
+  charge: (id: string) => [{ sql: chargeQuery, argument: id, columns: billColumns }],
+  portfolio: () => [
+    { sql: roomsQuery, columns: 'id created_at code default_cents status property_id' },
+    { sql: propertiesQuery, columns: 'id created_at name mode' },
+  ],
+} satisfies Record<string, (...args: string[]) => DatasetRead[]>;
+
 function lease(r: Lease): Row<Tenancy> {
   return row(r, {
     Label: r.label,
@@ -75,7 +102,7 @@ function bill(r: Bill, today: string): Row<Charge> {
 export function queries({ all }: Pick<Connection, 'all'>, businessDate: string) {
   async function properties() {
     const rows = await all<Stored & { name: string; mode: 'By room' | 'By unit' | 'Entire property' }>(
-      'SELECT id,created_at,name,mode FROM properties ORDER BY rowid',
+      propertiesQuery,
     );
     return rows.map((r) => row(r, { Name: r.name, 'Rental Mode': r.mode }));
   }
@@ -87,10 +114,7 @@ export function queries({ all }: Pick<Connection, 'all'>, businessDate: string) 
         status: Room['Status'] | null;
         property_id: string | null;
       }
-    >(
-      'SELECT * FROM rooms' + (id === undefined ? ' ORDER BY rowid' : ' WHERE id=?'),
-      ...(id === undefined ? [] : [id]),
-    );
+    >(id === undefined ? roomsQuery : 'SELECT * FROM rooms WHERE id=?', ...(id === undefined ? [] : [id]));
     return rows.map((r) =>
       row(r, {
         Code: r.code,
@@ -153,7 +177,7 @@ export function queries({ all }: Pick<Connection, 'all'>, businessDate: string) 
     );
   }
   async function getCharge(id: string) {
-    const found = (await all<Bill>('SELECT * FROM charges WHERE id=?', id))[0];
+    const found = (await all<Bill>(chargeQuery, id))[0];
     return found && bill(found, businessDate).fields;
   }
   async function getPaymentTenancy(id: string) {
@@ -206,9 +230,7 @@ export function queries({ all }: Pick<Connection, 'all'>, businessDate: string) 
       return rows.map((r) => bill(r, businessDate));
     },
     async reminderLabels() {
-      return (await all<Stored & { label: string }>('SELECT id,created_at,label FROM tenancies')).map((r) =>
-        row(r, { Label: r.label }),
-      );
+      return (await all<Stored & { label: string }>(labelsQuery)).map((r) => row(r, { Label: r.label }));
     },
     async listOutstanding({ tenancyId, today }) {
       const rows =
@@ -216,12 +238,7 @@ export function queries({ all }: Pick<Connection, 'all'>, businessDate: string) 
       return rows.map((r) => bill(r, today));
     },
     async listPaymentTenancies(today) {
-      return (
-        await all<Lease>(
-          `SELECT * FROM (${leaseQuery}) WHERE end_date IS NULL OR end_date>? OR balance>0`,
-          today,
-        )
-      ).map(lease);
+      return (await all<Lease>(pickerQuery, today)).map(lease);
     },
     getPaymentTenancy,
     getCharge,

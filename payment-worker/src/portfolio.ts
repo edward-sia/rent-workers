@@ -57,6 +57,13 @@ const privateOnly = 'Open /portfolio in your private chat with the bot.';
 const textScreens: Screen[] = ['name', 'code', 'default', 'date', 'amount', 'reason'];
 const editing = (s: PortfolioState) =>
   !!s.draft || ['dates', 'date', 'bills', 'bill', 'change'].includes(s.screen);
+
+export function portfolioEntry(session: WizardSession) {
+  if (session.step === 'saving') return 'blocked';
+  if (session.flow === 'portfolio' && session.portfolio) return editing(session.portfolio) ? 'resume' : 'home';
+  return session.step === 'idle' && session.flow === undefined ? 'home' : 'blocked';
+}
+
 const isPrivate = (ctx: Context) => ctx.chat?.type === 'private' && ctx.chat.id === ctx.from?.id;
 const noun = (mode: Mode) => (mode === 'By unit' ? 'unit' : mode === 'By room' ? 'room' : 'space');
 
@@ -544,11 +551,12 @@ async function interact(ctx: Context, env: Env, session: WizardSession, kind: 'o
     return;
   }
   const existing = session.flow === 'portfolio' ? session.portfolio : undefined;
-  if (kind === 'open' && !existing && (session.step !== 'idle' || session.flow !== undefined)) {
+  const entry = kind === 'open' ? portfolioEntry(session) : 'resume';
+  if (entry === 'blocked') {
     await ctx.reply('Finish the current task or use /cancel before opening /portfolio.');
     return;
   }
-  const s = existing && (kind !== 'open' || editing(existing)) ? structuredClone(existing) : fresh();
+  const s = existing && entry === 'resume' ? structuredClone(existing) : fresh();
   let action: string | undefined;
   if (kind === 'tap') {
     const match = /^pf:([0-9a-f]{12}):(\d+)$/.exec(callback?.data ?? '');
@@ -636,9 +644,7 @@ export function registerPortfolio(bot: Bot, env: Env) {
     };
     if (
       session.flow === 'portfolio' &&
-      session.step !== 'saving' &&
-      session.portfolio &&
-      !editing(session.portfolio) &&
+      portfolioEntry(session) === 'home' &&
       ctx.hasCommand(['pay', 'movein', 'moveout'])
     )
       return next();
@@ -660,7 +666,7 @@ export function registerPortfolio(bot: Bot, env: Env) {
         );
         return;
       }
-      if (starter && !editing(session.portfolio!)) return next();
+      if (starter && portfolioEntry(session) === 'home') return next();
       if (starter || text.trimStart().startsWith('/'))
         return reject('Finish this task or use /cancel first.');
       if (ctx.callbackQuery) return reject(expired);

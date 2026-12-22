@@ -63,6 +63,8 @@ npx wrangler secret put AIRTABLE_TOKEN --env staging
 npx wrangler secret put AUTHORIZED_USER_ID --env staging
 ```
 
+The payment Worker uses `TELEGRAM_BOT_USERNAME` for both Telegram command matching and D1 read selection. Set it to `ChwqueudciBot` in `env.airtable.vars` and `env.staging.vars` in `payment-worker/wrangler.toml`. Leave the production configuration unchanged.
+
 `AIRTABLE_BASE_ID` is not a secret; staging is configured in Wrangler as `appzRYFa1yW5pQDEW`.
 
 ## Deployment Flow

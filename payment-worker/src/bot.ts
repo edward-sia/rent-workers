@@ -37,11 +37,11 @@ const HELP_TEXT =
   `/movein — Move a tenant into a room\n` +
   `/moveout — Record a tenant moving out\n` +
   `/cancel — Cancel current operation`;
+export const botUsername = (env: Env) => env.TELEGRAM_BOT_USERNAME ?? 'payment_bot';
 const BOT_INFO = {
   id: 1,
   is_bot: true,
   first_name: 'Payment Bot',
-  username: 'payment_bot',
   can_join_groups: false,
   can_read_all_group_messages: false,
   can_manage_bots: false,
@@ -105,9 +105,9 @@ async function showPaymentResult(ctx: Context, text: string, markdown = false): 
   }
 }
 
-export function createBot(env: Env, startedAt?: number): Bot {
+export function createBot(env: Env, startedAt?: number, reminderTiming?: ReminderTiming): Bot {
   const bot = new Bot(env.TELEGRAM_BOT_TOKEN, {
-    botInfo: BOT_INFO,
+    botInfo: { ...BOT_INFO, username: botUsername(env) },
     client: { fetch },
   });
 
@@ -134,7 +134,7 @@ export function createBot(env: Env, startedAt?: number): Bot {
   });
 
   bot.command('reminder', async (ctx) => {
-    const timing = new ReminderTiming();
+    const timing = reminderTiming ?? new ReminderTiming();
     let outcome: 'success' | 'error' = 'success';
     try {
       const buckets = await fetchReminderBuckets(storeFor(ctx, env), undefined, undefined, timing);
