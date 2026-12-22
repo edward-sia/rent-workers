@@ -1,3 +1,4 @@
+import { verifyAirtableAccess } from '@rent/database-airtable';
 import { createD1Store } from '@rent/database-d1';
 import {
   admission,
@@ -23,6 +24,14 @@ export { StagingSelector } from './staging-selector';
 type Config = Env & Staging & { RENT_BOT_URL: string; RENT_GENERATOR?: Fetcher };
 const generation = z.number().int().nonnegative().safe();
 const controls = z.union([
+  z
+    .object({
+      action: z.literal('recover-airtable'),
+      generation,
+      deployment: z.string().regex(/^[a-f0-9]{40}$/),
+      inspected: z.literal(true),
+    })
+    .strict(),
   z.object({ action: z.enum(['init', 'pause', 'resume', 'complete']), generation }).strict(),
   z
     .object({
@@ -71,6 +80,7 @@ async function verifyPair(env: Config, target: string) {
   const local = await identity(env, target);
   const expected = z.object({
     version: z.string().min(1),
+    checked: z.literal(target),
     release: z.literal(local.release),
     manifest: z.literal(local.manifest),
     database: z.literal(local.database),
@@ -81,6 +91,7 @@ async function verifyPair(env: Config, target: string) {
   });
   expected.parse(await peer.json());
   if (!local.paused) throw Error('Not paused');
+  if (target === 'recover-airtable') await verifyAirtableAccess(env, 'PAYMENTS');
 }
 
 async function control(request: Request, env: Config) {
@@ -96,24 +107,37 @@ async function control(request: Request, env: Config) {
   if (!parsed.success) return new Response(null, { status: 400 });
   const command = parsed.data;
   if (command.generation !== current.generation) return new Response(null, { status: 409 });
-  if (command.action === 'select' || command.action === 'resume' || command.action === 'complete') {
+  if (command.action === 'recover-airtable') {
+    if (
+      !current.paused ||
+      current.active ||
+      current.backend !== 'd1' ||
+      current.deployment !== command.deployment ||
+      command.deployment !== env.RENT_RELEASE
+    )
+      return new Response(null, { status: 409 });
+    await verifyPair(env, command.action);
+  } else if (command.action === 'select' || command.action === 'resume' || command.action === 'complete') {
     if (current.active || !current.paused) return new Response(null, { status: 409 });
     await verifyPair(env, command.action === 'select' ? command.backend : current.backend);
   }
-  return Response.json(await owner.command({ release: env.RENT_RELEASE, ...command }), { headers });
+  return Response.json(
+    await owner.command(command.action === 'resolve' ? command : { release: env.RENT_RELEASE, ...command }),
+    { headers },
+  );
 }
 
 async function dispatch(
   update: Update,
   env: Config,
   ticket: Status,
-  observeSave: Env['observeSave'],
+  trackStore: Env['trackStore'],
   started: number,
 ) {
   const { generation, backend, opened } = ticket;
   const rentalStore = backend === 'd1' ? () => createD1Store(env.RENT_DB, melbourneDateISO()) : undefined;
   const bot = createBot(
-    { ...env, generation, rentalStore, observeSave, SESSION_KV: sessionsFor(env.SESSION_KV, generation) },
+    { ...env, generation, rentalStore, trackStore, SESSION_KV: sessionsFor(env.SESSION_KV, generation) },
     started,
   );
   bot.api.config.use((prev, method, payload, signal) => {
@@ -160,11 +184,18 @@ export default {
       await admission(
         env,
         'bot',
-        (ticket, observe) => dispatch(update, env, ticket, observe, started),
+        (ticket, track) => dispatch(update, env, ticket, track, started),
         update.update_id,
-        async () => {
+        async (notice) => {
           const api = createBot(env).api;
-          const text = 'Staging is paused. This request was not processed. Start again after maintenance.';
+          const text = {
+            paused: 'Staging is paused. This request was not processed. Start again after maintenance.',
+            restart:
+              'This request could not be completed. Nothing was saved. Start again when available' +
+              (update.message?.text?.startsWith('/pay') ? ' with /pay.' : '.'),
+            inspect:
+              'The save may have completed. Check receipts and rental records before retrying. No automatic retry was made.',
+          }[notice];
           const chat = update.message?.chat ?? update.callback_query?.message?.chat;
           if (chat) await api.sendMessage(chat.id, text);
           else if (update.callback_query) await api.answerCallbackQuery(update.callback_query.id, { text });

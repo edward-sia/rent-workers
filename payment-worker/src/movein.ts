@@ -375,7 +375,6 @@ async function saveMoveIn(ctx: Context, env: Env, moveIn: MoveIn, plan: PlannedC
     monthlyRent: moveIn.monthlyRent, start: moveIn.startDate, dueDay: dueDayFor(moveIn.firstOption, moveIn.startDate),
     bills: plan, roomStatus: moveIn.keepStatus ? undefined : status, bond: moveIn.bond,
   });
-  env.observeSave?.(result);
   result.ids.forEach((id, i) => done.push(steps[i]!.receipt(id)));
   if (result.status !== 'committed') {
     const index = result.ids.length;

@@ -1,6 +1,7 @@
+import { createAirtableStore } from '@rent/database-airtable';
 import { env } from 'cloudflare:test';
 import { describe, expect, it, vi, afterEach } from 'vitest';
-import { admission, selector, type Staging } from '@rent/database/selection';
+import { admission, selector, type Staging, type TrackStore, type Control } from '@rent/database/selection';
 import staging from '../../src/staging';
 import { tagButton } from '../../src/session';
 import production from '../../src/index';
@@ -22,8 +23,10 @@ const config = {
 };
 const url = 'https://payment-bot-staging.demo.workers.dev';
 const coordinator = () => selector(config);
-const control = (action: string, generation: number, backend?: string) =>
-  coordinator().command({ action, generation, backend, release });
+const control = (action: Exclude<Control['action'], 'recover-airtable'>, generation: number, backend = '') =>
+  coordinator().command(
+    action === 'select' ? { action, generation, backend, release } : { action, generation, release },
+  );
 const begin = (id: number) => coordinator().command({ action: 'begin', role: 'bot', release, update: id });
 const status = () => coordinator().command({ action: 'status' });
 const finish = (token: string, uncertain = false) =>
@@ -95,8 +98,20 @@ describe('staging coordinator', () => {
   it('M07 blocks after a lost operation response until an operator inspects it', async () => {
     await open();
     await expect(
-      admission(config, 'billing', async () => {
-        throw Error('unconfirmed');
+      admission(config, 'billing', async (_, track) => {
+        const store = track({
+          ...createAirtableStore(config),
+          generateRent: async () => {
+            throw Error('unconfirmed');
+          },
+        });
+        await store.generateRent({
+          tenancyId: 'rec1',
+          tenancyLabel: 'Test',
+          period: '2027-01',
+          dueDate: '2027-01-01',
+          amountCents: 90000,
+        });
       }),
     ).rejects.toThrow();
     expect(await status()).toMatchObject({ active: 1, paused: true, uncertain: 1 });
@@ -197,7 +212,7 @@ it('M09 protects status and mutations, hides configuration and validates the Tel
 it('M07 reserves a paused pair for deployment and refuses a stale release', async () => {
   await open();
   const next = 'd'.repeat(40);
-  const reserve = { action: 'reserve', generation: 1, release: next };
+  const reserve = { action: 'reserve', generation: 1, release: next } as const;
   await expect(coordinator().command(reserve)).rejects.toThrow();
   await control('pause', 1);
   await coordinator().command(reserve);
@@ -216,7 +231,7 @@ it('T07 requires an exact paused claim to resolve an inspected operation', async
   await expect(
     coordinator().command({ action: 'resolve', generation: 1, token: 'not-the-ticket' }),
   ).rejects.toThrow();
-  await coordinator().command({ action: 'resolve', generation: 1, token: claim.token });
+  await coordinator().command({ action: 'resolve', generation: 1, token: claim.token! });
   expect(await status()).toMatchObject({ paused: true, active: 0 });
 });
 
@@ -239,7 +254,7 @@ it('M07 acknowledges duplicate deliveries and expires new input while paused wit
   expect((await staging.fetch(webhook(messageUpdate(11, '/pay')), config)).status).toBe(200);
   expect(messages[0].text).toMatch(/paused/i);
   expect(await status()).toMatchObject({ active: 1, paused: true });
-  await coordinator().command({ action: 'resolve', generation: 1, token: claim.token });
+  await coordinator().command({ action: 'resolve', generation: 1, token: claim.token! });
   await control('resume', 1);
   expect((await begin(11)).duplicate).toBe(true);
 });
@@ -270,7 +285,7 @@ it('M07 allows only an exact reservation replacement while paused and drained', 
   const broken = 'e'.repeat(40),
     fixed = 'd'.repeat(40);
   await coordinator().command({ action: 'reserve', generation: 1, release: broken });
-  const reserve = { action: 'reserve', generation: 1, release: fixed };
+  const reserve = { action: 'reserve', generation: 1, release: fixed } as const;
   await expect(coordinator().command(reserve)).rejects.toThrow();
   await expect(coordinator().command({ ...reserve, replace: release })).rejects.toThrow();
   await coordinator().command({ ...reserve, replace: broken });
@@ -280,4 +295,251 @@ it('M07 allows only an exact reservation replacement while paused and drained', 
   ).rejects.toThrow();
   await coordinator().command({ action: 'complete', generation: 1, release: fixed });
   expect(await status()).toMatchObject({ release: fixed, paused: true, active: 0 });
+});
+
+function freshMessage(id: number, text: string) {
+  const update = messageUpdate(id, text) as { message: { date: number } };
+  update.message.date = Math.floor(Date.now() / 1000) + 1;
+  return webhook(update);
+}
+
+function loseReply(action: string) {
+  const owner = coordinator();
+  let lost = false;
+  const command = async (input: Parameters<typeof owner.command>[0]) => {
+    const result = await owner.command(input);
+    if (!lost && input.action === action) {
+      lost = true;
+      throw Error('simulated response loss');
+    }
+    return result;
+  };
+  return {
+    ...config,
+    RENT_SELECTOR: {
+      idFromName: () => 1,
+      get: () => ({ command }),
+    } as unknown as Staging['RENT_SELECTOR'],
+  };
+}
+
+it('M07 a failed help reply cannot freeze billing or leave an uncertain save', async () => {
+  await open();
+  telegram().mockResolvedValueOnce(
+    Response.json({ ok: false, error_code: 403, description: 'unavailable' }, { status: 403 }),
+  );
+  expect((await staging.fetch(freshMessage(20, '/help'), config)).status).toBe(503);
+  expect(await status()).toMatchObject({ active: 0, uncertain: 0, paused: false });
+  const bill = await coordinator().command({ action: 'begin', role: 'billing', release });
+  await finish(bill.token!);
+});
+
+it('M07 a failed D1 preflight retries just the restart notice, even if notification fails', async () => {
+  await open();
+  await switchTo('d1');
+  const calls = telegram();
+  const deliver = () => staging.fetch(freshMessage(40, '/pay'), config);
+  expect((await deliver()).status).toBe(503);
+  expect(calls).not.toHaveBeenCalled();
+  calls.mockResolvedValueOnce(
+    Response.json({ ok: false, error_code: 403, description: 'unavailable' }, { status: 403 }),
+  );
+  expect((await deliver()).status).toBe(503);
+  expect((await deliver()).status).toBe(200);
+  expect(messages[0].text).toMatch(/nothing was saved/i);
+  expect(messages[0].text).toContain('/pay');
+  expect((await deliver()).status).toBe(200);
+  expect(calls).toHaveBeenCalledTimes(2);
+  expect(await status()).toMatchObject({ active: 0, paused: false, uncertain: 0 });
+});
+
+it('M07 a lost begin reply leaves a restart notice without a stuck claim', async () => {
+  await open();
+  telegram();
+  const broken = loseReply('begin');
+  expect((await staging.fetch(freshMessage(41, '/pay'), broken)).status).toBe(503);
+  expect((await staging.fetch(freshMessage(41, '/pay'), config)).status).toBe(200);
+  expect(messages[0]?.text).toMatch(/nothing was saved/i);
+  expect(await status()).toMatchObject({ active: 0, paused: false });
+});
+
+it('M07 losing the finish reply never dispatches a completed operation twice', async () => {
+  await open();
+  const run = vi.fn(async () => {});
+  await admission(loseReply('finish'), 'bot', run, 42).catch(() => {});
+  await admission(config, 'bot', run, 42);
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(await status()).toMatchObject({ active: 0, paused: false });
+});
+
+it.each([true, false])(
+  'T07 identifies and resolves only the uncertain claim, billing first %s',
+  async (billingFirst) => {
+    await open();
+    const billing = () => coordinator().command({ action: 'begin', role: 'billing', release });
+    const first = billingFirst ? await billing() : await begin(50);
+    const second = billingFirst ? await begin(50) : await billing();
+    const [job, payment] = billingFirst ? [first, second] : [second, first];
+    await finish(payment.token!, true);
+    const resolve = (token: string) => coordinator().command({ action: 'resolve', generation: 1, token });
+    expect(await status()).toMatchObject({
+      pending: expect.arrayContaining([
+        expect.objectContaining({
+          role: 'bot',
+          token: payment.token,
+          uncertain: true,
+          startedAt: expect.any(Number),
+        }),
+        expect.objectContaining({
+          role: 'billing',
+          token: job.token,
+          uncertain: false,
+          startedAt: expect.any(Number),
+        }),
+      ]),
+    });
+    await expect(resolve(job.token!)).rejects.toThrow();
+    await resolve(payment.token!);
+    expect(await status()).toMatchObject({ paused: true, active: 1, uncertain: 0 });
+    await expect(control('resume', 1)).rejects.toThrow();
+    await finish(job.token!);
+    await control('resume', 1);
+  },
+);
+
+it('T07 an operator cannot clear live billing while the pair is paused', async () => {
+  await open();
+  const job = await coordinator().command({ action: 'begin', role: 'billing', release });
+  await control('pause', 1);
+  await expect(
+    coordinator().command({ action: 'resolve', generation: 1, token: job.token! }),
+  ).rejects.toThrow();
+  await finish(job.token!);
+});
+
+it('M07 identifies an ambiguous payment before the write and retries only its notice', async () => {
+  await open();
+  const save = vi.fn(async () => {
+    await control('pause', 1);
+    const during = await status();
+    expect(during).toMatchObject({
+      pending: [expect.objectContaining({ operation: 'payment', uncertain: false })],
+    });
+    throw Error('lost receipt');
+  });
+  const run = async (_: unknown, track: TrackStore) => {
+    const store = track({ ...createAirtableStore(config), recordPayment: save });
+    await store.recordPayment({
+      operationId: 'op',
+      expected: 'review',
+      current: 'review',
+      chargeId: 'rec1',
+      amountCents: 101,
+      paidDate: '2026-12-08',
+      label: 'Synthetic',
+      method: 'Cash',
+      notes: '',
+    });
+  };
+  await expect(admission(config, 'bot', run, 60)).rejects.toThrow('lost receipt');
+  expect(await status()).toMatchObject({ paused: true, active: 1, uncertain: 1 });
+  telegram();
+  const deliver = () =>
+    staging.fetch(webhook(callbackUpdate(60, tagButton(1, 'confirm:yes:123456789abc'))), config);
+  expect((await deliver()).status).toBe(200);
+  expect(messages[0].text).toMatch(/check.*receipt/i);
+  expect(messages[0].text).not.toMatch(/nothing was saved/i);
+  expect((await deliver()).status).toBe(200);
+  expect(messages).toHaveLength(1);
+  expect(save).toHaveBeenCalledTimes(1);
+});
+
+it('M07 an unacknowledged write checkpoint stops the save before it starts', async () => {
+  await open();
+  const save = vi.fn(async () => ({ status: 'committed' as const, ids: ['rec1'], amounts: [] }));
+  await expect(
+    admission(
+      loseReply('writing'),
+      'bot',
+      async (_, track) => {
+        const store = track({ ...createAirtableStore(config), moveOut: save });
+        await store.moveOut({
+          operationId: 'op',
+          expected: 'review',
+          current: 'review',
+          tenancyId: 'rec1',
+          endDate: '2026-12-09',
+        });
+      },
+      61,
+    ),
+  ).rejects.toThrow('simulated response loss');
+  expect(save).not.toHaveBeenCalled();
+  expect(await status()).toMatchObject({ active: 0, paused: false });
+});
+
+it('M07 keeps an unknown billing write blocked even when a later bill succeeds', async () => {
+  await open();
+  const bill = {
+    tenancyId: 'rec1',
+    tenancyLabel: 'Test',
+    period: '2027-01',
+    dueDate: '2027-01-01',
+    amountCents: 90000,
+  };
+  await admission(config, 'billing', async (_, track) => {
+    const store = track({
+      ...createAirtableStore(config),
+      generateRents: async () => [
+        { status: 'unknown', error: Error('lost response'), ids: [], amounts: [] },
+        { status: 'committed', ids: ['rec2'], amounts: [] },
+      ],
+    });
+    await store.generateRents!([bill, { ...bill, tenancyId: 'rec2' }]);
+  });
+  expect(await status()).toMatchObject({
+    paused: true,
+    active: 1,
+    uncertain: 1,
+    pending: [expect.objectContaining({ operation: 'billing', role: 'billing', uncertain: true })],
+  });
+});
+
+it('M07 a billing read failure before a write releases the slot', async () => {
+  await open();
+  await expect(
+    admission(config, 'billing', async () => {
+      throw Error('read failed');
+    }),
+  ).rejects.toThrow('read failed');
+  expect(await status()).toMatchObject({ paused: false, active: 0, uncertain: 0 });
+});
+
+it('M07 a confirmed write followed by a delivery failure stays committed and is never replayed', async () => {
+  await open();
+  const save = vi.fn(async () => ({ status: 'committed' as const, ids: ['rec1'], amounts: [] }));
+  await expect(
+    admission(
+      config,
+      'bot',
+      async (_, track) => {
+        const store = track({ ...createAirtableStore(config), moveOut: save });
+        await store.moveOut({
+          operationId: 'op',
+          expected: 'review',
+          current: 'review',
+          tenancyId: 'rec1',
+          endDate: '2026-12-09',
+        });
+        throw Error('reply failed');
+      },
+      62,
+    ),
+  ).rejects.toThrow('reply failed');
+  expect(await status()).toMatchObject({ active: 0, uncertain: 0, paused: false });
+  telegram();
+  await staging.fetch(freshMessage(62, '/moveout'), config);
+  expect(messages[0].text).toMatch(/check/i);
+  expect(messages[0].text).not.toMatch(/nothing was saved/i);
+  expect(save).toHaveBeenCalledTimes(1);
 });

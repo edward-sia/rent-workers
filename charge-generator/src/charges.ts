@@ -1,9 +1,8 @@
 import { createAirtableStore } from '@rent/database-airtable';
-import { previewGeneration, type RentalStore, type SaveResult } from '@rent/database';
+import { previewGeneration, type RentalStore } from '@rent/database';
 import { notifyDiscord } from './discord';
 
 export interface ChargesEnv {
-  observeSave?: (result: SaveResult) => void;
   rentalStore?: () => RentalStore;
   RENT_CHANGES_TABLE_ID?: string;
   AIRTABLE_TOKEN: string;
@@ -40,7 +39,6 @@ export async function generateCharges(
     }
     const { tenancyId, dueDate } = item.bill;
     const result = outcomes ? outcomes[index++]! : await store.generateRent(item.bill);
-    env.observeSave?.(result);
     if (result.status === 'committed') {
       created.push(`tenancy ${tenancyId} → charge ${result.ids[0]} due ${dueDate}`);
     } else {

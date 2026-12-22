@@ -1,30 +1,44 @@
+import type { RentalStore } from './store';
 import type { SaveResult } from './types';
 
 export type Backend = 'airtable' | 'd1';
-type Role = 'bot' | 'billing';
-export type Command = {
-  action: string;
-  generation?: number;
-  backend?: string;
-  release?: string;
-  role?: Role;
-  update?: number;
-  token?: string;
-  uncertain?: boolean;
-  dataset?: string;
-  replace?: string;
-  notifyWhenPaused?: boolean;
-};
+export type Role = 'bot' | 'billing';
+export type Notice = 'paused' | 'restart' | 'inspect';
+export type Operation = 'payment' | 'move-in' | 'move-out' | 'property' | 'room' | 'rent change' | 'billing';
+export type TrackStore = (store: RentalStore) => RentalStore;
+export type Control = { generation: number; release: string } & (
+  | { action: 'init' | 'pause' | 'resume' | 'complete' }
+  | { action: 'select'; backend: string }
+  | { action: 'reserve'; replace?: string }
+  | { action: 'recover-airtable'; deployment: string; inspected: true }
+);
+export type Command = (
+  | Control
+  | { action: 'status' }
+  | {
+      action: 'begin';
+      role: Role;
+      release: string;
+      update?: number;
+      token?: string;
+      notifyWhenPaused?: boolean;
+    }
+  | { action: 'writing'; token: string; operation: Operation }
+  | { action: 'finish'; token: string; uncertain?: boolean; notice?: Notice }
+  | { action: 'notified'; update: number }
+  | { action: 'resolve'; generation: number; token: string; inspected?: boolean }
+) & { dataset?: string };
 export type Status = {
   backend: Backend;
   generation: number;
   paused: boolean;
   release: string;
   opened: number;
+  deployment?: string;
   active: number;
   uncertain: number;
   duplicate?: boolean;
-  declined?: boolean;
+  notice?: Notice;
   token?: string;
 };
 export interface Staging {
@@ -81,23 +95,50 @@ export async function verifyDataset(env: Staging) {
     throw Error('Unverified dataset');
 }
 
+function monitoredStore(
+  store: RentalStore,
+  write: <T extends SaveResult | SaveResult[]>(operation: Operation, save: () => Promise<T>) => Promise<T>,
+): RentalStore {
+  return {
+    ...store,
+    recordPayment: (input) => write('payment', () => store.recordPayment(input)),
+    moveIn: (input) => write('move-in', () => store.moveIn(input)),
+    moveOut: (input) => write('move-out', () => store.moveOut(input)),
+    saveProperty: (input) => write('property', () => store.saveProperty(input)),
+    saveRoom: (input) => write('room', () => store.saveRoom(input)),
+    applyRentDecision: (input) => write('rent change', () => store.applyRentDecision(input)),
+    generateRent: (input) => write('billing', () => store.generateRent(input)),
+    generateRents:
+      store.generateRents &&
+      ((bills) => (bills.length ? write('billing', () => store.generateRents!(bills)) : Promise.resolve([]))),
+  };
+}
+
 export async function admission<T>(
   env: Staging,
   role: Role,
-  run: (ticket: Status, observe: (result: SaveResult) => void) => Promise<T>,
+  run: (ticket: Status, track: TrackStore) => Promise<T>,
   update?: number,
-  notifyPaused?: () => Promise<void>,
+  notify?: (notice: Notice) => Promise<void>,
 ) {
   const owner = selector(env);
-  const ticket = await owner.command({
-    action: 'begin',
-    role,
-    release: env.RENT_RELEASE,
-    update,
-    notifyWhenPaused: !!notifyPaused,
-  });
-  if (ticket.declined && notifyPaused) {
-    await notifyPaused();
+  const requestId = crypto.randomUUID();
+  let ticket: Status;
+  try {
+    ticket = await owner.command({
+      action: 'begin',
+      role,
+      release: env.RENT_RELEASE,
+      update,
+      token: requestId,
+      notifyWhenPaused: !!notify,
+    });
+  } catch (error) {
+    await owner.command({ action: 'finish', token: requestId, notice: 'restart' }).catch(() => undefined);
+    throw error;
+  }
+  if (ticket.notice && notify && update !== undefined) {
+    await notify(ticket.notice);
     await owner.command({ action: 'notified', update });
     return;
   }
@@ -112,18 +153,35 @@ export async function admission<T>(
     ticket.release !== env.RENT_RELEASE
   )
     throw Error('Invalid admission');
+
+  let started = false;
   let uncertain = false;
-  let completed = false;
+  let notice: Notice | undefined;
+  const track: TrackStore = (store) =>
+    monitoredStore(store, async (operation, save) => {
+      if (!started) await owner.command({ action: 'writing', token, operation });
+      started = true;
+      try {
+        const result = await save();
+        const outcomes: SaveResult[] = Array.isArray(result) ? result : [result];
+        uncertain ||= outcomes.some(
+          (item) => item.status === 'unknown' || (item.status === 'partial' && item.uncertain),
+        );
+        return result;
+      } catch (error) {
+        uncertain = true;
+        throw error;
+      }
+    });
   try {
     if (backend === 'd1') await verifyDataset(env);
-    const result = await run(ticket, (outcome) => {
-      if (outcome.status === 'unknown' || (outcome.status === 'partial' && outcome.uncertain))
-        uncertain = true;
-    });
-    completed = true;
-    return result;
+    return await run(ticket, track);
+  } catch (error) {
+    notice = started ? 'inspect' : 'restart';
+    throw error;
   } finally {
-    await owner.command({ action: 'finish', token, uncertain: uncertain || !completed });
+    const finish = { action: 'finish', token, uncertain, notice } as const;
+    await owner.command(finish).catch(() => owner.command(finish));
   }
 }
 

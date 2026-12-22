@@ -22,6 +22,7 @@ export function storeFor(ctx: Context, env: Env): RentalStore {
   let store = stores.get(ctx);
   if (!store) {
     store = env.rentalStore ? env.rentalStore() : createAirtableStore(env, airtableFor(env), before => airtableFor(env, before));
+    if (env.trackStore) store = env.trackStore(store);
     stores.set(ctx, store);
   }
   return store;

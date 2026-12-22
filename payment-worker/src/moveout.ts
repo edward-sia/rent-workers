@@ -217,7 +217,6 @@ async function saveMoveOut(ctx: Context, env: Env, session: WizardSession, curre
     operationId: session.opId!, expected: session.roomReview ?? endDate, current: currentReview ?? endDate,
     tenancyId, endDate, room: updateRoom ? { id: session.roomId!, status: next } : undefined,
   });
-  env.observeSave?.(result);
   if (result.status !== 'committed' && result.status !== 'partial') {
     const e = result.error;
     logFailure('update Tenancies', e);

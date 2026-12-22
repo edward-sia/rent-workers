@@ -482,7 +482,7 @@ async function confirm(ctx: Context, env: Env, session: WizardSession, s: Portfo
   if (!(await claimSave(ctx, env, session.opId, 'portfolio', savingMessage(env)))) return;
   await setSession(ctx.from!.id, { ...session, step: 'saving' }, env.SESSION_KV);
   const savedAt = Date.now();
-  const result = await writeReviewed(review, { operationId: session.opId, expected: s.review, current }, data.local, env.observeSave);
+  const result = await writeReviewed(review, { operationId: session.opId, expected: s.review, current }, data.local);
   // KV limits writes to the same key. Space the receipt or cleanup after saving.
   const wait = 1050 - (Date.now() - savedAt);
   if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));

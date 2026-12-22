@@ -1,5 +1,5 @@
 import type { SessionStore } from './session';
-import type { RentalStore, SaveResult } from '@rent/database';
+import type { RentalStore } from '@rent/database';
 import type { FirstPaymentOption, PlannedCharge } from '@rent/tenancy';
 import type { PortfolioState } from './portfolio-view';
 import type { ConfirmLock } from './confirm-lock';
@@ -7,7 +7,7 @@ import type { ConfirmLock } from './confirm-lock';
 // ── Cloudflare Worker env bindings ───────────────────────
 export interface Env {
   generation?: number;
-  observeSave?: (result: SaveResult) => void;
+  trackStore?: (store: RentalStore) => RentalStore;
   rentalStore?: () => RentalStore;
   PORTFOLIO_ENABLED?: string;
   PROPERTIES_TABLE_ID?: string;

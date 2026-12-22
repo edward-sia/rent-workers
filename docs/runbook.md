@@ -134,9 +134,21 @@ Use HTTPS on the approved staging host. Send the dedicated control token as a Be
 
 Use the actual generation from GET at each step. After first activation the initial state is paused on A at generation 1. Resume A before the first trial. A switch never registers a webhook. During a pause, the bot acknowledges duplicates and tells the operator to restart new requests after maintenance. It touches no rental data. Failed notices can retry delivery without running the original command. Earlier buttons, old typed replies and repeated update IDs cannot initiate a save on another store.
 
-If a control response is missing, inspect state before acting. A failed operation may leave an active ticket or pause the pair automatically. Verify the invocation has ended and reconcile its records on the original store. Only after inspection, resolve that specific ticket with `{"action":"resolve","generation":2,"token":"<pending-ticket>","inspected":true}`. Resolution never replays a save or reopens admissions. Check for a payment manually before retrying.
+### Inspect an interrupted operation
 
-If queued input, a missing resource or a version mismatch prevents verification, leave the pair paused. Preserve updates and investigate with the operator. Never drop the queue, force the other store or clear another session.
+If a response is lost, read status before acting. A failed read or Telegram help reply releases its slot. If a request failed before a write, redelivery sends a restart notice. If delivery failed after a write started, redelivery asks the user to check the records. Neither path repeats a financial operation.
+
+When paused, each pending entry identifies its role, operation, start time (`startedAt` in Unix milliseconds), private token and uncertainty flag. Leave running jobs alone. The selector rejects attempts to resolve them. If a job appears stuck, keep traffic paused and investigate. Elapsed time alone cannot establish whether a write finished.
+
+For an uncertain entry, inspect receipts, bills or other affected records in the original store. Confirm the invocation ended. Only then POST `{"action":"resolve","generation":2,"token":"<inspected-ticket>","inspected":true}` using the actual generation and that entry's token. Recheck every remaining entry. Resolution does not reopen traffic.
+
+### Recover to Airtable during a reserved deployment
+
+Use this only when the deployment has stopped, both Workers serve the reserved revision and D1 cannot be verified. Keep the pair paused. Verify that there are no active or uncertain entries, pending Telegram updates or concurrent deployments. Account for D1-only writes before allowing any retries. If the releases differ, first repair the pair through the [deployment workflow](staging-cicd.md#deployment-flow).
+
+With explicit operator approval, POST `{"action":"recover-airtable","generation":4,"deployment":"<reserved-revision>","inspected":true}` to the protected bot endpoint. Use the values from the current status. Both Workers must agree on the release, selector, dataset and generation. Each checks staging Airtable read access using a query that returns no records. These checks do not prove write access or reconcile data.
+
+Success clears the reservation, selects Airtable and advances the generation, invalidating all previous buttons and sessions. Traffic stays paused. Verify both identities and the new generation before a separate resume. D1 records remain untouched. If a check fails, inspect the current state and preserve the queue.
 
 ## Staging deploy failed
 

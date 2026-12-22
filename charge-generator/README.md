@@ -176,7 +176,7 @@ Discord summaries and Cloudflare logs are intentionally minimized. They include 
 
 ## Testing
 
-During a [staging trial](../docs/runbook.md#staging-database-switch), the manual and scheduled handlers in [staging.ts](src/staging.ts) share one billing slot. Keep the entire operation inside the admission, including Discord and scheduled `waitUntil` work. Preserve the legacy C03 expected failure and manual-run precaution outside trials.
+During a [staging trial](../docs/runbook.md#staging-database-switch), the manual and scheduled handlers in [staging.ts](src/staging.ts) share one billing slot. Keep Discord and scheduled `waitUntil` work inside that slot. A failed read releases it. An uncertain bill blocks switching until inspected, even if later bills succeed. Preserve the legacy C03 expected failure and manual-run precaution outside trials.
 
 `billing-race.test.ts` exercises overlapping cron and manual runs plus sequential retries after a failed Discord notification. See the [offline regression matrix](../docs/regression-coverage.md).
 

@@ -84,6 +84,8 @@ it('T01–T03 T06 T09 T10 M07 M09 switches two built Workers, drains the queue a
       expect(bundle(path, folder, 'airtable')).not.toContain('staging-rent');
       return bundle(path, folder, 'staging');
     });
+    let denyProbe = false;
+    let probes = 0;
     const common = {
       modules: true,
       compatibilityDate: '2026-04-26',
@@ -120,6 +122,10 @@ it('T01–T03 T06 T09 T10 M07 M09 switches two built Workers, drains the queue a
           )?.[0] as keyof typeof api.rows;
           if (request.method === 'GET') {
             airReads++;
+            if (url.searchParams.get('filterByFormula') === 'FALSE()') {
+              probes++;
+              return denyProbe ? new Reply(null, { status: 403 }) : Reply.json({ records: [] });
+            }
             const forJanuary = url.searchParams.get('filterByFormula')?.includes('2027-01');
             return Reply.json({ records: name === 'Charges' && forJanuary ? [] : api.rows[name] });
           }
@@ -281,6 +287,48 @@ it('T01–T03 T06 T09 T10 M07 M09 switches two built Workers, drains the queue a
       active: 0,
       paused: false,
     });
+    await change('pause', 3);
+    await change('select', 3, 'd1');
+    await change('resume', 4);
+    await send('/pay');
+    const oldButton = button('tenancy:recLease1');
+    await change('pause', 4);
+    expect((await control({ action: 'reserve', generation: 4, release })).ok).toBe(true);
+    const unavailable = (await mf.getD1Database('RENT_DB', owner)) as unknown as D1Database;
+    await unavailable.prepare('UPDATE rehearsal SET sealed=0').run();
+    expect((await control({ action: 'complete', generation: 4 })).ok).toBe(false);
+    const recovery = { action: 'recover-airtable', generation: 4, deployment: release, inspected: true };
+    for (const invalid of [{ generation: 3 }, { deployment: 'e'.repeat(40) }, { inspected: false }])
+      expect((await control({ ...recovery, ...invalid })).ok).toBe(false);
+    pending = 1;
+    expect((await control(recovery)).ok).toBe(false);
+    await send('/help');
+    await mf.setOptions(options('e'.repeat(40)));
+    expect((await control(recovery)).ok).toBe(false);
+    await mf.setOptions(options(release));
+    denyProbe = true;
+    expect((await control(recovery)).ok).toBe(false);
+    expect(await (await control()).json()).toMatchObject({
+      paused: true,
+      generation: 4,
+      backend: 'd1',
+      deployment: release,
+    });
+    denyProbe = false;
+    probes = 0;
+    const recovered = await control(recovery);
+    expect(recovered.status).toBe(200);
+    expect(await recovered.json()).toMatchObject({
+      paused: true,
+      generation: 5,
+      backend: 'airtable',
+      active: 0,
+    });
+    expect(probes).toBeGreaterThanOrEqual(2);
+    expect((await control(recovery)).ok).toBe(false);
+    await change('resume', 5);
+    expect((await send(oldButton, true)).text).toMatch(/expired/i);
+    expect(await counts()).toEqual({ paid: 5, bills: 18 });
   } finally {
     await mf?.dispose();
     rmSync(folder, { recursive: true, force: true });
