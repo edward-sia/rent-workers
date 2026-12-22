@@ -208,9 +208,16 @@ it.each([
   async (readMs, deliveryMs, fail) => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => {});
     const prepare = db.prepare.bind(db);
+    const get = config.RENT_SELECTOR.get.bind(config.RENT_SELECTOR);
     vi.spyOn(db, 'prepare').mockImplementationOnce((query) => {
       vi.setSystemTime(Date.now() + readMs);
-      if (fail) throw Error('private database detail');
+      if (fail) {
+        vi.spyOn(config.RENT_SELECTOR, 'get').mockImplementationOnce((id) => {
+          vi.setSystemTime(Date.now() + 800);
+          return get(id);
+        });
+        throw Error('private database detail');
+      }
       return prepare(query);
     });
     vi.stubGlobal('fetch', async () => {
