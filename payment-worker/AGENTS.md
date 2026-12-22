@@ -23,7 +23,7 @@ Keep financial tests on synthetic records. Compare posted amounts with the actua
 - `/reminder` is read-only and shows overdue plus next-14-day outstanding charges.
 - Retry a slow Airtable page through the shared client. Retrying the whole reminder can repeat Telegram messages.
 - Keep `reminder_airtable_timeout` warnings limited to the fixed event and table names, page and attempt numbers, and whether headers arrived.
-- Keep `reminder_slow` scoped to one command. Log only its outcome, durations and retry counts. Include failed sends and fallback replies in Telegram time.
+- Keep `reminder_slow` scoped to one command. Log only its outcome, durations and retry counts. Include failed sends and fallback replies in Telegram time. Count the D1 trial’s combined verification and read once as `d1ReadMs`, including on failure. Exclude selector cleanup.
 - Route business operations through `@rent/database`. Keep formulas, filters and write sequences in `@rent/database-airtable`. The Worker owns review, confirmation, recovery wording and record links.
 - Keep linked-record filtering in the Airtable adapter when matching Charges to Tenancies.
 - `/reminder` must remain charge-level: a tenant can have multiple overdue months and can appear in both reminder sections.

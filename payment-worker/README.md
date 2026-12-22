@@ -54,7 +54,7 @@ The bot also supports a read-only `/reminder` command that lists overdue charges
 
 If a page of Tenancies or Charges times out, the same command retries that page up to twice before reporting failure. Each attempt has four seconds to receive the full page.
 
-The Worker logs each expired attempt as `reminder_airtable_timeout`. Commands taking at least four seconds also emit one `reminder_slow` record with both table durations, retry counts, and time awaiting Telegram. See the [runbook](../docs/runbook.md#reminder-fails-to-load) for examples.
+The Worker logs each expired attempt as `reminder_airtable_timeout`. Reminders taking at least four seconds emit one `reminder_slow` record with total and Telegram time. Airtable reports both table durations and retries. The D1 trial reports the combined read as `d1ReadMs`. See the [runbook](../docs/runbook.md#reminder-fails-to-load) for examples.
 
 The bot also has two flows for tenant changes. `/movein` creates a tenancy and `/moveout` ends one. Both are described below.
 
@@ -314,7 +314,7 @@ npm run build
 
 ## Testing
 
-The D1 trial combines dataset verification with the first read for `/reminder`, the `/pay` tenant picker, charge selection and the private `/portfolio` home screen. [Offline tests](../docs/rental-parity.md#verified-reads) check bot output and statement counts.
+The D1 trial combines dataset verification with the first read for `/reminder`, the `/pay` tenant picker, charge selection and the private `/portfolio` home screen. [Offline tests](../docs/rental-parity.md#verified-reads) cover plain commands, commands addressed to this bot and rejected requests.
 
 Staging trials use [staging.ts](src/staging.ts) and one SQLite-backed [selector](src/staging-selector.ts). Verify the webhook secret and user before admission. Scope sessions, callbacks and confirmation claims to the generation. Use the monitored store for every save. Redelivery after [confirmed termination](../docs/runbook.md#inspect-an-interrupted-operation) retries only a restart or inspection notice. Keep the invocation reference out of status and the private ticket out of logs. Keep `ConfirmLock` and the existing KV namespace. See the [switch procedure](../docs/runbook.md#staging-database-switch).
 

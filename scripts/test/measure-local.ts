@@ -261,15 +261,15 @@ export async function measureLocal() {
         async () => {
           switch (sample.path) {
             case 'reminder':
-              return initialReads.reminder();
+              return { queries: initialReads.reminder() };
             case 'tenants':
-              return initialReads.tenants(day);
+              return { queries: initialReads.tenants(day) };
             case 'charge':
-              return initialReads.charge(bill);
+              return { queries: initialReads.charge(bill) };
             case 'portfolio':
-              return initialReads.portfolio();
+              return { queries: initialReads.portfolio() };
             default:
-              return [];
+              return { queries: [] };
           }
         },
       );

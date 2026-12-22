@@ -34,7 +34,9 @@ The [local runner](../scripts/test/measure-local.ts) exercises the rental adapte
 
 The D1 trial reads the revision and requested rows in one SQL statement. Each result depends on a matching manifest, sealed import, both schema versions and the installed schema. A valid empty result still carries its revision. The adapter consumes each result once for the matching query and parameters. Later requests load fresh records. Saves retain the revision check.
 
-Run `npm test -- verified-reads local-performance`. The bot tests cover the reminder, payment tenant picker, charge tap and private portfolio home. The paired workload requires one D1 query and zero rental writes for each of 120 D1 read samples. Selector, session and message operations are separate. The test establishes no hosted latency claim.
+Run `npm test -- verified-reads local-performance`. The bot tests cover the reminder, payment tenant picker, charge tap and private portfolio home. Commands addressed to this bot use the same query as plain commands. An unfinished portfolio edit blocks the payment picker, and an active payment picker blocks opening the portfolio. Both rejections verify the dataset without fetching rental rows or changing the session.
+
+The paired workload requires one D1 query and zero rental writes for each of 120 D1 read samples. Selector, session and message operations are separate. The test establishes no hosted latency claim.
 
 ## Protected staging evidence
 

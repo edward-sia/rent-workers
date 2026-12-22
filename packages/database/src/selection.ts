@@ -112,6 +112,7 @@ export function selector(env: Staging) {
 }
 
 export type DatasetRead = { sql: string; columns: string; argument?: string };
+type ReadPlan = { queries: DatasetRead[]; onComplete?: (success: boolean) => void };
 export type VerifiedReads = {
   revision: number;
   results: { sql: string; argument?: string; rows: unknown[] }[];
@@ -182,7 +183,7 @@ export async function admission<T>(
   run: (ticket: Status, track: TrackStore, verified?: VerifiedReads) => Promise<T>,
   update?: number,
   notify?: (notice: Notice) => Promise<void>,
-  reads?: (ticket: Status) => Promise<DatasetRead[]>,
+  reads?: (ticket: Status) => Promise<ReadPlan>,
 ) {
   const owner = selector(env);
   const requestId = crypto.randomUUID();
@@ -240,7 +241,15 @@ export async function admission<T>(
       }
     });
   try {
-    const verified = backend === 'd1' ? await verifyDataset(env, await reads?.(ticket)) : undefined;
+    let verified: VerifiedReads | undefined;
+    if (backend === 'd1') {
+      const plan = await reads?.(ticket);
+      try {
+        verified = await verifyDataset(env, plan?.queries);
+      } finally {
+        plan?.onComplete?.(verified !== undefined);
+      }
+    }
     return await run(ticket, track, verified);
   } catch (error) {
     notice = started ? 'inspect' : 'restart';

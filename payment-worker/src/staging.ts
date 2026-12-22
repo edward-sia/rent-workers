@@ -14,7 +14,9 @@ import {
 import type { Update } from 'grammy/types';
 import { z } from 'zod';
 import { requireWebhookSecret } from './auth';
-import { createBot } from './bot';
+import { BOT_INFO, createBot } from './bot';
+import { portfolioEntry } from './portfolio';
+import { ReminderTiming } from './reminder-timing';
 import { melbourneDateISO } from './format';
 import { getSession, sessionsFor, type SessionStore, buttonPrefix, tagButton } from './session';
 import type { Env } from './types';
@@ -170,15 +172,16 @@ function sessionPreview(kv: SessionStore) {
   return { preview, consume };
 }
 
-async function firstReads(update: Update, env: Config, { generation, opened }: Status) {
-  if (update.message && expiredMessage(update.message, opened)) return [];
+function commandForBot(message: Update['message']) {
+  const entity = message?.entities?.find((e) => e.type === 'bot_command' && e.offset === 0);
+  if (!entity) return;
+  const match = message?.text?.slice(0, entity.length).match(/^(\/\w+)(?:@(\w+))?$/);
+  if (match?.[2] && match[2].toLowerCase() !== BOT_INFO.username.toLowerCase()) return;
+  return match?.[1];
+}
+
+async function firstReads(update: Update, env: Config, generation: number, command?: string) {
   const { message, callback_query: callback } = update;
-  const entity = message?.entities?.[0];
-  const command =
-    entity?.type === 'bot_command' && entity.offset === 0
-      ? message?.text?.slice(0, entity.length)
-      : undefined;
-  if (command === '/reminder') return initialReads.reminder();
   const prefix = buttonPrefix(generation) + 'charge:';
   const charge = callback?.data?.startsWith(prefix) ? callback.data.slice(prefix.length) : undefined;
   if (!charge && command !== '/pay' && command !== '/portfolio') return [];
@@ -191,11 +194,15 @@ async function firstReads(update: Update, env: Config, { generation, opened }: S
     return [];
   if (charge)
     return session.flow === 'pay' && session.step === 'select_charge' ? initialReads.charge(charge) : [];
-  if (command === '/pay') return initialReads.tenants(melbourneDateISO());
+  const entry = portfolioEntry(session);
+  if (command === '/pay') {
+    if (session.flow === 'portfolio' && entry !== 'home') return [];
+    return initialReads.tenants(melbourneDateISO());
+  }
   return env.PORTFOLIO_ENABLED === 'true' &&
     message?.chat.type === 'private' &&
     message.chat.id === message.from?.id &&
-    (session.step === 'idle' || session.flow === 'portfolio')
+    entry === 'home'
     ? initialReads.portfolio()
     : [];
 }
@@ -207,6 +214,7 @@ async function dispatch(
   trackStore: Env['trackStore'],
   started: number,
   verified?: VerifiedReads,
+  reminder?: ReminderTiming,
 ) {
   const { generation, backend, opened } = ticket;
   const rentalStore =
@@ -214,6 +222,7 @@ async function dispatch(
   const bot = createBot(
     { ...env, generation, rentalStore, trackStore, SESSION_KV: sessionsFor(env.SESSION_KV, generation) },
     started,
+    reminder,
   );
   bot.api.config.use((prev, method, payload, signal) => {
     const keyboard = 'reply_markup' in payload && payload.reply_markup;
@@ -253,11 +262,12 @@ export default {
       const actor = update.callback_query?.from ?? update.message?.from;
       if (!actor || String(actor.id) !== env.AUTHORIZED_USER_ID) return new Response('OK');
       const { preview, consume } = sessionPreview(env.SESSION_KV);
+      let reminder: ReminderTiming | undefined;
       await admission(
         env,
         'bot',
         (ticket, track, verified) =>
-          dispatch(update, { ...env, SESSION_KV: consume }, ticket, track, started, verified),
+          dispatch(update, { ...env, SESSION_KV: consume }, ticket, track, started, verified, reminder),
         update.update_id,
         async (notice) => {
           const api = createBot(env).api;
@@ -273,7 +283,19 @@ export default {
           if (chat) await api.sendMessage(chat.id, text);
           else if (update.callback_query) await api.answerCallbackQuery(update.callback_query.id, { text });
         },
-        (ticket) => firstReads(update, { ...env, SESSION_KV: preview }, ticket),
+        async ({ generation, opened }) => {
+          if (update.message && expiredMessage(update.message, opened)) return { queries: [] };
+          const command = commandForBot(update.message);
+          if (command === '/reminder') {
+            reminder = new ReminderTiming();
+            return {
+              queries: initialReads.reminder(),
+              onComplete: (success) => reminder?.finishD1Read(success),
+            };
+          }
+          const queries = await firstReads(update, { ...env, SESSION_KV: preview }, generation, command);
+          return { queries };
+        },
       );
       return new Response('OK');
     } catch {
