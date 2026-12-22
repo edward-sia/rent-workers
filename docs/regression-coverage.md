@@ -18,6 +18,10 @@ For the new Worker cases run `npm test -- billing-race financial-parity history-
 
 C03 is a deferred defect. CI runs the overlap scenario and prints a warning. Only its single-bill assertion uses Vitest `it.fails`. Setup, routing, bill contents and sequential reruns remain regular checks. An unexpected pass requires removing the marker and verifying the fix. [Check completion before manual generation](runbook.md#charge-generator-did-not-run-on-the-15th). For F06 the bot displays zero outstanding on a $901 payment against $900 and transmits $901. The simulated subtraction yields −$1. Confirm the live rollup and credit policy separately. Check records before retrying an uncertain write.
 
+## Matched database checks
+
+The [paired tests](rental-parity.md) reuse the original journeys and financial cases with disposable D1 storage. The original evidence below remains the Airtable baseline. Keep HTTP retries, formulas and provider-specific error behavior in their own suites.
+
 ## Forty regression scenarios
 
 New tests carry the IDs below. E numbers refer to unchanged baseline tests. W01–W14 are E310–E323 in [walkthrough order](runbook.md#automated-portfolio-walkthrough). W12–W14 each run generation twice.

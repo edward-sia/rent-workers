@@ -1,4 +1,6 @@
-import type { localRental } from './local-rental';
+import { matches } from '../../../packages/database/test/fixture-filter';
+import { localRental } from './local-rental';
+import type { Capture } from './parity';
 import { expect, vi } from 'vitest';
 import worker from '../../src/index';
 import {
@@ -31,59 +33,64 @@ type TelegramMessage = {
   reply_markup?: string | { inline_keyboard: Button[][] };
 };
 
-// Only model the Airtable formulas used in these journeys. Unknown filters fail the test.
-function matches(f: Fields, formula: string, id: string) {
-  const active = !f['End Date'] || String(f['End Date']) > today;
-  if (!formula) return true;
-  if (formula.startsWith('RECORD_ID() = ')) return formula === 'RECORD_ID() = "' + id + '"';
-  if (formula.startsWith('{Name} = ')) return formula === '{Name} = ' + JSON.stringify(f.Name);
-  if (formula === 'NOT({Status} = "Paid")') return f.Status !== 'Paid';
-  if (formula === 'OR({End Date} = BLANK(), IS_AFTER({End Date}, TODAY()), {Balance} > 0)')
-    return active || Number(f.Balance) > 0;
-  if (formula === 'OR({End Date} = BLANK(), IS_AFTER({End Date}, TODAY()))') return active;
-  if (formula === 'OR(NOT({Status} = "Paid"), IS_AFTER({Due Date}, "' + today + '"))')
-    return f.Status !== 'Paid' || String(f['Due Date']) > today;
-  throw new Error('Unsupported walkthrough filter ' + formula);
-}
-
 // Remove artificial Airtable/KV spacing only for functional journeys. Timing tests keep their own clocks.
 export function useWalkthroughClock() {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(today + 'T01:00:00Z') });
   const timer = globalThis.setTimeout;
   vi.stubGlobal('setTimeout', (fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) =>
-    timer(fn, ms === 210 || ms === 1050 ? 0 : ms, ...args));
+    timer(fn, ms === 210 || ms === 1050 ? 0 : ms, ...args),
+  );
 }
 
-export function walkthrough(local?: Awaited<ReturnType<typeof localRental>>) {
+export function walkthrough(source?: Awaited<ReturnType<typeof localRental>> | 'd1', capture?: Capture) {
+  let local = source === 'd1' ? undefined : source;
   const env = {
     ...testEnv,
-    ...(local ? { rentalStore: local.create } : {}),
+    ...(source ? { rentalStore: () => local!.create() } : {}),
     PORTFOLIO_ENABLED: 'true',
-    PROPERTIES_TABLE_ID: local ? undefined : PROPERTIES,
-    RENT_CHANGES_TABLE_ID: local ? undefined : CHANGES,
+    PROPERTIES_TABLE_ID: source ? undefined : PROPERTIES,
+    RENT_CHANGES_TABLE_ID: source ? undefined : CHANGES,
     RUN_TOKEN: 'test-only',
     DISCORD_WEBHOOK_URL: discord + '/summary',
   };
   const tables = local?.tables ?? startingRecords();
   const writes: string[] = [];
   const errors: string[] = [];
+  const deliveries: unknown[] = [];
+  let previousWrites = 0;
+  function checkpoint(input: string) {
+    capture?.(
+      { input, records: tables, writes: writes.slice(previousWrites), deliveries: deliveries.splice(0) },
+      original,
+    );
+    previousWrites = writes.length;
+  }
   let lastUpdate: object | undefined;
+  let rejectRoom = false;
   let lostResponseTable: string | undefined;
   let summaries = 0;
   let sequence = 100;
   let screen: { id: number; text: string; buttons: Button[] } = { id: 0, text: '', buttons: [] };
   const linked = (table: string, field: string, id: string) =>
-    tables[table]!.filter(r => Array.isArray(r.fields[field]) && r.fields[field].includes(id));
+    tables[table]!.filter((r) => Array.isArray(r.fields[field]) && r.fields[field].includes(id));
 
   // Derive balances independently from actual links and amounts sent by the bot.
   function recalculate() {
-    for (const p of tables[PROPERTIES]!) p.fields.Rooms = linked(ROOMS, 'Property', p.id).map(r => r.id);
+    for (const p of tables[PROPERTIES]!) p.fields.Rooms = linked(ROOMS, 'Property', p.id).map((r) => r.id);
+    const byBill = new Map<string, Row[]>();
+    for (const receipt of tables[PAYMENTS]!) {
+      for (const id of receipt.fields.Charge as string[]) {
+        const receipts = byBill.get(id) ?? [];
+        receipts.push(receipt);
+        byBill.set(id, receipts);
+      }
+    }
     for (const bill of tables[CHARGES]!) {
-      const payments = linked(PAYMENTS, 'Charge', bill.id);
+      const payments = byBill.get(bill.id) ?? [];
       const paid = payments.reduce((sum, r) => sum + Number(r.fields.Amount), 0);
       const balance = Number(bill.fields.Amount) - paid;
       Object.assign(bill.fields, {
-        Payments: payments.map(r => r.id),
+        Payments: payments.map((r) => r.id),
         'Amount Paid': paid,
         Balance: balance,
         Status:
@@ -94,18 +101,22 @@ export function walkthrough(local?: Awaited<ReturnType<typeof localRental>>) {
               : paid
                 ? 'Partial'
                 : 'Due',
-        'Rent Changes': linked(CHANGES, 'Charge', bill.id).map(r => r.id),
+        'Rent Changes': linked(CHANGES, 'Charge', bill.id).map((r) => r.id),
       });
     }
     for (const lease of tables[TENANCIES]!) {
       const bills = linked(CHARGES, 'Tenancy', lease.id);
-      lease.fields.Charges = bills.map(r => r.id);
+      lease.fields.Charges = bills.map((r) => r.id);
       lease.fields.Balance = bills.reduce((sum, r) => sum + Number(r.fields.Balance), 0);
-      lease.fields['Rent Changes'] = linked(CHANGES, 'Tenancy', lease.id).map(r => r.id);
+      lease.fields['Rent Changes'] = linked(CHANGES, 'Tenancy', lease.id).map((r) => r.id);
     }
   }
-  if (!local) recalculate();
-  const original = structuredClone(tables);
+  if (!local) {
+    for (const rows of Object.values(tables))
+      for (const row of rows) row.createdTime ??= '2026-12-01T00:00:00.000Z';
+    recalculate();
+  }
+  let original = structuredClone(tables);
   const added = (table: string) => tables[table]!.slice(original[table]!.length);
   const row = (table: string) => {
     const record = added(table)[0];
@@ -122,8 +133,8 @@ export function walkthrough(local?: Awaited<ReturnType<typeof localRental>>) {
       const columns = url.searchParams.getAll('fields[]');
       const filter = url.searchParams.get('filterByFormula') ?? '';
       const records = rows
-        .filter(r => matches(r.fields, filter, r.id))
-        .map(r => ({
+        .filter((r) => matches(r.fields, filter, r.id))
+        .map((r) => ({
           ...r,
           fields: Object.fromEntries(
             Object.entries(r.fields).filter(
@@ -141,8 +152,12 @@ export function walkthrough(local?: Awaited<ReturnType<typeof localRental>>) {
       });
     }
     if (!fields || !['POST', 'PATCH'].includes(method)) throw new Error('Unexpected Airtable write');
+    if (rejectRoom && table === ROOMS && method === 'PATCH') {
+      rejectRoom = false;
+      return Response.json({ error: 'Rejected test update' }, { status: 422 });
+    }
     writes.push(method + ' ' + table);
-    if (['Balance', 'Payments', 'Amount Paid', 'Rent Changes'].some(key => key in fields))
+    if (['Balance', 'Payments', 'Amount Paid', 'Rent Changes'].some((key) => key in fields))
       throw new Error('Attempt to write a derived field');
     let record: Row;
     if (method === 'POST') {
@@ -154,7 +169,7 @@ export function walkthrough(local?: Awaited<ReturnType<typeof localRental>>) {
       };
       rows.push(record);
     } else {
-      const target = rows.find(r => r.id === id);
+      const target = rows.find((r) => r.id === id);
       if (!target) throw new Error('Unknown patch target');
       Object.assign(target.fields, fields);
       record = target;
@@ -173,26 +188,31 @@ export function walkthrough(local?: Awaited<ReturnType<typeof localRental>>) {
     const url = new URL(req.url);
     try {
       if (url.origin === AIRTABLE_ORIGIN) {
-        if (local) throw Error('D1 attempted Airtable access');
+        if (source) throw Error('D1 attempted Airtable access');
         const fields = req.method === 'GET' ? undefined : (await req.json<{ fields: Fields }>()).fields;
         return airtable(url, req.method, fields);
       }
       if (url.href === env.DISCORD_WEBHOOK_URL) {
         const body = await req.json<{ embeds: { fields: { name: string }[] }[] }>();
         const fields = body.embeds[0]!.fields;
-        if (fields.some(f => f.name.includes('Errors'))) throw new Error('Generator reported errors');
+        if (fields.some((f) => f.name.includes('Errors'))) throw new Error('Generator reported errors');
+        if (capture) deliveries.push({ method: 'discord', body });
         summaries++;
         return Response.json({});
       }
       if (url.origin !== TELEGRAM_ORIGIN || req.method !== 'POST')
         throw new Error('Unexpected outbound request');
       const method = url.pathname.split('/').at(-1);
-      if (method === 'answerCallbackQuery') return Response.json({ ok: true, result: true });
+      if (method === 'answerCallbackQuery') {
+        if (capture) deliveries.push({ method, body: await req.json() });
+        return Response.json({ ok: true, result: true });
+      }
       const body = await req.json<TelegramMessage>();
       if (!['sendMessage', 'editMessageText'].includes(method!) || Number(body.chat_id) !== USER_ID)
         throw new Error('Unexpected Telegram method or audience');
       const markup =
         typeof body.reply_markup === 'string' ? JSON.parse(body.reply_markup) : body.reply_markup;
+      if (capture) deliveries.push({ method, body: { ...body, reply_markup: markup } });
       screen = {
         id: Number(body.message_id ?? ++sequence),
         text: body.text,
@@ -206,6 +226,10 @@ export function walkthrough(local?: Awaited<ReturnType<typeof localRental>>) {
   });
 
   async function send(update: object, expected: string[] = []) {
+    if (source === 'd1' && !local) {
+      local = await localRental(tables);
+      original = structuredClone(tables);
+    }
     lastUpdate = update;
     const before = writes.length;
     const previous = screen;
@@ -221,7 +245,8 @@ export function walkthrough(local?: Awaited<ReturnType<typeof localRental>>) {
     if (local) {
       await local.sync(tables, writes);
       expect(screen.text).not.toMatch(/airtable/i);
-      for (const button of screen.buttons) expect(new TextEncoder().encode(button.callback_data).length).toBeLessThanOrEqual(64);
+      for (const button of screen.buttons)
+        expect(new TextEncoder().encode(button.callback_data).length).toBeLessThanOrEqual(64);
       if (screen.text.includes('Move-out saved')) {
         expect(screen.text).toContain('Tenancy rec');
         expect(screen.text).toContain('Room rec');
@@ -231,9 +256,11 @@ export function walkthrough(local?: Awaited<ReturnType<typeof localRental>>) {
     expect(errors).toEqual([]);
     expect(screen, 'Expected a Telegram message or edit').not.toBe(previous);
     expect(writes.slice(before), screen.text).toEqual(expected);
+    const action = update as { message?: { text: string }; callback_query?: { data: string } };
+    checkpoint(action.message?.text ?? action.callback_query!.data);
   }
   function tap(label: string, expected: string[] = []) {
-    const matches = screen.buttons.filter(b => b.text.includes(label));
+    const matches = screen.buttons.filter((b) => b.text.includes(label));
     expect(matches, 'Expected one button containing ' + label + ' on ' + screen.text).toHaveLength(1);
     const update = callbackUpdate(++sequence, matches[0]!.callback_data) as {
       callback_query: { message: { message_id: number } };
@@ -243,10 +270,26 @@ export function walkthrough(local?: Awaited<ReturnType<typeof localRental>>) {
   }
   return {
     env,
-    sync: () => local?.sync(tables, writes),
+    sync: async () => {
+      await local?.sync(tables, writes);
+      checkpoint('scheduled');
+    },
     records: (table: string) => tables[table]!,
     refresh: recalculate,
-    loseResponseAfterCommit: (table: string) => { lostResponseTable = table; },
+    rejectRoomUpdate: () => {
+      rejectRoom = true;
+    },
+    loseResponseAfterCommit: (table: string) => {
+      if (local) local.loseResponseAfterCommit();
+      else lostResponseTable = table;
+    },
+    async externalReceipt(id: string, bill: string, amount: number) {
+      if (local) await local.externalReceipt(id, bill, amount);
+      else {
+        tables[PAYMENTS]!.push({ id, fields: { Charge: [bill], Amount: amount, Label: 'External' } });
+        recalculate();
+      }
+    },
     replay: () => {
       if (!lastUpdate) throw Error('Nothing to replay');
       return send(lastUpdate);
@@ -256,8 +299,8 @@ export function walkthrough(local?: Awaited<ReturnType<typeof localRental>>) {
     tap,
     say: (text: string) => send(messageUpdate(++sequence, text)),
     text: () => screen.text,
-    buttons: () => screen.buttons.map(b => b.text).join('\n'),
-    counts: () => order.map(table => tables[table]!.length),
+    buttons: () => screen.buttons.map((b) => b.text).join('\n'),
+    counts: () => order.map((table) => tables[table]!.length),
     writeCount: () => writes.length,
     createdId: (table: string) => row(table).id,
     financialRecords: () => [TENANTS, TENANCIES, CHARGES, PAYMENTS, CHANGES].map(added),

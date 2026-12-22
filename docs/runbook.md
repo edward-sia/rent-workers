@@ -28,6 +28,8 @@ Use a fresh rehearsal name for schema version 2. Never resume a version 1 import
 
 See the [case matrix and baseline](regression-coverage.md) for full verification and known failures. Run `npm test -- financial-parity history-scale billing-race` for receipt precision, replay, long histories and overlapping generation. Keep manual generation separate from cron. If a payment response is lost, verify the receipt before attempting another save.
 
+Run `npm run test:parity` to compare the matched Telegram, ledger and generator cases. See [rental parity and performance](rental-parity.md) for local measurements, the private evidence template and a list of checks that still require hosted testing.
+
 ## Automated portfolio walkthrough
 
 Run this from the repository root after installing dependencies with `npm ci`.

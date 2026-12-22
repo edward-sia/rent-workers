@@ -35,7 +35,7 @@ Keep schema-check reports in GitHub Actions and Discord limited to a fixed descr
 
 Use the [offline regression matrix](docs/regression-coverage.md) to compare test discovery against the original 535 cases. Keep existing IDs stable and report new safety failures explicitly.
 
-Run `npm run test:walkthrough` for the offline Telegram rental lifecycle and January generator checks. Keep it discoverable by the root test suite. When a flow changes, update its numbered assertions and the [walkthrough coverage](docs/runbook.md#automated-portfolio-walkthrough). Never use live credentials or records in these tests.
+Run `npm run test:walkthrough` for the offline Telegram rental lifecycle and January generator checks. Keep it discoverable by the root test suite. Run `npm run test:parity` for matched journeys and the [measurement checks](docs/rental-parity.md). Keep fixture differences explicit and never treat local timings as hosted evidence. When a flow changes, update its numbered assertions and the [walkthrough coverage](docs/runbook.md#automated-portfolio-walkthrough). Never use live credentials or records in these tests.
 
 Use the shared `validateBillPeriod` rule for cross-month bills. Leave historical records alone. Use the manual GitHub Actions production workflow from the verified main revision after explicit release approval. Keep the Cloudflare production deploy trigger disabled. Check the [release controls](docs/production-cicd.md) before merging. Use the [guarded staging workflow](docs/staging-cicd.md) on reviewed main.
 
