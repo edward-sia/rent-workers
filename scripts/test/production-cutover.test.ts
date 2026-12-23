@@ -3,9 +3,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Miniflare, Response as Reply, type MiniflareOptions } from 'miniflare';
+import { drainPending, holdMessage, readHeld } from '../pending-messages';
+import { randomBytes } from 'node:crypto';
 import { it, expect } from 'vitest';
 import { TABLES } from '@rent/airtable-client';
-import { input, target, release } from './production-fixture';
+import { archiveConfig, input, target, release } from './production-fixture';
+import { initializeArchive, archiveRequest, restoreArchive } from '../recovery-archive';
+import { readRecovery } from '../recover-live';
 import { stageProduction } from '../live-migration';
 import { digest } from '../rental-snapshot';
 import { guardRelease, closedConfigs, guardLegacy } from '../production-release';
@@ -80,6 +84,9 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
   let mf: Miniflare | undefined;
   try {
     const f = await input();
+    const archive = join(folder, 'recovery.sqlite');
+    const remote = archiveConfig(f);
+    let inaccessible = false;
     const spec = {
       ...target,
       manifest: digest(f.data),
@@ -120,6 +127,19 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
       d1Databases: { PRODUCTION_DB: 'fictional' },
       outboundService: async (req: import('miniflare').Request) => {
         const host = new URL(req.url).hostname;
+        if (host === 'archive.invalid') {
+          if (inaccessible) return new Reply(null, { status: 503 });
+          const res = await archiveRequest(
+            req.url.endsWith('/other') ? archive + '-other' : archive,
+            remote.ARCHIVE_TOKEN,
+            new Request(req.url, {
+              method: req.method,
+              headers: { Authorization: req.headers.get('Authorization') ?? '' },
+              body: await req.text(),
+            }),
+          );
+          return new Reply(await res.text(), { status: res.status });
+        }
         if (host === 'api.telegram.org') {
           if (req.url.endsWith('/getWebhookInfo')) {
             await onWebhook?.();
@@ -226,15 +246,59 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     expect((await (await mf.getWorker(bot)).fetch(root, { method: 'POST' })).ok).toBe(false);
     expect((await control(open)).ok).toBe(false);
     const db = (await mf.getD1Database('PRODUCTION_DB', bot)) as unknown as D1Database;
-    await stageProduction(db, f);
+    const imported = await stageProduction(db, f);
+    await initializeArchive(archive, await readRecovery(db), remote, imported.baseline);
+    Object.assign(bindings, remote);
     await mf.setOptions(config('b'.repeat(40)));
     expect((await control(open)).ok).toBe(false);
     await mf.setOptions(config());
     expect((await control({ ...open, botVersion: billingId })).ok).toBe(false);
     expect((await control({ ...open, action: 'select', backend: 'airtable' })).ok).toBe(false);
-    pendingUpdates = 1;
+    inaccessible = true;
+    expect((await control(open)).ok, 'unavailable independent archive').toBe(false);
+    inaccessible = false;
+    Reflect.deleteProperty(bindings, 'ARCHIVE_KEY');
+    await mf.setOptions(config());
+    expect((await control(open)).ok, 'missing independent archive key').toBe(false);
+    Object.assign(bindings, remote);
+    await mf.setOptions(config());
+    const alternate = { ...remote, ARCHIVE_URL: 'https://archive.invalid/other' };
+    await initializeArchive(
+      archive + '-other',
+      await readRecovery((await mf.getD1Database('PRODUCTION_DB', bot)) as unknown as D1Database),
+      alternate,
+      imported.baseline,
+    );
+    generatorBindings = { ARCHIVE_URL: alternate.ARCHIVE_URL };
+    await mf.setOptions(config());
+    expect((await control(open)).ok, 'different archives').toBe(false);
+    generatorBindings = {};
+    await mf.setOptions(config());
+    const held = mkdtempSync(join(folder, 'held-'));
+    const holdKey = randomBytes(32);
+    const queue = [
+      { update_id: 101, message: { text: '/pay' } },
+      { update_id: 102, callback_query: { data: 'confirm:yes:expired' } },
+    ];
+    pendingUpdates = queue.length;
     expect((await control(open)).ok).toBe(false);
-    pendingUpdates = 0;
+    const pauseDelivery = async () => {
+      await drainPending(
+        async (offset) => {
+          if (offset !== undefined) while (queue.length && queue[0]!.update_id < offset) queue.shift();
+          return [...queue];
+        },
+        async (item) => holdMessage(held, bot, holdKey, item),
+      );
+    };
+    await pauseDelivery();
+    queue.push({ update_id: 103, message: { text: '1.01' } });
+    pendingUpdates = queue.length;
+    expect((await control(open)).ok).toBe(false);
+    await pauseDelivery();
+    pendingUpdates = queue.length;
+    expect(readHeld(held, bot, holdKey).map((u) => u.update_id)).toEqual([101, 102, 103]);
+    expect(replies).toHaveLength(0);
     expect((await control(open)).ok).toBe(true);
     expect((await send(2)).status).toBe(200);
     const button = buttonFor('tenancy:recLease1');
@@ -285,6 +349,9 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     expect((await cron).outcome).toBe('ok');
     onNotify = undefined;
     expect((await run()).ok).toBe(true);
+    expect(await restoreArchive(archive, remote)).toEqual(
+      await readRecovery((await mf.getD1Database('PRODUCTION_DB', bot)) as unknown as D1Database),
+    );
     await mf.setOptions(config(release, botId));
     expect((await run()).status).toBe(503);
     await mf.setOptions(config());

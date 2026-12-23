@@ -43,3 +43,15 @@ export async function input() {
     now: stamp,
   };
 }
+
+export function archiveConfig(f: Awaited<ReturnType<typeof input>>) {
+  return {
+    ARCHIVE_URL: 'https://archive.invalid/append',
+    ARCHIVE_TOKEN: 't'.repeat(42),
+    ARCHIVE_KEY: 'ab'.repeat(32),
+    PRODUCTION_RELEASE: release,
+    PRODUCTION_DATABASE: target.database,
+    PRODUCTION_ACCOUNT: target.account,
+    PRODUCTION_MANIFEST: digest(f.data),
+  };
+}

@@ -14,7 +14,7 @@ import {
   checkpoint,
   restoreCheckpoint,
 } from '../recover-live';
-import { productionStore } from '@rent/database-d1';
+import { rehearsalStore } from '@rent/database-d1';
 import { previewGeneration } from '@rent/database';
 import { randomBytes } from 'node:crypto';
 
@@ -36,7 +36,7 @@ it('journals billing, edits and a lost payment exactly once and proves restart s
   await rehearsal(async (db) => {
     const f = await input();
     await stageProduction(db, f);
-    const store = () => productionStore(db, '2026-12-09');
+    const store = () => rehearsalStore(db, '2026-12-09');
     const plan = await previewGeneration(store(), f.now);
     const results = await store().generateRents(plan.bills);
     expect(results).toHaveLength(3);
@@ -61,7 +61,7 @@ it('journals billing, edits and a lost payment exactly once and proves restart s
         throw Error('lost');
       },
     } as unknown as D1Database;
-    expect((await productionStore(lost, '2026-12-09').recordPayment(receipt)).status).toBe('committed');
+    expect((await rehearsalStore(lost, '2026-12-09').recordPayment(receipt)).status).toBe('committed');
     expect((await store().recordPayment(receipt)).status).toBe('committed');
     const change = {
       operationId: 'edit',
@@ -137,7 +137,7 @@ it('journals billing, edits and a lost payment exactly once and proves restart s
 it('rolls back all journal rows when the final move-in statement fails', async () =>
   rehearsal(async (db) => {
     await stageProduction(db, await input());
-    const s = productionStore(db, '2026-12-09');
+    const s = rehearsalStore(db, '2026-12-09');
     expect(
       (
         await s.moveIn({
@@ -163,7 +163,7 @@ it('restores a linked move, bond and rent edit twice with durable remapped IDs',
   rehearsal(async (db) => {
     const f = await input();
     await stageProduction(db, f);
-    const store = () => productionStore(db, '2026-12-09');
+    const store = () => rehearsalStore(db, '2026-12-09');
     const review = { expected: 'x', current: 'x' };
     const changed = await store().applyRentDecision({
       ...review,

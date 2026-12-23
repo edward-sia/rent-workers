@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { portfolioTables } from '@rent/airtable-client';
-import { productionStore } from '@rent/database-d1';
+import { archiveClient, productionStore, type ArchiveConfig } from '@rent/database-d1';
 import {
   maintenance,
   operator,
@@ -14,7 +14,9 @@ import { guardedBot } from './guarded-bot';
 import { coordinate } from './staging-selector';
 import type { Env } from './types';
 
-type Config = Env & Production & { PRODUCTION_GENERATOR: Fetcher; PRODUCTION_WEBHOOK: string };
+type Config = Env &
+  Production &
+  ArchiveConfig & { PRODUCTION_GENERATOR: Fetcher; PRODUCTION_WEBHOOK: string };
 export class ProductionGate extends DurableObject {
   async command(input: Command, fixed: FixedRelease) {
     if (!fixed) return null;
@@ -102,7 +104,11 @@ async function control(request: Request, env: Config, owner: ReturnType<typeof p
     })
     .parse(await webhook.json());
   if (new URL(info.result.url).href !== env.PRODUCTION_WEBHOOK) throw Error('Unknown webhook');
-  if (owner.fixed === 'd1') await owner.verify();
+  let archive: string | null = null;
+  if (owner.fixed === 'd1') {
+    await owner.verify();
+    archive = await archiveClient(env).check(env.PRODUCTION_DB!);
+  }
   const response = await env.PRODUCTION_GENERATOR.fetch('https://billing.internal' + maintenance, {
     headers: { Authorization: 'Bearer ' + env.PRODUCTION_CONTROL },
     redirect: 'manual',
@@ -110,7 +116,13 @@ async function control(request: Request, env: Config, owner: ReturnType<typeof p
   });
   if (!response.ok) throw Error('Billing unavailable');
   const peer = await response.json<Record<string, unknown>>();
-  const expected = { ...identity, version: input.billingVersion, generation: state.generation, paused: true };
+  const expected = {
+    ...identity,
+    archive,
+    version: input.billingVersion,
+    generation: state.generation,
+    paused: true,
+  };
   if (Object.entries(expected).some(([field, value]) => peer[field] !== value))
     throw Error('Mismatched peer');
   const status = await command(
@@ -136,7 +148,7 @@ export function paymentWorker(backend: Backend) {
           { ...env, RENT_DB: env.PRODUCTION_DB },
           started,
           owner,
-          productionStore,
+          (db, day, verified) => productionStore(db, day, verified, archiveClient(env)),
         );
       } catch {
         return unavailable();
