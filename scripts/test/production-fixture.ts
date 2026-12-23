@@ -11,7 +11,7 @@ export const target = {
   release,
 };
 export const { privateKey, publicKey } = generateKeyPairSync('ed25519');
-export function approval(run: object) {
+export function approval<T extends object>(run: T) {
   return { run, signature: sign(null, Buffer.from(digest(run)), privateKey).toString('base64') };
 }
 export async function input() {
@@ -25,6 +25,6 @@ export async function input() {
     inventory,
     exceptions: [] as string[],
   };
-  const run = { ...target, source: data.source, manifest: digest(data), requestLimit: 10 };
+  const run = { ...target, schema: 2, source: data.source, manifest: digest(data), requestLimit: 10 };
   return { data, approval: approval(run), target: { ...target, source: run.source, publicKey }, now: stamp };
 }

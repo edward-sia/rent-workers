@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync,writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Miniflare, Response as Reply, type MiniflareOptions } from 'miniflare';
@@ -7,7 +7,7 @@ import { it, expect } from 'vitest';
 import { input, target, release } from './production-fixture';
 import { stageProduction } from '../live-migration';
 import { digest } from '../rental-snapshot';
-import { guardRelease } from '../production-release';
+import { guardRelease, closedConfigs,guardLegacy } from '../production-release';
 import type { D1Database } from '@cloudflare/workers-types';
 
 const bot = 'payment-bot',
@@ -16,6 +16,35 @@ const bot = 'payment-bot',
   key = 'k'.repeat(40);
 const botId = '12345678-abcd-4123-8123-123456789abc',
   billingId = 'abcdef01-1234-4123-8123-123456789abc';
+it('stops ordinary releases before either deploy if maintenance or a protected binding exists',()=>{
+ const legacy=['AIRTABLE_BASE_ID','AIRTABLE_TOKEN']
+ expect(guardLegacy([legacy,legacy],'')).toBe(true)
+ for(const list of [[],['APP_VERSION'],[...legacy,'PRODUCTION_GATE'],[...legacy,'RENT_DB'],[...legacy,'PRODUCTION_DB']])expect(()=>guardLegacy([legacy,list],'')).toThrow()
+ expect(()=>guardLegacy([legacy,legacy],'hold')).toThrow()
+ const workflow=readFileSync('.github/workflows/deploy-production.yml','utf8')
+ expect(workflow).toMatch(/production-release.ts[\s\S]+Deploy charge-generator production/)
+ expect(workflow).toContain('drop_pending_updates: false')
+})
+it('prepares fixed A and B, or an emergency stop, without reusing staging bindings',()=>{
+ const spec={...target,manifest:'d'.repeat(64),username:'ExampleBot',portfolio:true}
+ for(const mode of ['d1','airtable','closed'] as const){
+ const [owner,consumer]=closedConfigs(mode,spec)
+ expect(owner.name).toBe(bot)
+ expect(consumer.name).toBe(generator)
+ expect(owner.vars.TELEGRAM_BOT_USERNAME).toBe('ExampleBot')
+ expect(owner.vars.PORTFOLIO_ENABLED).toBe('true')
+ expect(owner.kv_namespaces[0]?.binding).toBe('SESSION_KV')
+ expect(owner.migrations.map(m=>m.new_sqlite_classes)).toEqual([['ConfirmLock'],['ProductionGate']])
+ expect(consumer.triggers.crons).toEqual(mode==='closed'?[]:['0 0 15 * *'])
+ for(const worker of [owner,consumer]){
+ expect(worker.main).toContain('production-'+mode+'.ts')
+ expect(worker.d1_databases).toHaveLength(mode==='d1'?1:0)
+ expect('AIRTABLE_BASE_ID' in worker.vars).toBe(mode==='airtable')
+ expect(JSON.stringify(worker)).not.toContain('staging')
+ }
+ }
+ expect(()=>closedConfigs('d1',{...spec,name:'rent-candidate'})).toThrow()
+})
 const root = 'https://example.invalid';
 it('will not install over active, unknown, or mixed production versions', () => {
   const pair = [
@@ -37,16 +66,21 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
   let mf: Miniflare | undefined;
   try {
     const f = await input();
-    const scripts = ['payment-worker', 'charge-generator'].map((dir) => {
+    const configs=closedConfigs('d1',{...target,manifest:digest(f.data),username:'ExampleBot',portfolio:true})
+    const scripts = ['payment-worker', 'charge-generator'].map((dir,i) => {
       const dest = join(folder, dir);
+      const file=join(folder,dir+'.json')
+      writeFileSync(file,JSON.stringify(configs[i]))
       execFileSync(
         './node_modules/.bin/wrangler',
-        ['deploy', 'src/production-d1.ts', '--env', '', '--dry-run', '--outdir', dest],
+        ['deploy', '--config', file, '--dry-run', '--outdir', dest],
         { cwd: dir, env: { ...process.env, CI: 'true', WRANGLER_SEND_METRICS: 'false' }, stdio: 'pipe' },
       );
       return readFileSync(join(dest, 'production-d1.js'), 'utf8');
     });
-    const replies: any[] = [];
+    const replies: {text?:string;reply_markup?:{inline_keyboard:{callback_data:string}[][]}}[] = [];
+    const buttonFor=(part:string)=>replies.at(-1)!.reply_markup!.inline_keyboard.flat().find(b=>b.callback_data.includes(part))!.callback_data
+    let onNotify:(()=>Promise<void>)|undefined;
     const common = {
       modules: true as const,
       compatibilityDate: '2024-12-30',
@@ -55,10 +89,10 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
       outboundService: async (req: import('miniflare').Request) => {
         const host = new URL(req.url).hostname;
         if (host === 'api.telegram.org') {
-          replies.push(await req.json());
+          replies.push(await req.json() as typeof replies[number]);
           return Reply.json({ ok: true, result: { message_id: 7 } });
         }
-        if (host === 'discord.invalid') return new Reply(null, { status: 204 });
+        if (host === 'discord.invalid'){await onNotify?.();return new Reply(null, { status: 204 });}
         throw Error('Unexpected service');
       },
     };
@@ -106,7 +140,7 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
         headers: { Authorization: 'Bearer ' + token },
         body: body ? JSON.stringify(body) : undefined,
       });
-    const send = async (id: number, cb?: string) => {
+    const send = async (id: number, cb?: string, text="/pay") => {
       const from = { id: 1234, first_name: 'Test', is_bot: false },
         message = {
           date: Math.floor(Date.now() / 1000) + 2,
@@ -117,7 +151,7 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
       const event = cb
         ? { callback_query: { from, message, data: cb, id: String(id), chat_instance: 'demo' } }
         : {
-            message: { ...message, text: '/pay', entities: [{ type: 'bot_command', offset: 0, length: 4 }] },
+            message: { ...message, text,entities:text.startsWith('/')?[{ type: 'bot_command', offset: 0, length: text.length }]:[] },
           };
       return (await mf!.getWorker(bot)).fetch(root, {
         method: 'POST',
@@ -146,17 +180,39 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     expect((await control({ ...open, action: 'select', backend: 'airtable' })).ok).toBe(false);
     expect((await control(open)).ok).toBe(true);
     expect((await send(2)).status).toBe(200);
-    const button = replies.at(-1).reply_markup.inline_keyboard[0][0].callback_data;
+    const button = buttonFor('tenancy:recLease1');
     expect(button).toMatch(/^g1:/);
     const count = replies.length;
     await send(2);
     expect(replies.length).toBe(count);
     await send(3, 'tenancy:recLease1');
-    expect(replies.at(-1).text).toMatch(/expired/i);
+    expect(replies.at(-1)?.text).toMatch(/expired/i);
     const run = async () =>
       (await mf!.getWorker(generator)).fetch(root + '/run', {
         headers: { Authorization: 'Bearer ' + bindings.RUN_TOKEN },
       });
+    await send(10)
+    await send(11,buttonFor('tenancy:recLease1'))
+    await send(12,buttonFor('charge:recBill1M12'))
+    await send(13,undefined,'1.01')
+    await send(14,buttonFor('method:Cash'))
+    await send(15,buttonFor('date:'))
+    const yes=buttonFor('confirm:yes:')
+    await send(16,yes)
+    expect(replies.at(-1)?.text).toContain('Receipt rec')
+    await send(16,yes)
+    expect(await (await mf.getD1Database('PRODUCTION_DB',bot)).prepare("SELECT count(*) n FROM payments WHERE amount_cents=101").first('n')).toBe(1)
+    let started!:()=>void,releaseJob!:()=>void
+    const pending=new Promise<void>(r=>started=r)
+    const done=new Promise<void>(r=>releaseJob=r)
+    onNotify=()=>{started();return done}
+    const cron=(await mf.getWorker(generator)).scheduled({scheduledTime:f.now.valueOf(),cron:'0 0 15 * *'})
+    await pending
+    expect((await run()).status).toBe(503)
+    expect(await (await control()).json()).toMatchObject({active:1})
+    releaseJob()
+    await (await cron).waitUntil()
+    onNotify=undefined
     expect((await run()).ok).toBe(true);
     await mf.setOptions(config(release, botId));
     expect((await run()).status).toBe(503);
@@ -166,7 +222,7 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     expect((await control(open)).ok).toBe(false);
     expect((await control({ ...open, generation: 1 })).ok).toBe(true);
     await send(4, button);
-    expect(replies.at(-1).text).toMatch(/expired/i);
+    expect(replies.at(-1)?.text).toMatch(/expired/i);
   } finally {
     await mf?.dispose();
     rmSync(folder, { recursive: true, force: true });

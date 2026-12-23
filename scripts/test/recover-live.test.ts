@@ -35,7 +35,7 @@ it('journals billing, edits and a lost payment exactly once and proves restart s
         await db.batch(stmts);
         throw Error('lost');
       },
-    } as D1Database;
+    } as unknown as D1Database;
     expect((await productionStore(lost, '2026-12-09').recordPayment(receipt)).status).toBe('committed');
     expect((await store().recordPayment(receipt)).status).toBe('committed');
     const change = {
@@ -62,17 +62,17 @@ it('journals billing, edits and a lost payment exactly once and proves restart s
     const before = f.data.entries;
     const planB = planRecovery(before, before, after);
     expect(planB.changes).toHaveLength(5);
-    const run = applyRecovery(planB, before, [], 2);
+    const run = applyRecovery(planB, planB.approval, before, [], 2);
     expect(run.applied).toBe(2);
-    const next = applyRecovery(planB, run.rows, run.ledger);
+    const next = applyRecovery(planB, planB.approval, run.rows, run.ledger);
     expect(next.applied).toBe(3);
-    expect(applyRecovery(planB, next.rows, next.ledger).applied).toBe(0);
+    expect(applyRecovery(planB, planB.approval, next.rows, next.ledger).applied).toBe(0);
     expect(next.rows.find((e) => e.name === 'Properties')!.row.name).toBe('Revised');
     const mismatch = structuredClone(before);
     mismatch[0]!.row.name = 'unrelated';
     expect(() => planRecovery(before, mismatch, after)).toThrow();
     expect(() => planRecovery(before, before, { ...after, changes: after.changes.slice(1) })).toThrow();
-    expect(() => applyRecovery(planB, next.rows, [])).toThrow();
+    expect(() => applyRecovery(planB, planB.approval, next.rows, [])).toThrow();
   });
 });
 it('rolls back all journal rows when the final move-in statement fails', async () =>
@@ -99,3 +99,24 @@ it('rolls back all journal rows when the final move-in statement fails', async (
     expect((await readRecovery(db)).changes).toEqual([]);
     expect(await db.prepare('SELECT count(*) n FROM tenants').first('n')).toBe(4);
   }));
+
+it('restores a linked move, bond and rent edit twice with durable remapped IDs',async()=>rehearsal(async db=>{
+ const f=await input()
+ await stageProduction(db,f)
+ const store=()=>productionStore(db,'2026-12-09')
+ const review={expected:'x',current:'x'}
+ const changed=await store().applyRentDecision({...review,operationId:'decision',change:{type:'One-off',chargeId:'recBill1M12',effectiveDate:'2026-12-01',tenancyId:'recLease1',previousCents:70000,newCents:80000,reason:'Demo'},updates:[{id:'recBill1M12',due:'2026-12-01',previousCents:70000,newCents:80000}],missing:[]})
+ expect(changed.status).toBe('committed')
+ expect((await store().moveOut({...review,operationId:'out',tenancyId:'recLease1',endDate:'2026-12-09',room:{id:'recRoom1',status:'Vacant'}})).status).toBe('committed')
+ const moved=await store().moveIn({...review,operationId:'in',name:'Demo',roomId:'recRoom1',label:'New',start:'2026-12-10',monthlyRent:900,bond:500,dueDay:10,roomStatus:'Occupied',bills:[{period:'2026-12',dueDate:'2026-12-10',amount:900}]})
+ expect(moved.status).toBe('committed')
+ const before=f.data.entries
+ const after=await readRecovery(db)
+ const plan=planRecovery(before,before,after)
+ const ids=new Map(after.changes.filter(c=>!c.prior).map(c=>[c.record_id,'recMapped'+c.sequence]))
+ expect(()=>applyRecovery(plan,'wrong',before,[],Infinity,ids)).toThrow()
+ const first=applyRecovery(plan,plan.approval,before,[],Infinity,ids)
+ expect(first.rows.find(e=>e.row.id==='recBill1M12')?.row.amount_cents).toBe(80000)
+ expect(first.rows.find(e=>e.row.kind==='Bond')?.row.tenancy_id).toBe(ids.get(moved.ids[1]!))
+ expect(applyRecovery(plan,plan.approval,first.rows,first.ledger,Infinity,ids).applied).toBe(0)
+}))
