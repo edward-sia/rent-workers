@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Miniflare, Response as Reply, type MiniflareOptions } from 'miniflare';
 import { it, expect } from 'vitest';
+import { TABLES } from '@rent/airtable-client';
 import { input, target, release } from './production-fixture';
 import { stageProduction } from '../live-migration';
 import { digest } from '../rental-snapshot';
@@ -326,10 +327,24 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     await mf.setOptions(config());
     const fallbackOpen = { ...open, generation: closed.generation, database };
     expect((await control(fallbackOpen)).ok, 'missing mappings').toBe(false);
-    Object.assign(bindings, {
-      PROPERTIES_TABLE_ID: 'tblProperties0001',
-      RENT_CHANGES_TABLE_ID: 'tblRentChanges001',
-    });
+    const properties = 'tblProperties0001',
+      history = 'tblRentChanges001';
+    for (const [propertyId, historyId] of [
+      [properties, TABLES.PAYMENTS],
+      [TABLES.ROOMS, history],
+      [history, history],
+    ] as const) {
+      Object.assign(bindings, { PROPERTIES_TABLE_ID: propertyId, RENT_CHANGES_TABLE_ID: historyId });
+      await mf.setOptions(config());
+      const billing = await (
+        await mf.getWorker(generator)
+      ).fetch(root + '/__maintenance', {
+        headers: { Authorization: 'Bearer ' + key },
+      });
+      expect.soft(billing.ok, 'generator checks its own history mapping').toBe(historyId === history);
+      expect((await control(fallbackOpen)).ok, 'overlapping table IDs').toBe(false);
+    }
+    Object.assign(bindings, { PROPERTIES_TABLE_ID: properties, RENT_CHANGES_TABLE_ID: history });
     generatorBindings = { RENT_CHANGES_TABLE_ID: 'tblRentChanges002' };
     await mf.setOptions(config());
     expect((await control(fallbackOpen)).ok).toBe(false);

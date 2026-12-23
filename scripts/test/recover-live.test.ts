@@ -18,6 +18,20 @@ import { productionStore } from '@rent/database-d1';
 import { previewGeneration } from '@rent/database';
 import { randomBytes } from 'node:crypto';
 
+it.each([
+  "UPDATE OR IGNORE charges SET amount_cents=amount_cents+1 WHERE id='recBill1M12'",
+  `INSERT OR IGNORE INTO payments(id,label,charge_id,amount_cents,paid_date)
+   VALUES('recUntracked','Demo','recBill1M12',101,'2026-12-09')`,
+])('rejects untracked changes even with conflict suppression: %s', async (sql) =>
+  rehearsal(async (db) => {
+    const { revision } = await stageProduction(db, await input());
+    const before = await readRecovery(db);
+    await expect(db.prepare(sql).run()).rejects.toThrow('missing write context');
+    expect(await readRecovery(db)).toEqual(before);
+    expect(await db.prepare('SELECT revision FROM rental_meta').first('revision')).toBe(revision);
+  }),
+);
+
 it('journals billing, edits and a lost payment exactly once and proves restart safety', async () => {
   await rehearsal(async (db) => {
     const f = await input();
