@@ -10,6 +10,7 @@ import { TABLES } from '@rent/airtable-client';
 import { archiveConfig, input, target, release } from './production-fixture';
 import { initializeArchive, archiveRequest, restoreArchive } from '../recovery-archive';
 import {saveCheckpoint,readRecovery} from '../recover-live';
+import {productionDriver,runCutover} from '../cutover'
 import {confirmBackup} from '../cutover-backup'
 import { stageProduction } from '../live-migration';
 import { digest } from '../rental-snapshot';
@@ -162,6 +163,7 @@ it.each(['d1','journal'] as const)('requires paired approval for %s, scopes call
       },
     };
     const bindings = {
+      ...(journal?{PRODUCTION_BACKUP:proof.backup,PRODUCTION_IMPORT_RELEASE:release}:{}),
       PRODUCTION_RELEASE: release,
       PRODUCTION_DATABASE: target.database,
       PRODUCTION_MANIFEST: digest(f.data),
@@ -251,8 +253,6 @@ it.each(['d1','journal'] as const)('requires paired approval for %s, scopes call
     const db = (await mf.getD1Database('PRODUCTION_DB', bot)) as unknown as D1Database;
     const imported = await stageProduction(db, f);
     if(journal){
-      Object.assign(bindings,{PRODUCTION_BACKUP:proof.backup,PRODUCTION_IMPORT_RELEASE:release})
-      await mf.setOptions(config())
       expect((await control(open)).ok).toBe(false)
       const current=await mf.getD1Database('PRODUCTION_DB',bot) as unknown as D1Database
       const backupKey=randomBytes(32)
@@ -266,6 +266,28 @@ it.each(['d1','journal'] as const)('requires paired approval for %s, scopes call
       generatorBindings={}
       await mf.setOptions(config())
       expect((await control({...open,backup:'0'.repeat(64)})).ok).toBe(false)
+      const verify={action:'verify',confirmation:'production-verify',expected:[botId,billingId],generation:0,sha:release,ref:'refs/heads/main',maintenance:'frozen',spec:{...spec,...proof}} as const
+      const driver=productionDriver({...verify,expected:[botId,billingId]},{
+        CLOUDFLARE_ACCOUNT_ID:target.account,CLOUDFLARE_API_TOKEN:'demo',PRODUCTION_CONTROL:key,
+        PRODUCTION_PAYMENT_BOT_URL:spec.webhook,PRODUCTION_CF_ACCESS_CLIENT_ID:'demo',PRODUCTION_CF_ACCESS_CLIENT_SECRET:'demo'
+      },async(url,options)=>{
+        const endpoint=new URL(String(url))
+        expect(options?.method).toBe('GET')
+        if(endpoint.hostname==='api.cloudflare.com'){
+          const version_id=endpoint.pathname.includes(bot)?botId:billingId
+          return Response.json({success:true,result:{deployments:[{versions:[{percentage:100,version_id}]}]}})
+        }
+        const service=endpoint.hostname.startsWith(bot)?bot:generator
+        expect(endpoint.pathname).toBe('/__maintenance')
+        const response=await (await mf!.getWorker(service)).fetch(endpoint.href,{headers:options?.headers as Record<string,string>})
+        const result=await response.json() as Record<string,unknown>
+        if(service===bot)expect(result.totals).toMatchObject({records:32,charges:15,payments:4,billed:1050000,paid:280000,journal:0})
+        else expect(result.preview).toMatchObject({conflicts:0})
+        return Response.json(result,{status:response.status})
+      },()=>{throw Error('verify must not publish')})
+      await runCutover(verify,driver)
+      expect((await control()).status).toBe(200)
+      expect((await send(1)).status).toBe(503)
     }else{
     await initializeArchive(archive, await readRecovery(db), remote, imported.baseline);
     Object.assign(bindings, remote);

@@ -9,7 +9,7 @@ import {stageProduction} from '../live-migration'
 import {readRecovery,saveCheckpoint} from '../recover-live'
 import {confirmBackup} from '../cutover-backup'
 import {closedConfigs} from '../production-release'
-import {runCutover} from '../cutover'
+import {runCutover,productionDriver} from '../cutover'
 import {verifyDataset} from '@rent/database/selection'
 
 const manifest='d'.repeat(64),backup='e'.repeat(64)
@@ -99,4 +99,47 @@ it('verifies without activation and requires separate, current approvals for pay
  await expect(runCutover(request,driver)).rejects.toThrow()
  expect(calls).toEqual([])
  }
+})
+
+it('publishes only maintenance builds during the fence, then installs the guarded pair from checked settings',async()=>{
+ const ids=[...versions]
+ const installed=new Map<string,{name:string;type:string;text?:string;id?:string}[]>()
+ const published:string[]=[]
+ const credentials={CLOUDFLARE_ACCOUNT_ID:target.account,CLOUDFLARE_API_TOKEN:'test',PRODUCTION_CONTROL:'k'.repeat(40),
+ PRODUCTION_PAYMENT_BOT_URL:spec.webhook,PRODUCTION_CF_ACCESS_CLIENT_ID:'demo',PRODUCTION_CF_ACCESS_CLIENT_SECRET:'demo'}
+ const send:typeof fetch=async(url,init)=>{
+   const {hostname,pathname}=new URL(String(url))
+   expect(init?.method).toBe('GET')
+   const i=pathname.includes('payment-bot')||hostname.startsWith('payment-bot')?0:1
+   const name=i?'charge-generator':'payment-bot'
+   if(hostname==='api.cloudflare.com'){
+    const result=pathname.endsWith('/settings')?{bindings:installed.get(name)}:{deployments:[{versions:[{percentage:100,version_id:ids[i]}]}]}
+    return Response.json({success:true,result})
+   }
+   const identity={version:ids[i],account:target.account,release,imported:release,database:target.database,backup,manifest,backend:'d1',recovery:'journal',gate:'pair'}
+   const state={generation:0,paused:true,active:0,revision:36}
+   return Response.json(i?{...identity,...state,preview:{period:'2027-01',bills:3,cents:215000,conflicts:0}}:{...state,identity,queue:0,totals:{records:32,charges:15,payments:4,billed:1050000,paid:280000,journal:0}})
+ }
+ function dispatch(action:'fence'|'install'){
+  const request={...operation(action).request,action,generation:0,ref:'refs/heads/main' as const,maintenance:'frozen' as const,expected:[...ids]}
+  const driver=productionDriver(request,credentials,send,config=>{
+    const i=config.name==='payment-bot'?0:1
+    ids[i]=crypto.randomUUID()
+    published.push(config.main.split('/').at(-1)!)
+    const secrets=i?['DISCORD_WEBHOOK_URL','RUN_TOKEN']:['TELEGRAM_BOT_TOKEN','TELEGRAM_WEBHOOK_SECRET','AUTHORIZED_USER_ID']
+    installed.set(config.name,[
+      ...secrets.map(name=>({name,type:'secret_text'})),{name:'PRODUCTION_GATE',type:'durable_object_namespace'},
+      ...Object.entries(config.vars).map(([name,text])=>({name,type:'plain_text',text})),
+      ...config.d1_databases.map(d=>({name:d.binding,type:'d1',id:d.database_id}))])
+  })
+  return runCutover(request,driver)
+ }
+ await dispatch('fence')
+ const gen=installed.get('charge-generator')!
+ gen.push({name:'AIRTABLE_TOKEN',type:'secret_text'})
+ await expect(dispatch('install')).rejects.toThrow()
+ expect(published).toEqual(['production-closed.ts','production-closed.ts'])
+ gen.pop()
+ await dispatch('install')
+ expect(published.slice(2)).toEqual(['production-journal.ts','production-journal.ts'])
 })
