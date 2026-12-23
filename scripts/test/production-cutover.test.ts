@@ -336,12 +336,11 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     ] as const) {
       Object.assign(bindings, { PROPERTIES_TABLE_ID: propertyId, RENT_CHANGES_TABLE_ID: historyId });
       await mf.setOptions(config());
-      const billing = await (
-        await mf.getWorker(generator)
-      ).fetch(root + '/__maintenance', {
+      const worker = await mf.getWorker(generator);
+      const billing = await worker.fetch(root + '/__maintenance', {
         headers: { Authorization: 'Bearer ' + key },
       });
-      expect.soft(billing.ok, 'generator checks its own history mapping').toBe(historyId === history);
+      expect(billing.ok, 'generator checks its own history mapping').toBe(historyId === history);
       expect((await control(fallbackOpen)).ok, 'overlapping table IDs').toBe(false);
     }
     Object.assign(bindings, { PROPERTIES_TABLE_ID: properties, RENT_CHANGES_TABLE_ID: history });

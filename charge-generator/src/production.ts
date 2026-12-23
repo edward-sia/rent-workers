@@ -1,3 +1,4 @@
+import { rentChangesTable } from '@rent/airtable-client';
 import { createAirtableStore } from '@rent/database-airtable';
 import { productionStore } from '@rent/database-d1';
 import { maintenance, operator, production, type Production } from '@rent/database/production-admission';
@@ -31,6 +32,7 @@ export function generator(backend: Backend) {
 				if (path === maintenance) {
 					if (request.method !== 'GET' || !operator(request, env)) return new Response(null, { status: 401 });
 					if (!env.RUN_TOKEN || !env.DISCORD_WEBHOOK_URL) throw Error('Missing generator settings');
+					if (backend === 'airtable' && !rentChangesTable(env)) throw Error('Missing rent changes table');
 					const owner = production(env, backend);
 					const { generation, paused } = await owner.command({ action: 'status' });
 					if (backend === 'd1') await owner.verify();

@@ -55,4 +55,4 @@ Merges to `main` deploy staging automatically until trial activation. After acti
 
 ### Production migration safeguards
 
-The default Workers still use Airtable. [Offline preparation](docs/rental-rehearsal.md#production-snapshot-checks) tests a separate, closed pair of Workers and [recovery of committed changes](docs/runbook.md#production-recovery-rehearsal) with fictional data. Run `npm test -- live-migration.test production-cutover.test recover-live.test` from the root. Neither ordinary builds nor a green test run activates D1.
+The default Workers still use Airtable. [Offline preparation](docs/rental-rehearsal.md#production-snapshot-checks) tests a separate, closed pair of Workers and [recovery of committed changes](docs/runbook.md#production-recovery-rehearsal) with fictional data. It checks that untracked D1 writes fail and that conflicting table mappings block rollback. Run `npm test -- live-migration.test production-cutover.test recover-live.test` from the root. Neither ordinary builds nor a green test run activates D1.

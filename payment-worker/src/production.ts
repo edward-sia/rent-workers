@@ -1,4 +1,5 @@
 import { DurableObject } from 'cloudflare:workers';
+import { portfolioTables } from '@rent/airtable-client';
 import { productionStore } from '@rent/database-d1';
 import {
   maintenance,
@@ -79,6 +80,7 @@ async function control(request: Request, env: Config, owner: ReturnType<typeof p
     input.release !== release
   )
     throw Error('Unapproved pair');
+  if (owner.fixed === 'airtable' && !portfolioTables(env)) throw Error('Missing portfolio tables');
   const webhook = await fetch('https://api.telegram.org/bot' + env.TELEGRAM_BOT_TOKEN + '/getWebhookInfo', {
     redirect: 'manual',
     signal: AbortSignal.timeout(5000),
@@ -90,7 +92,6 @@ async function control(request: Request, env: Config, owner: ReturnType<typeof p
     !env.SESSION_KV ||
     !env.AUTHORIZED_USER_ID ||
     !env.TELEGRAM_WEBHOOK_SECRET ||
-    (owner.fixed === 'airtable' && !/^tbl[A-Za-z0-9]{14}$/.test(env.PROPERTIES_TABLE_ID ?? '')) ||
     !env.TELEGRAM_BOT_USERNAME
   )
     throw Error('Missing bot settings');

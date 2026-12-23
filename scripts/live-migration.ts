@@ -182,7 +182,8 @@ function journalTriggers() {
         const when = update ? 'UPDATE OF ' + cols.join(',') : event;
         return `CREATE TRIGGER log_${table}_${event} AFTER ${when} ON ${table} WHEN (SELECT sealed FROM rehearsal)=1 BEGIN
    INSERT INTO recovery_changes(operation,entity,record_id,prior,current)
-   VALUES((SELECT operation FROM write_context WHERE singleton=1),'${table}',NEW.id,${update ? row('OLD') : 'NULL'},${row('NEW')}); END`;
+   VALUES(COALESCE((SELECT operation FROM write_context WHERE singleton=1),RAISE(ABORT,'missing write context')),
+          '${table}',NEW.id,${update ? row('OLD') : 'NULL'},${row('NEW')}); END`;
       })
       .concat(
         `CREATE TRIGGER retain_${table} BEFORE DELETE ON ${table} BEGIN SELECT RAISE(ABORT,'retain history'); END`,
