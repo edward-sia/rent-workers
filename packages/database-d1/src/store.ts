@@ -20,7 +20,7 @@ function store(
 }
 
 export const createD1Store = store.bind(null, false);
-export const rehearsalStore = store.bind(null, true);
+export const journalStore = store.bind(null, true);
 export function productionStore(
   db: D1Database,
   today: string,

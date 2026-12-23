@@ -8,7 +8,10 @@ import {
   type Status,
 } from './selection';
 
+export type ProductionMode = Backend | 'journal';
 export type Production = {
+  PRODUCTION_BACKUP?: string;
+  PRODUCTION_IMPORT_RELEASE?: string;
   PRODUCTION_GATE: DurableObjectNamespace;
   PRODUCTION_RELEASE: string;
   PRODUCTION_CONTROL: string;
@@ -23,14 +26,30 @@ export type Production = {
   RUN_TOKEN?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
 };
-export type FixedRelease = { backend: Backend; version: string; versions?: Record<Role, string> };
+export type FixedRelease = {
+  journal?: boolean;
+  backend: Backend;
+  version: string;
+  versions?: Record<Role, string>;
+};
 export const maintenance = '/__maintenance';
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 export function operator(request: Request, env: Production) {
   return authorised(request, { RENT_CONTROL_TOKEN: env.PRODUCTION_CONTROL });
 }
 
-export function production(env: Production, backend: Backend) {
+export function production(env: Production, mode: ProductionMode) {
+  const journal = mode === 'journal';
+  const backend = journal ? 'd1' : mode;
+  const backup = journal ? env.PRODUCTION_BACKUP : undefined;
+  const imported = journal ? env.PRODUCTION_IMPORT_RELEASE : env.PRODUCTION_RELEASE;
+  if (
+    journal &&
+    (!/^[a-f0-9]{64}$/.test(backup ?? '') ||
+      !/^[a-f0-9]{40}$/.test(imported ?? '') ||
+      Object.keys(env).some((k) => k.startsWith('ARCHIVE_')))
+  )
+    throw Error('Invalid journal configuration');
   const {
     PRODUCTION_ACCOUNT: account,
     PRODUCTION_DATABASE: database,
@@ -73,19 +92,26 @@ export function production(env: Production, backend: Backend) {
     gate: id.toString(),
     version,
     rentChanges,
+    recovery: mode,
+    ...(journal ? { backup, imported } : {}),
   };
   const verify: Admission['verify'] = (reads) =>
-    verifyDataset({ RENT_DB: db!, RENT_MANIFEST: manifest }, reads, { account, database, release });
+    verifyDataset({ RENT_DB: db!, RENT_MANIFEST: manifest }, reads, {
+      account,
+      database,
+      release: imported!,
+      backup,
+    });
   async function command(input: Command, versions?: Record<Role, string>) {
     const owner = gate.get(id) as unknown as {
       command(input: Command, fixed: FixedRelease): Promise<Status | null>;
     };
     const result = await owner.command(
-      { ...input, dataset: [account, database, manifest, rentChanges].join(':') },
-      { backend, version, versions },
+      { ...input, dataset: [account, database, manifest, rentChanges, mode, backup, imported].join(':') },
+      { backend, version, versions, journal },
     );
     if (!result) throw Error('Production closed');
     return result;
   }
-  return { identity, command, verify, fixed: backend, release };
+  return { identity, command, verify, fixed: backend, release, journal };
 }

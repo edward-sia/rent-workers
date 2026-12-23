@@ -53,6 +53,7 @@ function status(state: State): Status {
     opened,
     paused,
     history,
+    billingEnabled: state.billingEnabled,
     active: pending.length,
     uncertain: pending.filter((c) => c.uncertain).length,
     pending: paused ? pending : [],
@@ -163,6 +164,7 @@ export function coordinate(storage: DurableObjectStorage, input: Command, fixed?
       fixed &&
       action === 'begin' &&
       (state.paused ||
+        (fixed.journal && input.role === 'billing' && !state.billingEnabled) ||
         state.backend !== fixed.backend ||
         state.release !== input.release ||
         state.dataset !== input.dataset ||
@@ -255,10 +257,25 @@ export function coordinate(storage: DurableObjectStorage, input: Command, fixed?
         delete state.claims[role];
       }
     } else {
-      if (!fixed) changeRoute(state, input);
+      if (input.action === 'enable-billing') {
+        if (
+          !fixed?.journal ||
+          state.paused ||
+          state.billingEnabled ||
+          state.generation !== input.generation ||
+          state.release !== input.release ||
+          state.dataset !== input.dataset ||
+          Object.keys(state.claims).length ||
+          !fixed.versions ||
+          !roles.every((role) => state.versions?.[role] === fixed.versions?.[role])
+        )
+          throw Error('Billing blocked');
+        state.billingEnabled = true;
+      } else if (!fixed) changeRoute(state, input);
       else if (input.action === 'pause' && input.generation === state.generation) {
         if (state.paused && !Object.keys(state.claims).length) state.generation++;
         state.paused = true;
+        state.billingEnabled = false;
       } else if (
         input.action === 'resume' &&
         input.dataset &&
@@ -272,6 +289,7 @@ export function coordinate(storage: DurableObjectStorage, input: Command, fixed?
         state.dataset = input.dataset;
         state.release = input.release;
         state.versions = fixed.versions;
+        state.billingEnabled = !fixed.journal;
         state.backend = fixed.backend;
         state.opened = Math.floor(Date.now() / 1000);
         state.paused = false;

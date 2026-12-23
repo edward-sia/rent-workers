@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { realpathSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Miniflare, Response as Reply, type MiniflareOptions } from 'miniflare';
@@ -9,7 +9,9 @@ import { it, expect } from 'vitest';
 import { TABLES } from '@rent/airtable-client';
 import { archiveConfig, input, target, release } from './production-fixture';
 import { initializeArchive, archiveRequest, restoreArchive } from '../recovery-archive';
-import { readRecovery } from '../recover-live';
+import { saveCheckpoint, readRecovery } from '../recover-live';
+import { productionDriver, runCutover } from '../cutover';
+import { confirmBackup } from '../cutover-backup';
 import { stageProduction } from '../live-migration';
 import { digest } from '../rental-snapshot';
 import { guardRelease, closedConfigs, guardLegacy } from '../production-release';
@@ -79,7 +81,8 @@ it('will not install over active, unknown, or mixed production versions', () => 
     expect(() => guardRelease([{ ...pair[0]!, ...patch }, pair[1]!], [botId, billingId], 0)).toThrow();
   expect(() => guardRelease(pair, [botId, billingId], 1)).toThrow();
 });
-it('requires paired approval and a sealed production dataset, scopes callbacks and fails closed', async () => {
+it.each(['d1', 'journal'] as const)('requires paired approval for %s, scopes callbacks and fails closed', async (mode) => {
+  const journal = mode === 'journal';
   const folder = mkdtempSync(join(tmpdir(), 'fixed-production-'));
   let mf: Miniflare | undefined;
   try {
@@ -94,8 +97,9 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
       portfolio: true,
       webhook: 'https://payment-bot.demo.workers.dev/',
     };
-    function build(mode: 'd1' | 'airtable' | 'closed') {
-      const configs = closedConfigs(mode, spec);
+    let proof = { backup: '1'.repeat(64), importRelease: release };
+    function build(mode: 'd1' | 'airtable' | 'closed' | 'journal') {
+      const configs = closedConfigs(mode, mode === 'journal' ? { ...spec, ...proof } : spec);
       return ['payment-worker', 'charge-generator'].map((dir, i) => {
         const dest = join(folder, mode, dir);
         const file = join(folder, dir + '.json');
@@ -108,7 +112,7 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
         return readFileSync(join(dest, 'production-' + mode + '.js'), 'utf8');
       });
     }
-    let scripts = build('d1');
+    let scripts = build(mode);
     let pendingUpdates = 0;
     let onWebhook: (() => Promise<void>) | undefined;
     let generatorBindings: Record<string, string> = {};
@@ -159,6 +163,7 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
       },
     };
     const bindings = {
+      ...(journal ? { PRODUCTION_BACKUP: proof.backup, PRODUCTION_IMPORT_RELEASE: release } : {}),
       PRODUCTION_RELEASE: release,
       PRODUCTION_DATABASE: target.database,
       PRODUCTION_MANIFEST: digest(f.data),
@@ -223,7 +228,9 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
             message: {
               ...message,
               text,
-              entities: text.startsWith('/') ? [{ type: 'bot_command', offset: 0, length: text.length }] : [],
+              entities: text.startsWith('/')
+                ? [{ type: 'bot_command', offset: 0, length: text.length }]
+                : [],
             },
           };
       return (await mf!.getWorker(bot)).fetch(root, {
@@ -247,33 +254,104 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     expect((await control(open)).ok).toBe(false);
     const db = (await mf.getD1Database('PRODUCTION_DB', bot)) as unknown as D1Database;
     const imported = await stageProduction(db, f);
-    await initializeArchive(archive, await readRecovery(db), remote, imported.baseline);
-    Object.assign(bindings, remote);
-    await mf.setOptions(config('b'.repeat(40)));
-    expect((await control(open)).ok).toBe(false);
-    await mf.setOptions(config());
-    expect((await control({ ...open, botVersion: billingId })).ok).toBe(false);
-    expect((await control({ ...open, action: 'select', backend: 'airtable' })).ok).toBe(false);
-    inaccessible = true;
-    expect((await control(open)).ok, 'unavailable independent archive').toBe(false);
-    inaccessible = false;
-    Reflect.deleteProperty(bindings, 'ARCHIVE_KEY');
-    await mf.setOptions(config());
-    expect((await control(open)).ok, 'missing independent archive key').toBe(false);
-    Object.assign(bindings, remote);
-    await mf.setOptions(config());
-    const alternate = { ...remote, ARCHIVE_URL: 'https://archive.invalid/other' };
-    await initializeArchive(
-      archive + '-other',
-      await readRecovery((await mf.getD1Database('PRODUCTION_DB', bot)) as unknown as D1Database),
-      alternate,
-      imported.baseline,
-    );
-    generatorBindings = { ARCHIVE_URL: alternate.ARCHIVE_URL };
-    await mf.setOptions(config());
-    expect((await control(open)).ok, 'different archives').toBe(false);
-    generatorBindings = {};
-    await mf.setOptions(config());
+    if (journal) {
+      expect((await control(open)).ok).toBe(false);
+      const current = (await mf.getD1Database('PRODUCTION_DB', bot)) as unknown as D1Database;
+      const backupKey = randomBytes(32);
+      const file = saveCheckpoint(realpathSync(folder), await readRecovery(current), backupKey);
+      proof = await confirmBackup(current, imported, file, backupKey);
+      Object.assign(bindings, { PRODUCTION_BACKUP: proof.backup });
+      Object.assign(open, { backup: proof.backup });
+      generatorBindings = { PRODUCTION_BACKUP: '8'.repeat(64) };
+      await mf.setOptions(config());
+      expect((await control(open)).ok).toBe(false);
+      generatorBindings = {};
+      await mf.setOptions(config());
+      expect((await control({ ...open, backup: '0'.repeat(64) })).ok).toBe(false);
+      const verify = {
+        action: 'verify',
+        confirmation: 'production-verify',
+        expected: [botId, billingId],
+        generation: 0,
+        sha: release,
+        ref: 'refs/heads/main',
+        maintenance: 'frozen',
+        spec: { ...spec, ...proof },
+      } as const;
+      const driver = productionDriver(
+        { ...verify, expected: [botId, billingId] },
+        {
+          CLOUDFLARE_ACCOUNT_ID: target.account,
+          CLOUDFLARE_API_TOKEN: 'demo',
+          PRODUCTION_CONTROL: key,
+          PRODUCTION_PAYMENT_BOT_URL: spec.webhook,
+          PRODUCTION_CF_ACCESS_CLIENT_ID: 'demo',
+          PRODUCTION_CF_ACCESS_CLIENT_SECRET: 'demo',
+        },
+        async (url, options) => {
+          const endpoint = new URL(String(url));
+          expect(options?.method).toBe('GET');
+          if (endpoint.hostname === 'api.cloudflare.com') {
+            const version_id = endpoint.pathname.includes(bot) ? botId : billingId;
+            return Response.json({
+              success: true,
+              result: { deployments: [{ versions: [{ percentage: 100, version_id }] }] },
+            });
+          }
+          const service = endpoint.hostname.startsWith(bot) ? bot : generator;
+          expect(endpoint.pathname).toBe('/__maintenance');
+          const response = await (
+            await mf!.getWorker(service)
+          ).fetch(endpoint.href, { headers: options?.headers as Record<string, string> });
+          const result = (await response.json()) as Record<string, unknown>;
+          if (service === bot)
+            expect(result.totals).toMatchObject({
+              records: 32,
+              charges: 15,
+              payments: 4,
+              billed: 1050000,
+              paid: 280000,
+              journal: 0,
+            });
+          else expect(result.preview).toMatchObject({ conflicts: 0 });
+          return Response.json(result, { status: response.status });
+        },
+        () => {
+          throw Error('verify must not publish');
+        },
+      );
+      await runCutover(verify, driver);
+      expect((await control()).status).toBe(200);
+      expect((await send(1)).status).toBe(503);
+    } else {
+      await initializeArchive(archive, await readRecovery(db), remote, imported.baseline);
+      Object.assign(bindings, remote);
+      await mf.setOptions(config('b'.repeat(40)));
+      expect((await control(open)).ok).toBe(false);
+      await mf.setOptions(config());
+      expect((await control({ ...open, botVersion: billingId })).ok).toBe(false);
+      expect((await control({ ...open, action: 'select', backend: 'airtable' })).ok).toBe(false);
+      inaccessible = true;
+      expect((await control(open)).ok, 'unavailable independent archive').toBe(false);
+      inaccessible = false;
+      Reflect.deleteProperty(bindings, 'ARCHIVE_KEY');
+      await mf.setOptions(config());
+      expect((await control(open)).ok, 'missing independent archive key').toBe(false);
+      Object.assign(bindings, remote);
+      await mf.setOptions(config());
+      const alternate = { ...remote, ARCHIVE_URL: 'https://archive.invalid/other' };
+      await initializeArchive(
+        archive + '-other',
+        await readRecovery((await mf.getD1Database('PRODUCTION_DB', bot)) as unknown as D1Database),
+        alternate,
+        imported.baseline,
+      );
+      generatorBindings = { ARCHIVE_URL: alternate.ARCHIVE_URL };
+      await mf.setOptions(config());
+      expect((await control(open)).ok, 'different archives').toBe(false);
+      generatorBindings = {};
+      await mf.setOptions(config());
+    }
     const held = mkdtempSync(join(folder, 'held-'));
     const holdKey = randomBytes(32);
     const queue = [
@@ -334,6 +412,17 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
         .prepare('SELECT count(*) n FROM payments WHERE amount_cents=101')
         .first('n'),
     ).toBe(1);
+    if (journal) {
+      expect((await run()).status).toBe(503);
+      const startBilling = { ...open, generation: 1, action: 'enable-billing' };
+      expect((await control({ ...startBilling, generation: 0 })).ok).toBe(false);
+      expect((await control({ ...startBilling, billingVersion: botId })).ok).toBe(false);
+      expect((await control(startBilling)).ok).toBe(true);
+      const snapshot = await readRecovery(
+        (await mf.getD1Database('PRODUCTION_DB', bot)) as unknown as D1Database,
+      );
+      expect(snapshot.changes.filter((c) => c.table === 'payments')).toHaveLength(1);
+    }
     let started!: () => void, releaseJob!: () => void;
     const pending = new Promise<void>((r) => (started = r));
     const done = new Promise<void>((r) => (releaseJob = r));
@@ -349,9 +438,10 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     expect((await cron).outcome).toBe('ok');
     onNotify = undefined;
     expect((await run()).ok).toBe(true);
-    expect(await restoreArchive(archive, remote)).toEqual(
-      await readRecovery((await mf.getD1Database('PRODUCTION_DB', bot)) as unknown as D1Database),
-    );
+    if (!journal)
+      expect(await restoreArchive(archive, remote)).toEqual(
+        await readRecovery((await mf.getD1Database('PRODUCTION_DB', bot)) as unknown as D1Database),
+      );
     await mf.setOptions(config(release, botId));
     expect((await run()).status).toBe(503);
     await mf.setOptions(config());
@@ -359,6 +449,7 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     expect((await run()).status).toBe(503);
     expect((await control(open)).ok).toBe(false);
     expect((await control({ ...open, generation: 1 })).ok).toBe(true);
+    if (journal) expect((await run()).status).toBe(503);
     expect((await send(4, button)).ok).toBe(true);
     expect(replies.at(-1)?.text).toMatch(/expired/i);
     expect((await control({ action: 'close', generation: 2 })).ok).toBe(true);
@@ -382,6 +473,7 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     await mf.setOptions(config());
     expect((await run()).status).toBe(503);
     expect((await send(5, yes)).status).toBe(503);
+    if (journal) return;
     scripts = build('airtable');
     const [fallback] = closedConfigs('airtable', spec);
     const database = fallback.vars.PRODUCTION_DATABASE;

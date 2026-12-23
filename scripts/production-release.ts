@@ -4,7 +4,7 @@ import { mainScript, reportFailure } from './export-rental-data';
 import { check } from './rental-snapshot';
 
 type WorkerStatus = { name: string; version: string; closed: boolean; active: number };
-const names = ['payment-bot', 'charge-generator'] as const;
+export const names = ['payment-bot', 'charge-generator'] as const;
 export function guardRelease(pair: WorkerStatus[], expected: string[], pending: number) {
   if (
     pair.length !== 2 ||
@@ -73,7 +73,7 @@ async function preflight() {
 }
 if (mainScript(import.meta.url)) preflight().catch(reportFailure);
 
-const specification = z
+export const specification = z
   .object({
     account: z.string().regex(/^[a-f0-9]{32}$/),
     release: z.string().regex(/^[a-f0-9]{40}$/),
@@ -85,26 +85,62 @@ const specification = z
     portfolio: z.boolean(),
   })
   .strict();
-export function closedConfigs(mode: 'd1' | 'airtable' | 'closed', spec: z.infer<typeof specification>) {
+export const journalSpec = specification.extend({
+  backup: z.string().regex(/^[a-f0-9]{64}$/),
+  importRelease: z.string().regex(/^[a-f0-9]{40}$/),
+});
+export function closedConfigs(
+  mode: 'd1' | 'airtable' | 'closed' | 'journal',
+  spec: z.infer<typeof specification> | z.infer<typeof journalSpec>,
+) {
+  const journal = mode === 'journal' ? journalSpec.parse(spec) : undefined;
   const { account, release, database, name, manifest, username, portfolio, webhook } =
-    specification.parse(spec);
-  check(['d1', 'airtable', 'closed'].includes(mode), 'mode');
+    journal ?? specification.parse(spec);
+  check(['d1', 'airtable', 'closed', 'journal'].includes(mode), 'mode');
+  const d1 = mode === 'd1' || mode === 'journal';
   const source = 'app6He8xRaUzNBTDl';
   const vars = {
     PRODUCTION_ACCOUNT: account,
     PRODUCTION_RELEASE: release,
     PRODUCTION_MANIFEST: manifest,
-    PRODUCTION_DATABASE: mode === 'd1' ? database : source,
+    PRODUCTION_DATABASE: d1 ? database : source,
+    ...(journal
+      ? { PRODUCTION_BACKUP: journal.backup, PRODUCTION_IMPORT_RELEASE: journal.importRelease }
+      : {}),
+    ...(mode === 'closed' ? { PRODUCTION_FENCED: '1' } : {}),
     ...(mode === 'airtable' ? { AIRTABLE_BASE_ID: source } : {}),
   };
+  return configs(
+    mode,
+    account,
+    vars,
+    { PRODUCTION_WEBHOOK: webhook, TELEGRAM_BOT_USERNAME: username, PORTFOLIO_ENABLED: String(portfolio) },
+    d1 ? [{ binding: 'PRODUCTION_DB', database_name: name, database_id: database }] : [],
+  );
+}
+export function fenceConfigs(account: string, release: string) {
+  return configs(
+    'closed',
+    account,
+    { PRODUCTION_ACCOUNT: account, PRODUCTION_RELEASE: release, PRODUCTION_FENCED: '1' },
+    {},
+    [],
+  );
+}
+function configs<T extends Record<string, string>>(
+  mode: string,
+  account: string,
+  vars: Record<string, string>,
+  botVars: T,
+  databases: { binding: string; database_name: string; database_id: string }[],
+) {
   const common = {
     account_id: account,
     compatibility_date: '2026-04-26',
     compatibility_flags: ['nodejs_compat'],
     version_metadata: { binding: 'APP_VERSION' },
     observability: { enabled: true },
-    d1_databases:
-      mode === 'd1' ? [{ binding: 'PRODUCTION_DB', database_name: name, database_id: database }] : [],
+    d1_databases: databases,
   };
   const gate = { name: 'PRODUCTION_GATE', class_name: 'ProductionGate' };
   const main = (dir: string) => resolve(dir, 'src', 'production-' + mode + '.ts');
@@ -115,9 +151,7 @@ export function closedConfigs(mode: 'd1' | 'airtable' | 'closed', spec: z.infer<
       main: main('payment-worker'),
       vars: {
         ...vars,
-        PRODUCTION_WEBHOOK: webhook,
-        TELEGRAM_BOT_USERNAME: username,
-        PORTFOLIO_ENABLED: String(portfolio),
+        ...botVars,
       },
       services: [{ binding: 'PRODUCTION_GENERATOR', service: names[1] }],
       kv_namespaces: [{ binding: 'SESSION_KV', id: '220ffe76ec364d6eaf8726ed01e6495b' }],
