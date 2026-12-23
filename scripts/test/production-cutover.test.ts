@@ -246,8 +246,8 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     expect((await (await mf.getWorker(bot)).fetch(root, { method: 'POST' })).ok).toBe(false);
     expect((await control(open)).ok).toBe(false);
     const db = (await mf.getD1Database('PRODUCTION_DB', bot)) as unknown as D1Database;
-    await stageProduction(db, f);
-    await initializeArchive(archive, await readRecovery(db), remote);
+    const imported = await stageProduction(db, f);
+    await initializeArchive(archive, await readRecovery(db), remote, imported.baseline);
     Object.assign(bindings, remote);
     await mf.setOptions(config('b'.repeat(40)));
     expect((await control(open)).ok).toBe(false);
@@ -267,6 +267,7 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
       archive + '-other',
       await readRecovery((await mf.getD1Database('PRODUCTION_DB', bot)) as unknown as D1Database),
       alternate,
+      imported.baseline,
     );
     generatorBindings = { ARCHIVE_URL: alternate.ARCHIVE_URL };
     await mf.setOptions(config());

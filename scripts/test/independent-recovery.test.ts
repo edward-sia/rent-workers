@@ -29,36 +29,50 @@ const payment = {
   label: 'Private receipt',
   notes: '',
 };
-async function exercise(run: (context: any) => Promise<void>) {
+type Database = Parameters<typeof stageProduction>[0];
+async function exercise(run: (context: Awaited<ReturnType<typeof scenario>>) => Promise<void>) {
   const dir = mkdtempSync(join(realpathSync(tmpdir()), 'rent-backup-'));
   const path = join(dir, 'recovery.db');
   try {
-    await rehearsal(async (db) => {
-      const f = await input();
-      const config = archiveConfig(f);
-      await stageProduction(db, f);
-      const baseline = await readRecovery(db);
-      await initializeArchive(path, baseline, config);
-      const requests: string[] = [];
-      const faults = { before: false, after: false, reply: false };
-      const transport = async (url: string, init: RequestInit) => {
-        expect(url).toBe(config.ARCHIVE_URL);
-        const body = String(init.body);
-        requests.push(body);
-        const { action } = JSON.parse(body);
-        if ((faults.before && action === 'reserve') || (faults.after && action === 'commit'))
-          throw Error('offline');
-        const res = await archiveRequest(path, config.ARCHIVE_TOKEN, new Request(url, init));
-        if (faults.reply && action === 'commit') throw Error('acknowledgement lost');
-        return res;
-      };
-      const archive = archiveClient(config, transport);
-      const store = (binding = db) => productionStore(binding, payment.paidDate, undefined, archive);
-      await run({ path, baseline, config, db, store, requests, faults, archive, now: f.now });
-    });
+    await rehearsal(async (db) => run(await scenario(db, path)));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+}
+async function scenario(db: Database, path: string) {
+  const f = await input();
+  const config = archiveConfig(f);
+  const imported = await stageProduction(db, f);
+  const baseline = await readRecovery(db);
+  await initializeArchive(path, baseline, config, imported.baseline);
+  const requests: string[] = [];
+  const faults = { before: false, after: false, reply: false };
+  const transport = async (url: string, init: RequestInit) => {
+    expect(url).toBe(config.ARCHIVE_URL);
+    const body = String(init.body);
+    requests.push(body);
+    const { action } = JSON.parse(body);
+    if ((faults.before && action === 'reserve') || (faults.after && action === 'commit'))
+      throw Error('offline');
+    const res = await archiveRequest(path, config.ARCHIVE_TOKEN, new Request(url, init));
+    if (faults.reply && action === 'commit') throw Error('acknowledgement lost');
+    return res;
+  };
+  const archive = archiveClient(config, transport);
+  const store = (binding: Pick<Database, 'prepare' | 'batch'> = db) =>
+    productionStore(binding as Database, payment.paidDate, undefined, archive);
+  return {
+    path,
+    baseline,
+    config,
+    db,
+    store,
+    requests,
+    faults,
+    archive,
+    now: f.now,
+    baselineDigest: imported.baseline,
+  };
 }
 it('restores receipts, linked edits and every generated bill with no further D1 read after commit', () =>
   exercise(async ({ path, config, baseline, db, store, requests, now }) => {
@@ -86,8 +100,8 @@ it('restores receipts, linked edits and every generated bill with no further D1 
         if (offline) throw Error('D1 offline');
         return db.prepare(sql);
       },
-      async batch(items: unknown[]) {
-        const result = await db.batch(items);
+      async batch<T>(items: D1PreparedStatement[]) {
+        const result = await db.batch<T>(items);
         offline = true;
         return result;
       },
@@ -96,7 +110,7 @@ it('restores receipts, linked edits and every generated bill with no further D1 
     expect(offline).toBe(true);
     const restored = await restoreArchive(path, config);
     expect(restored.changes).toHaveLength(5);
-    expect(restored.rows.find((e: any) => e.row.label === payment.label)?.row.amount_cents).toBe(101);
+    expect(restored.rows.find((e) => e.row.label === payment.label)?.row.amount_cents).toBe(101);
     expect(planRecovery(baseline.rows, baseline.rows, restored, baseline.manifest).changes).toHaveLength(5);
     expect(restored).toEqual(await readRecovery(db));
     for (const text of [readFileSync(path, 'utf8'), ...requests])
@@ -148,8 +162,8 @@ it('blocks restoration after a lost D1 result with no evidence of the outcome', 
         if (offline) throw Error('offline');
         return db.prepare(sql);
       },
-      async batch(items: unknown[]) {
-        await db.batch(items);
+      async batch<T>(items: D1PreparedStatement[]) {
+        await db.batch<T>(items);
         offline = true;
         throw Error('lost');
       },
@@ -197,9 +211,9 @@ it('refuses to acknowledge a batch missing its last journal result', () =>
   exercise(async ({ db, store, path, config }) => {
     const incomplete = {
       prepare: db.prepare.bind(db),
-      async batch(items: unknown[]) {
-        const results = await db.batch(items);
-        results.at(-1).results = [];
+      async batch<T>(items: D1PreparedStatement[]) {
+        const results = await db.batch<T>(items);
+        results.at(-1)!.results = [];
         return results;
       },
     };
@@ -209,4 +223,10 @@ it('refuses to acknowledge a batch missing its last journal result', () =>
 it('refuses an unprotected production store', () =>
   exercise(async ({ db }) => {
     expect(() => Reflect.apply(productionStore, undefined, [db, payment.paidDate])).toThrow();
+  }));
+
+it('rejects an edited seed even if its manifest was copied from the approved run', () =>
+  exercise(async ({ path, baseline, config, baselineDigest }) => {
+    baseline.rows[0]!.row.name = 'changed';
+    await expect(initializeArchive(path + '-changed', baseline, config, baselineDigest)).rejects.toThrow();
   }));
