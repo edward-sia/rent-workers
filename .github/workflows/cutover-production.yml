@@ -1,0 +1,71 @@
+name: production-cutover
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [verify, fence, install, open, enable-billing, close]
+        required: true
+      confirmation:
+        description: Enter production- followed by the chosen action
+        type: string
+        required: true
+      release:
+        description: Approved full main commit SHA
+        type: string
+        required: true
+      bot_version:
+        description: Currently deployed payment-bot version UUID
+        type: string
+        required: true
+      generator_version:
+        description: Currently deployed charge-generator version UUID
+        type: string
+        required: true
+      generation:
+        description: Current gate generation (0 for the initial installation)
+        type: string
+        required: true
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  cutover:
+    if: github.ref == 'refs/heads/main' && github.sha == inputs.release
+    environment: production
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Test the release before installing
+        if: inputs.action == 'install'
+        run: |
+          npm run typecheck
+          npm run lint
+          npm test
+          npm run build:production
+      - name: Apply only the approved phase
+        run: node --import tsx scripts/cutover.ts
+        env:
+          ACTION: ${{ inputs.action }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          APPROVED_RELEASE: ${{ inputs.release }}
+          BOT_VERSION: ${{ inputs.bot_version }}
+          GENERATOR_VERSION: ${{ inputs.generator_version }}
+          GENERATION: ${{ inputs.generation }}
+          PRODUCTION_MAINTENANCE: ${{ vars.PRODUCTION_MAINTENANCE }}
+          CUTOVER_CONFIG: ${{ vars.PRODUCTION_CUTOVER_CONFIG }}
+          PRODUCTION_CONTROL: ${{ secrets.PRODUCTION_CONTROL }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          PRODUCTION_PAYMENT_BOT_URL: ${{ vars.PRODUCTION_PAYMENT_BOT_URL }}
+          PRODUCTION_CF_ACCESS_CLIENT_ID: ${{ secrets.PRODUCTION_CF_ACCESS_CLIENT_ID }}
+          PRODUCTION_CF_ACCESS_CLIENT_SECRET: ${{ secrets.PRODUCTION_CF_ACCESS_CLIENT_SECRET }}

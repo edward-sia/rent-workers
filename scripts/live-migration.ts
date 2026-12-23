@@ -204,8 +204,8 @@ export async function stageProduction(
   const files = await readD1Migrations(
     fileURLToPath(new URL('../packages/database-d1/production', import.meta.url)),
   );
-  check(files.length === 1 && files[0]!.name === '0001_recovery.sql', 'migration');
-  const setup = files[0]!.queries.map((sql) => db.prepare(sql));
+  check(files.map((f) => f.name).join(',') === '0001_recovery.sql,0002_verified_backup.sql', 'migration');
+  const setup = files.flatMap((f) => f.queries).map((sql) => db.prepare(sql));
   const approval = digest(run);
   setup.push(
     db

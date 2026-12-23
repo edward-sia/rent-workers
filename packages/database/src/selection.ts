@@ -15,6 +15,7 @@ export type Control = { generation: number; release: string } & (
 export type Command = (
   | Control
   | { action: 'status' }
+  | { action: 'enable-billing'; generation: number; release: string }
   | {
       action: 'begin';
       role: Role;
@@ -50,6 +51,7 @@ export type RouteState = {
   backend: Backend;
   generation: number;
   paused: boolean;
+  billingEnabled?: boolean;
   release: string;
   opened: number;
   deployment?: string;
@@ -57,7 +59,7 @@ export type RouteState = {
   history: {
     at: number;
     operator: string;
-    action: Control['action'] | 'resolve' | 'confirm-termination';
+    action: Control['action'] | 'enable-billing' | 'resolve' | 'confirm-termination';
     from: Backend;
     to: Backend;
     generation: number;
@@ -127,7 +129,7 @@ const verifiedRevision = `SELECT m.revision FROM rental_meta m CROSS JOIN rehear
 export async function verifyDataset(
   env: Pick<Staging, 'RENT_DB' | 'RENT_MANIFEST'>,
   reads: DatasetRead[] = [],
-  production?: { account: string; database: string; release: string },
+  production?: { account: string; database: string; release: string; backup?: string },
 ): Promise<VerifiedReads> {
   const parts = reads.map(({ sql, columns }, index) => {
     const fields = columns
@@ -139,8 +141,12 @@ export async function verifyDataset(
   const scope = production
     ? ' AND EXISTS(SELECT 1 FROM production_identity WHERE account=? AND database_id=? AND release=?)'
     : '';
+  const backup = production?.backup;
+  const verifiedBackup = backup
+    ? ' AND EXISTS(SELECT 1 FROM verified_backup b WHERE b.digest=? AND b.rows=r.cursor AND b.revision<=m.revision)'
+    : '';
   const query = [
-    `WITH verified AS MATERIALIZED (${verifiedRevision}${scope})
+    `WITH verified AS MATERIALIZED (${verifiedRevision}${scope}${verifiedBackup})
       SELECT -1 AS part,revision AS payload FROM verified`,
     ...parts,
   ].join(' UNION ALL ');
@@ -149,6 +155,7 @@ export async function verifyDataset(
     .bind(
       env.RENT_MANIFEST,
       ...(production ? [production.account, production.database, production.release] : []),
+      ...(backup ? [backup] : []),
       ...args,
     )
     .all<{ part: number; payload: number | string }>();

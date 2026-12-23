@@ -94,3 +94,13 @@ Reject ambiguous financial ownership, unsupported charge types, duplicate rental
 4. The importer copies signed inputs before starting asynchronous work. On interruption, use the same signed run and verify the existing prefix. An orphan write context or existing journal entry blocks sealing. Stop on drift. The version remains unavailable until all rows, relationships, balances, reminders and generation previews match at one revision. Record the manifest, baseline digest, counts and revision privately. A repeat before any new write must insert zero rows. Keep the original source, approved corrections and resulting baseline separately.
 
 A handle and metadata supplied by a caller cannot prove the provider account or the completeness of an external inventory. Independent discovery and a fresh freeze check remain release prerequisites.
+
+### Verified cutover backup
+
+For the [manual journal release](production-cicd.md#manual-d1-cutover), use a fresh unbound production target with both production migrations. Retain the separately verified full original base, attachments and deferred fields. The encrypted journal backup covers the seven imported tables only.
+
+1. In a separately authorized private operator session, call `stageProduction` with the verified destination handle and fresh signed input. Save its result, including the baseline digest and revision. Repeat before opening and require zero inserts. A review copy or an expired export cannot be substituted.
+2. Take `readRecovery(db)` and use `saveCheckpoint(privateDirectory, snapshot, key)` with an independent 32-byte key. Preserve the encrypted file and key separately, copy the backup outside D1 and restore it on a disposable target. Confirm counts, links, cents, utilities, bond history, reminders and the next billing forecast.
+3. Call [`confirmBackup(db, imported, file, key)`](../scripts/cutover-backup.ts) against the exact protected file and verified import result. It decrypts and compares every business row, requires an unchanged revision and empty journal, and registers the encrypted file digest once. Rechecking the same file is safe. A different backup cannot replace it. Retain the returned `backup` and `importRelease` for the workflow.
+
+The operator supplies the authenticated D1 handle. Application Workers and the deployment workflow never receive the import credential or the backup key.
