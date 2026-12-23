@@ -195,7 +195,11 @@ export async function calculate(entries: Entry[], day: string, capturedAt: strin
   };
 }
 
-export type ValidatedSnapshot = Awaited<ReturnType<typeof preflight>>;
+export type ValidatedSnapshot = {
+  bundle: Pick<Snapshot, 'checksum' | 'capturedAt' | 'day'>;
+  entries: Entry[];
+  expected: Awaited<ReturnType<typeof calculate>>;
+};
 
 export async function preflight(bundle: Snapshot, now = new Date()) {
   const entries = validateSnapshot(bundle, now);

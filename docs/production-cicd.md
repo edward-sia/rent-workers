@@ -149,3 +149,15 @@ npm run build:production
 ```
 
 Direct Wrangler or local production deployment can bypass GitHub checks. Use the GitHub workflow for releases. Access for direct configuration and recovery remains unchanged.
+
+## Closed production builds
+
+The ordinary manual workflow checks both Workers’ settings before deploying either. A nonempty production environment variable `PRODUCTION_MAINTENANCE`, unreadable metadata, missing Airtable bindings or any protected installation blocks it. Keep the manual main-only gate, environment approval, Access policies and external deploy hold. Never bypass them with direct Wrangler deploys.
+
+[Release preparation](../scripts/production-release.ts) is offline. `guardRelease` requires the expected single active versions, closed and drained Workers and zero pending updates. `closedConfigs` prepares matched configurations for fixed Airtable, fixed D1 or an emergency stop. Review the protected account, commit, database, manifest, production bot username, webhook URL, portfolio flag, session KV, ConfirmLock migration, service binding, secrets, notification destination and UTC schedule. Provision required secrets separately. D1 rejects an Airtable credential. Keep the existing table mappings on the Airtable pair. Both Workers require the same Rent Changes table. The bot also requires a distinct Properties table. Neither mapping may reuse a built-in table ID. The Workers check these IDs locally before opening. Preserve the bot menu and never discard pending Telegram updates.
+
+The [disposable-pair test](../scripts/test/production-cutover.test.ts) builds all six bundles with Wrangler dry runs. A future guarded installation must keep traffic fenced independently, update the bot owner before the generator, then verify both actual versions, bindings, routes and schedules. There is no live migration dispatch in this change. The emergency pair refuses ingress and scheduled work independently of the gate and database. It cannot cancel work already admitted.
+
+On guarded builds only, protect `/__maintenance` with Access and a dedicated shared `PRODUCTION_CONTROL` bearer secret of at least 32 characters. GET on the bot returns generation, claims and release identity. POST `close` with the observed generation prevents new claims. Wait for zero active claims. Closing an already drained pair invalidates any concurrent opening by advancing the generation. Read the latest generation before proceeding. The generator endpoint is read-only. A separately approved `open` requires the exact generation, release SHA, botVersion, billingVersion, database and manifest. Both sides must agree on the gate and dataset. Telegram must report the expected webhook and an empty queue. A nonempty queue blocks opening. Preserve it and use a separately rehearsed drain procedure before retrying. Do not let the maintenance window exceed verified retention.
+
+Changing databases requires a new closed pair. Every opening advances the session generation. [Reconcile before returning to Airtable](runbook.md#production-recovery-rehearsal). Never reopen on a health response alone.

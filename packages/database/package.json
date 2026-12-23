@@ -7,6 +7,7 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./production-admission": "./src/production-admission.ts",
     "./selection": "./src/selection.ts"
   },
   "scripts": {

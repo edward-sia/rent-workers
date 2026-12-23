@@ -11,7 +11,13 @@ import { installedSchema, targetState, validTarget, withRehearsal } from './loca
 export { localTarget } from './local-rehearsal';
 
 const migrations = join(dirname(fileURLToPath(import.meta.url)), '../packages/database-d1/migrations');
-async function initialize(db: D1Database, key: string) {
+type Installation = {
+  schema: (queries: string[]) => string[];
+  additional: D1PreparedStatement[];
+  beforeSeal: D1PreparedStatement;
+  verify: (db: D1Database, cursor: number) => Promise<void>;
+};
+async function initialize(db: D1Database, key: string, installation?: Installation) {
   const tables = (
     await db
       .prepare(
@@ -25,12 +31,14 @@ async function initialize(db: D1Database, key: string) {
       files.length === rentalSchemaVersion && files.every((file, i) => file.name === rentalMigrations[i]),
       'schema version',
     );
+    const sql = files.flatMap((file) => file.queries);
     await db.batch([
-      ...files.flatMap((file) => file.queries.map((q) => db.prepare(q))),
+      ...(installation ? installation.schema(sql) : sql).map((q) => db.prepare(q)),
       db.prepare('UPDATE rental_meta SET version=0'),
       db.prepare(
         'CREATE TABLE rehearsal(singleton INTEGER PRIMARY KEY CHECK(singleton=1), manifest TEXT NOT NULL, cursor INTEGER NOT NULL, sealed INTEGER NOT NULL, schema_version INTEGER NOT NULL, schema_json TEXT NOT NULL) STRICT',
       ),
+      ...(installation?.additional ?? []),
       db.prepare(`INSERT INTO rehearsal VALUES(1,?,0,0,?,${installedSchema})`).bind(key, rentalSchemaVersion),
     ]);
   } else
@@ -58,12 +66,18 @@ export async function importSnapshot(db: D1Database, bundle: Snapshot, options: 
   return loadValidated(db, await preflight(bundle, options.now), options);
 }
 
-async function loadValidated(db: D1Database, validated: ValidatedSnapshot, options: ImportOptions = {}) {
+export async function loadValidated(
+  db: D1Database,
+  validated: ValidatedSnapshot,
+  options: ImportOptions = {},
+  installation?: Installation,
+) {
   const { bundle, entries } = validated;
   const size = options.batchSize ?? 32;
   check(Number.isInteger(size) && size >= 1 && size <= 40, 'batch size');
-  const state = await initialize(db, bundle.checksum);
+  const state = await initialize(db, bundle.checksum, installation);
   check(state.cursor >= 0 && state.cursor <= entries.length, 'progress');
+  await installation?.verify(db, state.cursor);
   const requireOneChange = () => db.prepare('INSERT INTO write_guard SELECT 0 WHERE changes()<>1');
   for (let cursor = state.cursor; cursor < entries.length; cursor += size) {
     const part = entries.slice(cursor, cursor + size);
@@ -81,6 +95,7 @@ async function loadValidated(db: D1Database, validated: ValidatedSnapshot, optio
   check(result.verified, 'reconciliation');
   if (!state.sealed) {
     await db.batch([
+      ...(installation ? [installation.beforeSeal] : []),
       db
         .prepare('UPDATE rehearsal SET sealed=1 WHERE sealed=0 AND manifest=? AND cursor=?')
         .bind(bundle.checksum, entries.length),

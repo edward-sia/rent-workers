@@ -440,3 +440,5 @@ tsconfig.json
 - Reminder output has two buckets: overdue charges under "Pay now" and charges due from today through the next 14 days under "Due in next 14 days".
 
 The [paired journeys](test/integration/database-parity.test.ts) compare actions, messages, buttons and resulting records. Keep identical inputs in [the shared scenarios](test/integration/portfolio-scenarios.ts). Run `npm run test:parity` from the repository root. See [measurement limits](../docs/rental-parity.md).
+
+[Guarded production builds](../docs/production-cicd.md#closed-production-builds) are separate from the default Airtable release. The fixed builds reuse session and confirm checks. The bot owns ProductionGate. Keep webhook authentication, generation-tagged callbacks and approval of both Worker versions together. Run `npm test -- production-cutover.test` from the repository root.
