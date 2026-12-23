@@ -82,16 +82,32 @@ it('journals billing, edits and a lost payment exactly once and proves restart s
     const before = f.data.entries;
     const planB = planRecovery(before, before, after, digest(f.data));
     expect(planB.changes).toHaveLength(5);
-    const run = applyRecovery(planB, planB.approval, before, [], 2);
+    const mapped = new Map(
+      after.changes.filter((c) => !c.prior).map((c) => [c.record_id, 'recNew' + c.sequence]),
+    );
+    const missingReceipt = new Map(mapped);
+    missingReceipt.delete(after.changes.find((c) => c.table === 'payments')!.record_id);
+    expect(() => applyRecovery(planB, planB.approval, before, [], Infinity, missingReceipt)).toThrow(
+      'missing destination',
+    );
+    expect(() => applyRecovery(planB, planB.approval, before, [])).toThrow('missing destination');
+    const run = applyRecovery(planB, planB.approval, before, [], 2, mapped);
     expect(run.applied).toBe(2);
-    const next = applyRecovery(planB, planB.approval, run.rows, run.ledger);
+    const next = applyRecovery(planB, planB.approval, run.rows, run.ledger, Infinity, mapped);
     expect(next.applied).toBe(3);
     const archivedState = { snapshot: after, progress: run };
     const restarted = restoreCheckpoint<typeof archivedState>(checkpoint(archivedState, key), key);
     expect(restarted).toEqual(archivedState);
-    expect(applyRecovery(planB, planB.approval, restarted.progress.rows, restarted.progress.ledger)).toEqual(
-      next,
-    );
+    expect(
+      applyRecovery(
+        planB,
+        planB.approval,
+        restarted.progress.rows,
+        restarted.progress.ledger,
+        Infinity,
+        mapped,
+      ),
+    ).toEqual(next);
     expect(() => planRecovery(before, before, { ...after, manifest: 'bad' }, after.manifest)).toThrow();
     expect(applyRecovery(planB, planB.approval, next.rows, next.ledger).applied).toBe(0);
     expect(next.rows.find((e) => e.name === 'Properties')!.row.name).toBe('Revised');

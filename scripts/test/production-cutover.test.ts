@@ -102,6 +102,8 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     }
     let scripts = build('d1');
     let pendingUpdates = 0;
+    let onWebhook: (() => Promise<void>) | undefined;
+    let generatorBindings: Record<string, string> = {};
     const replies: { text?: string; reply_markup?: { inline_keyboard: { callback_data: string }[][] } }[] =
       [];
     const buttonFor = (part: string) =>
@@ -118,11 +120,13 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
       outboundService: async (req: import('miniflare').Request) => {
         const host = new URL(req.url).hostname;
         if (host === 'api.telegram.org') {
-          if (req.url.endsWith('/getWebhookInfo'))
+          if (req.url.endsWith('/getWebhookInfo')) {
+            await onWebhook?.();
             return Reply.json({
               ok: true,
               result: { url: spec.webhook, pending_update_count: pendingUpdates },
             });
+          }
           replies.push((await req.json()) as (typeof replies)[number]);
           return Reply.json({ ok: true, result: { message_id: 7 } });
         }
@@ -165,7 +169,12 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
           ...common,
           name: generator,
           script: scripts[1]!,
-          bindings: { ...bindings, APP_VERSION: { id: version }, PRODUCTION_RELEASE: other },
+          bindings: {
+            ...bindings,
+            ...generatorBindings,
+            APP_VERSION: { id: version },
+            PRODUCTION_RELEASE: other,
+          },
           durableObjects: {
             PRODUCTION_GATE: { className: 'ProductionGate', scriptName: bot, useSQLite: true },
           },
@@ -285,6 +294,22 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     expect((await send(4, button)).ok).toBe(true);
     expect(replies.at(-1)?.text).toMatch(/expired/i);
     expect((await control({ action: 'close', generation: 2 })).ok).toBe(true);
+    let checking!: () => void, complete!: () => void;
+    const inProgress = new Promise<void>((r) => (checking = r));
+    const proceed = new Promise<void>((r) => (complete = r));
+    onWebhook = () => {
+      checking();
+      return proceed;
+    };
+    const opening = control({ ...open, generation: 2 });
+    await inProgress;
+    const closing = await control({ action: 'close', generation: 2 });
+    complete();
+    onWebhook = undefined;
+    expect(closing.ok).toBe(true);
+    expect((await opening).ok, 'a concurrent close supersedes an open').toBe(false);
+    const closed = (await (await control()).json()) as { generation: number; paused: boolean };
+    expect(closed.paused).toBe(true);
     scripts = build('closed');
     await mf.setOptions(config());
     expect((await run()).status).toBe(503);
@@ -299,7 +324,18 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     });
     Object.assign(common, { d1Databases: {} });
     await mf.setOptions(config());
-    expect((await control({ ...open, generation: 2, database })).ok).toBe(true);
+    const fallbackOpen = { ...open, generation: closed.generation, database };
+    expect((await control(fallbackOpen)).ok, 'missing mappings').toBe(false);
+    Object.assign(bindings, {
+      PROPERTIES_TABLE_ID: 'tblProperties0001',
+      RENT_CHANGES_TABLE_ID: 'tblRentChanges001',
+    });
+    generatorBindings = { RENT_CHANGES_TABLE_ID: 'tblRentChanges002' };
+    await mf.setOptions(config());
+    expect((await control(fallbackOpen)).ok).toBe(false);
+    generatorBindings = {};
+    await mf.setOptions(config());
+    expect((await control(fallbackOpen)).ok).toBe(true);
     await send(5, yes);
     expect(replies.at(-1)?.text).toMatch(/expired/i);
   } finally {

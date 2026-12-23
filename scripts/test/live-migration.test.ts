@@ -135,3 +135,32 @@ it('requires an independent destination match and reports the sealed revision an
       differences: {},
     });
   }));
+
+it('loads only the signed values if the caller edits a later batch', async () =>
+  rehearsal(async (db) => {
+    const f = await input();
+    const receipt = f.data.entries.find((e) => e.name === 'Payments')!.row;
+    const note = receipt.notes;
+    await stageProduction(db, f, () => {
+      receipt.notes = 'changed after validation';
+    });
+    expect(await db.prepare('SELECT notes FROM payments WHERE id=?').bind(receipt.id).first('notes')).toBe(
+      note,
+    );
+  }));
+it.each([
+  "INSERT INTO write_context VALUES(1,'orphan')",
+  "INSERT INTO recovery_changes VALUES(1,'orphan','payments','recMissing',null,'{}')",
+])('refuses to seal over orphan recovery state %s', async (sql) =>
+  rehearsal(async (db) => {
+    const f = await input();
+    await expect(
+      stageProduction(db, f, () => {
+        throw Error('stop');
+      }),
+    ).rejects.toThrow('stop');
+    await db.prepare(sql).run();
+    await expect(stageProduction(db, f)).rejects.toThrow();
+    expect(await db.prepare('SELECT sealed FROM rehearsal').first('sealed')).toBe(0);
+  }),
+);
