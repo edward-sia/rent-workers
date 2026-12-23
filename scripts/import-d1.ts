@@ -14,6 +14,7 @@ const migrations = join(dirname(fileURLToPath(import.meta.url)), '../packages/da
 type Installation = {
   schema: (queries: string[]) => string[];
   additional: D1PreparedStatement[];
+  beforeSeal: D1PreparedStatement;
   verify: (db: D1Database, cursor: number) => Promise<void>;
 };
 async function initialize(db: D1Database, key: string, installation?: Installation) {
@@ -94,6 +95,7 @@ export async function loadValidated(
   check(result.verified, 'reconciliation');
   if (!state.sealed) {
     await db.batch([
+      ...(installation ? [installation.beforeSeal] : []),
       db
         .prepare('UPDATE rehearsal SET sealed=1 WHERE sealed=0 AND manifest=? AND cursor=?')
         .bind(bundle.checksum, entries.length),

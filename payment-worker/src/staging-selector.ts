@@ -256,8 +256,10 @@ export function coordinate(storage: DurableObjectStorage, input: Command, fixed?
       }
     } else {
       if (!fixed) changeRoute(state, input);
-      else if (input.action === 'pause' && input.generation === state.generation) state.paused = true;
-      else if (
+      else if (input.action === 'pause' && input.generation === state.generation) {
+        if (state.paused && !Object.keys(state.claims).length) state.generation++;
+        state.paused = true;
+      } else if (
         input.action === 'resume' &&
         input.dataset &&
         input.release &&

@@ -40,16 +40,14 @@ export async function readRecovery(db: D1Database): Promise<Recovery> {
   }
   check(!(await db.prepare('PRAGMA foreign_key_check').all()).results.length, 'links');
   check(!(await db.prepare('SELECT count(*) n FROM write_context').first('n')), 'unfinished operation');
-  const events = await db
-    .prepare('SELECT * FROM recovery_changes ORDER BY sequence')
-    .all<{
-      sequence: number;
-      operation: string;
-      entity: string;
-      record_id: string;
-      prior: string | null;
-      current: string;
-    }>();
+  const events = await db.prepare('SELECT * FROM recovery_changes ORDER BY sequence').all<{
+    sequence: number;
+    operation: string;
+    entity: string;
+    record_id: string;
+    prior: string | null;
+    current: string;
+  }>();
   const changes = events.results.map(({ sequence, operation, entity, record_id, prior, current }) => ({
     sequence,
     operation,
@@ -142,9 +140,12 @@ export function applyRecovery(
   const old = replay(plan.baseline, plan.changes.slice(0, ledger.length), ledger);
   check(canonical(old.rows) === canonical(current), 'destination drift');
   const changes = plan.changes.slice(0, ledger.length + limit);
-  const mappings = changes.map(
-    (c, i) => ledger[i] ?? { destination: created.get(c.record_id) ?? c.record_id },
-  );
+  const mappings = changes.map((change, i) => {
+    if (ledger[i] || change.prior) return ledger[i] ?? { destination: change.record_id };
+    const destination = created.get(change.record_id);
+    check(destination, 'missing destination');
+    return { destination };
+  });
   const next = replay(plan.baseline, changes, ledger, mappings);
   if (changes.length === plan.changes.length)
     check(compareTrials(plan.baseline, plan.rows, next.rows, next.pairs).verified, 'recovery mismatch');

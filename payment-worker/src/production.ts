@@ -90,6 +90,7 @@ async function control(request: Request, env: Config, owner: ReturnType<typeof p
     !env.SESSION_KV ||
     !env.AUTHORIZED_USER_ID ||
     !env.TELEGRAM_WEBHOOK_SECRET ||
+    (owner.fixed === 'airtable' && !/^tbl[A-Za-z0-9]{14}$/.test(env.PROPERTIES_TABLE_ID ?? '')) ||
     !env.TELEGRAM_BOT_USERNAME
   )
     throw Error('Missing bot settings');

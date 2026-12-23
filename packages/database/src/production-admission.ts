@@ -19,6 +19,7 @@ export type Production = {
   APP_VERSION: { id: string };
   AIRTABLE_BASE_ID?: string;
   AIRTABLE_TOKEN?: string;
+  RENT_CHANGES_TABLE_ID?: string;
   RUN_TOKEN?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
 };
@@ -54,11 +55,25 @@ export function production(env: Production, backend: Backend) {
     !/^[a-f0-9]{64}$/.test(manifest) ||
     (backend === 'd1'
       ? !db || !uuid.test(database) || env.AIRTABLE_TOKEN || env.AIRTABLE_BASE_ID
-      : db || !env.AIRTABLE_TOKEN || database !== 'app6He8xRaUzNBTDl' || env.AIRTABLE_BASE_ID !== database)
+      : db ||
+        !/^tbl[A-Za-z0-9]{14}$/.test(env.RENT_CHANGES_TABLE_ID ?? '') ||
+        !env.AIRTABLE_TOKEN ||
+        database !== 'app6He8xRaUzNBTDl' ||
+        env.AIRTABLE_BASE_ID !== database)
   )
     throw Error('Unexpected production bindings');
   const id = gate.idFromName('production');
-  const identity = { account, database, release, manifest, backend, gate: id.toString(), version };
+  const rentChanges = backend === 'airtable' ? env.RENT_CHANGES_TABLE_ID : null;
+  const identity = {
+    account,
+    database,
+    release,
+    manifest,
+    backend,
+    gate: id.toString(),
+    version,
+    rentChanges,
+  };
   const verify: Admission['verify'] = (reads) =>
     verifyDataset({ RENT_DB: db!, RENT_MANIFEST: manifest }, reads, { account, database, release });
   async function command(input: Command, versions?: Record<Role, string>) {
@@ -66,7 +81,7 @@ export function production(env: Production, backend: Backend) {
       command(input: Command, fixed: FixedRelease): Promise<Status | null>;
     };
     const result = await owner.command(
-      { ...input, dataset: [account, database, manifest].join(':') },
+      { ...input, dataset: [account, database, manifest, rentChanges].join(':') },
       { backend, version, versions },
     );
     if (!result) throw Error('Production closed');

@@ -194,6 +194,7 @@ export async function stageProduction(
   input: Migration,
   afterBatch?: (cursor: number) => void,
 ) {
+  input = structuredClone(input);
   const bundle = validate(input);
   const { entries } = input.data;
   const expected = await calculate(entries, bundle.day, bundle.capturedAt);
@@ -218,8 +219,15 @@ export async function stageProduction(
     {
       schema: (sql) => sql.map((q) => q.replace('amount_cents BETWEEN 1 AND', 'amount_cents BETWEEN 0 AND')),
       additional: setup,
+      beforeSeal: db.prepare(
+        'INSERT INTO write_guard SELECT 0 WHERE EXISTS(SELECT 1 FROM write_context) OR EXISTS(SELECT 1 FROM recovery_changes)',
+      ),
       async verify(db, cursor) {
-        const row = await db.prepare('SELECT approval FROM production_identity').first('approval');
+        const row = await db
+          .prepare(
+            'SELECT approval FROM production_identity WHERE NOT EXISTS(SELECT 1 FROM write_context) AND NOT EXISTS(SELECT 1 FROM recovery_changes)',
+          )
+          .first('approval');
         check(row === approval, 'run changed');
         const prefix = entries.slice(0, cursor);
         for (const n of names) {
