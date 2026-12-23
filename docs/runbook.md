@@ -538,3 +538,12 @@ Current handling:
 When behavior, secrets, commands, file layout, or operational steps change, update the matching README / `AGENTS.md` in the same phase.
 
 Do not wait for the final documentation sweep unless the change is purely editorial.
+
+## Production recovery rehearsal
+
+Keep live writes fenced. Follow the [closed-build checks](production-cicd.md#closed-production-builds). An interrupted claim stays visible while paused. Independently verify the invocation has ended, then use `confirm-termination` with the generation, role, claim token, invocation reference and `terminated: true`. Inspect the original records before `resolve` with generation, token and `inspected: true`. A notification error does not authorize another financial save.
+
+1. Preserve the frozen source and the independently reconciled, [approved D1 baseline](rental-rehearsal.md#production-snapshot-checks). Apply approved corrections only to a disposable source copy. Unexplained source differences stop recovery.
+2. [Read the frozen journal](../scripts/recover-live.ts) with `readRecovery`. Business mutations and ordered before/after records commit in the same batch. Use `saveCheckpoint` for the snapshot and subsequent progress in a private directory outside Git. It creates a new encrypted file and refuses overwrite. Keep the 32-byte key separately and verify authenticated restoration.
+3. Use `planRecovery` with the approved baseline, normalized frozen source, current D1 snapshot and expected manifest. Require complete replay and approve the resulting digest independently. `applyRecovery` simulates the reviewed changes on a disposable array. Supply new destination IDs for creates, retain the returned rows and mapping ledger together, then resume from that checkpoint. A second complete pass must apply zero effects. Stop on missing links, unexpected state or unclear acknowledgements. Never replay customer messages.
+4. Do not reopen after D1 writes until independent encrypted storage, recovery of the interval after the last checkpoint, a timed full restore and the destination-specific write and verification procedure are proven. If any committed change is unaccounted for, remain closed. The offline helper has no live reverse-write transport.

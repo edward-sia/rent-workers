@@ -25,6 +25,21 @@ export async function input() {
     inventory,
     exceptions: [] as string[],
   };
-  const run = { ...target,runId:'de226616-1234-4123-8123-123456789abc',day:sourceData.day,capturedAt:data.capturedAt, schema: 2, source: data.source, manifest: digest(data), requestLimit: 10 };
-  return { data,destination: {account:target.account,database:target.database,name:target.name,bindings:0}, approval: approval(run), target: { ...target, source: run.source, publicKey }, now: stamp };
+  const run = {
+    ...target,
+    runId: 'de226616-1234-4123-8123-123456789abc',
+    day: sourceData.day,
+    capturedAt: data.capturedAt,
+    schema: 2,
+    source: data.source,
+    manifest: digest(data),
+    requestLimit: 10,
+  };
+  return {
+    data,
+    destination: { account: target.account, database: target.database, name: target.name, bindings: 0 },
+    approval: approval(run),
+    target: { ...target, source: run.source, publicKey },
+    now: stamp,
+  };
 }

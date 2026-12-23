@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync,writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Miniflare, Response as Reply, type MiniflareOptions } from 'miniflare';
@@ -7,7 +7,7 @@ import { it, expect } from 'vitest';
 import { input, target, release } from './production-fixture';
 import { stageProduction } from '../live-migration';
 import { digest } from '../rental-snapshot';
-import { guardRelease, closedConfigs,guardLegacy } from '../production-release';
+import { guardRelease, closedConfigs, guardLegacy } from '../production-release';
 import type { D1Database } from '@cloudflare/workers-types';
 
 const bot = 'payment-bot',
@@ -16,35 +16,48 @@ const bot = 'payment-bot',
   key = 'k'.repeat(40);
 const botId = '12345678-abcd-4123-8123-123456789abc',
   billingId = 'abcdef01-1234-4123-8123-123456789abc';
-it('stops ordinary releases before either deploy if maintenance or a protected binding exists',()=>{
- const legacy=['AIRTABLE_BASE_ID','AIRTABLE_TOKEN']
- expect(guardLegacy([legacy,legacy],'')).toBe(true)
- for(const list of [[],['APP_VERSION'],[...legacy,'PRODUCTION_GATE'],[...legacy,'RENT_DB'],[...legacy,'PRODUCTION_DB']])expect(()=>guardLegacy([legacy,list],'')).toThrow()
- expect(()=>guardLegacy([legacy,legacy],'hold')).toThrow()
- const workflow=readFileSync('.github/workflows/deploy-production.yml','utf8')
- expect(workflow).toMatch(/production-release.ts[\s\S]+Deploy charge-generator production/)
- expect(workflow).toContain('drop_pending_updates: false')
-})
-it('prepares fixed A and B, or an emergency stop, without reusing staging bindings',()=>{
- const spec={...target,manifest:'d'.repeat(64),username:'ExampleBot',portfolio:true,webhook:'https://payment-bot.demo.workers.dev/'}
- for(const mode of ['d1','airtable','closed'] as const){
- const [owner,consumer]=closedConfigs(mode,spec)
- expect(owner.name).toBe(bot)
- expect(consumer.name).toBe(generator)
- expect(owner.vars.TELEGRAM_BOT_USERNAME).toBe('ExampleBot')
- expect(owner.vars.PORTFOLIO_ENABLED).toBe('true')
- expect(owner.kv_namespaces[0]?.binding).toBe('SESSION_KV')
- expect(owner.migrations.map(m=>m.new_sqlite_classes)).toEqual([['ConfirmLock'],['ProductionGate']])
- expect(consumer.triggers.crons).toEqual(mode==='closed'?[]:['0 0 15 * *'])
- for(const worker of [owner,consumer]){
- expect(worker.main).toContain('production-'+mode+'.ts')
- expect(worker.d1_databases).toHaveLength(mode==='d1'?1:0)
- expect('AIRTABLE_BASE_ID' in worker.vars).toBe(mode==='airtable')
- expect(JSON.stringify(worker)).not.toContain('staging')
- }
- }
- expect(()=>closedConfigs('d1',{...spec,name:'rent-candidate'})).toThrow()
-})
+it('stops ordinary releases before either deploy if maintenance or a protected binding exists', () => {
+  const legacy = ['AIRTABLE_BASE_ID', 'AIRTABLE_TOKEN'];
+  expect(guardLegacy([legacy, legacy], '')).toBe(true);
+  for (const list of [
+    [],
+    ['APP_VERSION'],
+    [...legacy, 'PRODUCTION_GATE'],
+    [...legacy, 'RENT_DB'],
+    [...legacy, 'PRODUCTION_DB'],
+  ])
+    expect(() => guardLegacy([legacy, list], '')).toThrow();
+  expect(() => guardLegacy([legacy, legacy], 'hold')).toThrow();
+  const workflow = readFileSync('.github/workflows/deploy-production.yml', 'utf8');
+  expect(workflow).toMatch(/production-release.ts[\s\S]+Deploy charge-generator production/);
+  expect(workflow).toContain('drop_pending_updates: false');
+});
+it('prepares fixed A and B, or an emergency stop, without reusing staging bindings', () => {
+  const spec = {
+    ...target,
+    manifest: 'd'.repeat(64),
+    username: 'ExampleBot',
+    portfolio: true,
+    webhook: 'https://payment-bot.demo.workers.dev/',
+  };
+  for (const mode of ['d1', 'airtable', 'closed'] as const) {
+    const [owner, consumer] = closedConfigs(mode, spec);
+    expect(owner.name).toBe(bot);
+    expect(consumer.name).toBe(generator);
+    expect(owner.vars.TELEGRAM_BOT_USERNAME).toBe('ExampleBot');
+    expect(owner.vars.PORTFOLIO_ENABLED).toBe('true');
+    expect(owner.kv_namespaces[0]?.binding).toBe('SESSION_KV');
+    expect(owner.migrations.map((m) => m.new_sqlite_classes)).toEqual([['ConfirmLock'], ['ProductionGate']]);
+    expect(consumer.triggers.crons).toEqual(mode === 'closed' ? [] : ['0 0 15 * *']);
+    for (const worker of [owner, consumer]) {
+      expect(worker.main).toContain('production-' + mode + '.ts');
+      expect(worker.d1_databases).toHaveLength(mode === 'd1' ? 1 : 0);
+      expect('AIRTABLE_BASE_ID' in worker.vars).toBe(mode === 'airtable');
+      expect(JSON.stringify(worker)).not.toContain('staging');
+    }
+  }
+  expect(() => closedConfigs('d1', { ...spec, name: 'rent-candidate' })).toThrow();
+});
 const root = 'https://example.invalid';
 it('will not install over active, unknown, or mixed production versions', () => {
   const pair = [
@@ -66,26 +79,37 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
   let mf: Miniflare | undefined;
   try {
     const f = await input();
-    const spec={...target,manifest:digest(f.data),username:'ExampleBot',portfolio:true,webhook:'https://payment-bot.demo.workers.dev/'}
-    function build(mode:'d1'|'airtable'|'closed'){
-    const configs=closedConfigs(mode,spec)
-    return  ['payment-worker', 'charge-generator'].map((dir,i) => {
-      const dest = join(folder, mode,dir);
-      const file=join(folder,dir+'.json')
-      writeFileSync(file,JSON.stringify(configs[i]))
-      execFileSync(
-        './node_modules/.bin/wrangler',
-        ['deploy', '--config', file, '--dry-run', '--outdir', dest],
-        { cwd: dir, env: { ...process.env, CI: 'true', WRANGLER_SEND_METRICS: 'false' }, stdio: 'pipe' },
-      );
-      return readFileSync(join(dest, 'production-'+mode+'.js'), 'utf8');
-    });
+    const spec = {
+      ...target,
+      manifest: digest(f.data),
+      username: 'ExampleBot',
+      portfolio: true,
+      webhook: 'https://payment-bot.demo.workers.dev/',
+    };
+    function build(mode: 'd1' | 'airtable' | 'closed') {
+      const configs = closedConfigs(mode, spec);
+      return ['payment-worker', 'charge-generator'].map((dir, i) => {
+        const dest = join(folder, mode, dir);
+        const file = join(folder, dir + '.json');
+        writeFileSync(file, JSON.stringify(configs[i]));
+        execFileSync(
+          './node_modules/.bin/wrangler',
+          ['deploy', '--config', file, '--dry-run', '--outdir', dest],
+          { cwd: dir, env: { ...process.env, CI: 'true', WRANGLER_SEND_METRICS: 'false' }, stdio: 'pipe' },
+        );
+        return readFileSync(join(dest, 'production-' + mode + '.js'), 'utf8');
+      });
     }
-    let scripts=build('d1')
-    let pendingUpdates=0
-    const replies: {text?:string;reply_markup?:{inline_keyboard:{callback_data:string}[][]}}[] = [];
-    const buttonFor=(part:string)=>replies.at(-1)!.reply_markup!.inline_keyboard.flat().find(b=>b.callback_data.includes(part))!.callback_data
-    let onNotify:(()=>Promise<void>)|undefined;
+    let scripts = build('d1');
+    let pendingUpdates = 0;
+    const replies: { text?: string; reply_markup?: { inline_keyboard: { callback_data: string }[][] } }[] =
+      [];
+    const buttonFor = (part: string) =>
+      replies
+        .at(-1)!
+        .reply_markup!.inline_keyboard.flat()
+        .find((b) => b.callback_data.includes(part))!.callback_data;
+    let onNotify: (() => Promise<void>) | undefined;
     const common = {
       modules: true as const,
       compatibilityDate: '2024-12-30',
@@ -94,11 +118,18 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
       outboundService: async (req: import('miniflare').Request) => {
         const host = new URL(req.url).hostname;
         if (host === 'api.telegram.org') {
-          if(req.url.endsWith('/getWebhookInfo'))return Reply.json({ok:true,result:{url:spec.webhook,pending_update_count:pendingUpdates}})
-          replies.push(await req.json() as typeof replies[number]);
+          if (req.url.endsWith('/getWebhookInfo'))
+            return Reply.json({
+              ok: true,
+              result: { url: spec.webhook, pending_update_count: pendingUpdates },
+            });
+          replies.push((await req.json()) as (typeof replies)[number]);
           return Reply.json({ ok: true, result: { message_id: 7 } });
         }
-        if (host === 'discord.invalid'){await onNotify?.();return new Reply(null, { status: 204 });}
+        if (host === 'discord.invalid') {
+          await onNotify?.();
+          return new Reply(null, { status: 204 });
+        }
         throw Error('Unexpected service');
       },
     };
@@ -108,8 +139,8 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
       PRODUCTION_MANIFEST: digest(f.data),
       PRODUCTION_CONTROL: key,
       PRODUCTION_ACCOUNT: target.account,
-      PRODUCTION_WEBHOOK:spec.webhook,
-      TELEGRAM_BOT_USERNAME:spec.username,
+      PRODUCTION_WEBHOOK: spec.webhook,
+      TELEGRAM_BOT_USERNAME: spec.username,
       TELEGRAM_BOT_TOKEN: 'test',
       TELEGRAM_WEBHOOK_SECRET: secret,
       AUTHORIZED_USER_ID: '1234',
@@ -148,7 +179,7 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
         headers: { Authorization: 'Bearer ' + token },
         body: body ? JSON.stringify(body) : undefined,
       });
-    const send = async (id: number, cb?: string, text="/pay") => {
+    const send = async (id: number, cb?: string, text = '/pay') => {
       const from = { id: 1234, first_name: 'Test', is_bot: false },
         message = {
           date: Math.floor(Date.now() / 1000) + 2,
@@ -159,7 +190,11 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
       const event = cb
         ? { callback_query: { from, message, data: cb, id: String(id), chat_instance: 'demo' } }
         : {
-            message: { ...message, text,entities:text.startsWith('/')?[{ type: 'bot_command', offset: 0, length: text.length }]:[] },
+            message: {
+              ...message,
+              text,
+              entities: text.startsWith('/') ? [{ type: 'bot_command', offset: 0, length: text.length }] : [],
+            },
           };
       return (await mf!.getWorker(bot)).fetch(root, {
         method: 'POST',
@@ -178,7 +213,7 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     };
     expect((await control(undefined, 'wrong')).status).toBe(401);
     expect((await send(1)).status).toBe(503);
-    expect((await (await mf.getWorker(bot)).fetch(root,{method:'POST'})).ok).toBe(false)
+    expect((await (await mf.getWorker(bot)).fetch(root, { method: 'POST' })).ok).toBe(false);
     expect((await control(open)).ok).toBe(false);
     const db = (await mf.getD1Database('PRODUCTION_DB', bot)) as unknown as D1Database;
     await stageProduction(db, f);
@@ -187,9 +222,9 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     await mf.setOptions(config());
     expect((await control({ ...open, botVersion: billingId })).ok).toBe(false);
     expect((await control({ ...open, action: 'select', backend: 'airtable' })).ok).toBe(false);
-    pendingUpdates=1
-    expect((await control(open)).ok).toBe(false)
-    pendingUpdates=0
+    pendingUpdates = 1;
+    expect((await control(open)).ok).toBe(false);
+    pendingUpdates = 0;
     expect((await control(open)).ok).toBe(true);
     expect((await send(2)).status).toBe(200);
     const button = buttonFor('tenancy:recLease1');
@@ -203,33 +238,42 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
       (await mf!.getWorker(generator)).fetch(root + '/run', {
         headers: { Authorization: 'Bearer ' + bindings.RUN_TOKEN },
       });
-    await send(10)
-    await send(11,buttonFor('tenancy:recLease1'))
-    await send(12,buttonFor('charge:recBill1M12'))
-    await send(13,undefined,'1.01')
-    await send(14,buttonFor('method:Cash'))
-    await send(15,buttonFor('date:'))
-    const yes=buttonFor('confirm:yes:')
-    Object.assign(bindings,{RENT_DB:'wrong'})
-    await mf.setOptions(config())
-    expect((await send(16,yes)).status).toBe(503)
-    Reflect.deleteProperty(bindings,'RENT_DB')
-    await mf.setOptions(config())
-    await send(16,yes)
-    expect(replies.at(-1)?.text).toContain('Receipt rec')
-    await send(16,yes)
-    expect(await (await mf.getD1Database('PRODUCTION_DB',bot)).prepare("SELECT count(*) n FROM payments WHERE amount_cents=101").first('n')).toBe(1)
-    let started!:()=>void,releaseJob!:()=>void
-    const pending=new Promise<void>(r=>started=r)
-    const done=new Promise<void>(r=>releaseJob=r)
-    onNotify=()=>{started();return done}
-    const cron=(await mf.getWorker(generator)).scheduled({scheduledTime:f.now,cron:'0 0 15 * *'})
-    await pending
-    expect((await run()).status).toBe(503)
-    expect(await (await control()).json()).toMatchObject({active:1})
-    releaseJob()
-    expect((await cron).outcome).toBe('ok')
-    onNotify=undefined
+    await send(10);
+    await send(11, buttonFor('tenancy:recLease1'));
+    await send(12, buttonFor('charge:recBill1M12'));
+    await send(13, undefined, '1.01');
+    await send(14, buttonFor('method:Cash'));
+    await send(15, buttonFor('date:'));
+    const yes = buttonFor('confirm:yes:');
+    Object.assign(bindings, { RENT_DB: 'wrong' });
+    await mf.setOptions(config());
+    expect((await send(16, yes)).status).toBe(503);
+    Reflect.deleteProperty(bindings, 'RENT_DB');
+    await mf.setOptions(config());
+    await send(16, yes);
+    expect(replies.at(-1)?.text).toContain('Receipt rec');
+    await send(16, yes);
+    expect(
+      await (
+        await mf.getD1Database('PRODUCTION_DB', bot)
+      )
+        .prepare('SELECT count(*) n FROM payments WHERE amount_cents=101')
+        .first('n'),
+    ).toBe(1);
+    let started!: () => void, releaseJob!: () => void;
+    const pending = new Promise<void>((r) => (started = r));
+    const done = new Promise<void>((r) => (releaseJob = r));
+    onNotify = () => {
+      started();
+      return done;
+    };
+    const cron = (await mf.getWorker(generator)).scheduled({ scheduledTime: f.now, cron: '0 0 15 * *' });
+    await pending;
+    expect((await run()).status).toBe(503);
+    expect(await (await control()).json()).toMatchObject({ active: 1 });
+    releaseJob();
+    expect((await cron).outcome).toBe('ok');
+    onNotify = undefined;
     expect((await run()).ok).toBe(true);
     await mf.setOptions(config(release, botId));
     expect((await run()).status).toBe(503);
@@ -238,21 +282,25 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     expect((await run()).status).toBe(503);
     expect((await control(open)).ok).toBe(false);
     expect((await control({ ...open, generation: 1 })).ok).toBe(true);
-    expect((await send(4,button)).ok).toBe(true)
-    expect(replies.at(-1)?.text).toMatch(/expired/i)
-    expect((await control({action:'close',generation:2})).ok).toBe(true)
-    scripts=build('closed')
-    await mf.setOptions(config())
-    expect((await run()).status).toBe(503)
-    expect((await send(5,yes)).status).toBe(503)
-    scripts=build('airtable')
-    const [fallback]=closedConfigs('airtable',spec)
-    const database=fallback.vars.PRODUCTION_DATABASE
-    Object.assign(bindings,{PRODUCTION_DATABASE:database,AIRTABLE_BASE_ID:database,AIRTABLE_TOKEN:'fictional'})
-    Object.assign(common,{d1Databases:{}})
-    await mf.setOptions(config())
-    expect((await control({...open,generation:2,database})).ok).toBe(true)
-    await send(5,yes);
+    expect((await send(4, button)).ok).toBe(true);
+    expect(replies.at(-1)?.text).toMatch(/expired/i);
+    expect((await control({ action: 'close', generation: 2 })).ok).toBe(true);
+    scripts = build('closed');
+    await mf.setOptions(config());
+    expect((await run()).status).toBe(503);
+    expect((await send(5, yes)).status).toBe(503);
+    scripts = build('airtable');
+    const [fallback] = closedConfigs('airtable', spec);
+    const database = fallback.vars.PRODUCTION_DATABASE;
+    Object.assign(bindings, {
+      PRODUCTION_DATABASE: database,
+      AIRTABLE_BASE_ID: database,
+      AIRTABLE_TOKEN: 'fictional',
+    });
+    Object.assign(common, { d1Databases: {} });
+    await mf.setOptions(config());
+    expect((await control({ ...open, generation: 2, database })).ok).toBe(true);
+    await send(5, yes);
     expect(replies.at(-1)?.text).toMatch(/expired/i);
   } finally {
     await mf?.dispose();

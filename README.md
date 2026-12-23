@@ -52,3 +52,7 @@ Run `npm run test:walkthrough` to replay the [11 Telegram walkthroughs and three
 Merges to `main` deploy staging automatically until trial activation. After activation, only an approved deployment while paused can update staging. Release production separately with the manual GitHub Actions workflow after checking the same revision in staging. Automatic Cloudflare production deployment is disabled.
 
 - Deployment and troubleshooting: [Staging](./docs/staging-cicd.md) · [Production](./docs/production-cicd.md) · [Runbook](./docs/runbook.md)
+
+### Production migration safeguards
+
+The default Workers still use Airtable. [Offline preparation](docs/rental-rehearsal.md#production-snapshot-checks) tests a separate, closed pair of Workers and [recovery of committed changes](docs/runbook.md#production-recovery-rehearsal) with fictional data. Run `npm test -- live-migration.test production-cutover.test recover-live.test` from the root. Neither ordinary builds nor a green test run activates D1.

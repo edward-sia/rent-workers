@@ -1,2 +1,2 @@
-export { createD1Store } from './store';
+export { createD1Store, productionStore } from './store';
 export { initialReads } from './queries';

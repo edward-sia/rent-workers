@@ -40,7 +40,16 @@ function constraint(error: unknown) {
   return error instanceof Error && /constraint failed|stale_review|paid bill|immutable/i.test(error.message);
 }
 
-export function writes({ db, prepare: q, revision }: Connection, today: string) {
+export function writes({ db, prepare: q, revision }: Connection, today: string, journal = false) {
+  async function commit<T>(operation: string, statements: D1PreparedStatement[]) {
+    if (!journal) return db.batch<T>(statements);
+    const results = await db.batch<T>([
+      q('INSERT INTO write_context VALUES(1,?)', operation),
+      ...statements,
+      q('DELETE FROM write_context WHERE singleton=1'),
+    ]);
+    return results.slice(1, -1);
+  }
   // A failed CHECK aborts every statement in D1's batch, including the operation claim.
   const guard = (version: number) =>
     q(
@@ -67,7 +76,7 @@ export function writes({ db, prepare: q, revision }: Connection, today: string) 
     const result = applied(plan.map((s) => s.effect));
     try {
       const snapshot = await revision();
-      await db.batch([
+      await commit(input.operationId, [
         guard(snapshot),
         q(
           'INSERT INTO operations(id,fingerprint,result) VALUES(?,?,?)',
@@ -178,7 +187,7 @@ export function writes({ db, prepare: q, revision }: Connection, today: string) 
     const payload = JSON.stringify(rows.filter(Boolean));
     try {
       const snapshot = await revision();
-      const results = await db.batch<{ id: string }>([
+      const results = await commit<{ id: string }>(`billing:${crypto.randomUUID()}`, [
         q(
           'INSERT INTO write_guard SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM rental_meta WHERE version=?)',
           rentalSchemaVersion,

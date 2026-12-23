@@ -34,6 +34,12 @@ jobs:
       - run: npm run test
       - run: npm run build
       - run: npm run build:production
+      - name: Block ordinary releases during maintenance or after guarded installation
+        run: node --import tsx scripts/production-release.ts
+        env:
+          PRODUCTION_MAINTENANCE: ${{ vars.PRODUCTION_MAINTENANCE }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       - name: Deploy charge-generator production
         run: npm run deploy --workspace charge-generator -- --env=""
         env:

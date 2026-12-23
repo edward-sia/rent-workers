@@ -180,7 +180,7 @@ function field(value: unknown, kind: Kind, ids: Record<Name, Set<string>>): Valu
   return value[0];
 }
 
-export function normalize(records: Records, asOf: string): Entry[] {
+export function normalize(records: Records, asOf: string, historical?: ReadonlySet<string>): Entry[] {
   const ids = {} as Record<Name, Set<string>>;
   const all = new Set<string>();
   for (const name of names) {
@@ -200,6 +200,16 @@ export function normalize(records: Records, asOf: string): Entry[] {
     for (const r of records[name]) {
       const row: DataRow = { id: r.id, created_at: r.createdTime };
       for (const [key, [column, kind]] of Object.entries(entity.fields)) {
+        if (historical?.has(r.id)) {
+          if (column === 'monthly_cents' && r.fields[key] === undefined) {
+            row[column] = null;
+            continue;
+          }
+          if (column === 'amount_cents' && r.fields[key] === 0) {
+            row[column] = 0;
+            continue;
+          }
+        }
         row[column] = field(r.fields[key], kind, ids);
         if (entity.required.includes(key))
           check(row[column] !== null && String(row[column]).trim(), 'missing field');

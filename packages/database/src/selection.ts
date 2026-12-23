@@ -124,7 +124,11 @@ const verifiedRevision = `SELECT m.revision FROM rental_meta m CROSS JOIN rehear
     AND r.schema_json=(SELECT json_group_array(sql) FROM (SELECT sql FROM sqlite_schema
       WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' ORDER BY type,name))`;
 
-export async function verifyDataset(env: Staging, reads: DatasetRead[] = []): Promise<VerifiedReads> {
+export async function verifyDataset(
+  env: Pick<Staging, 'RENT_DB' | 'RENT_MANIFEST'>,
+  reads: DatasetRead[] = [],
+  production?: { account: string; database: string; release: string },
+): Promise<VerifiedReads> {
   const parts = reads.map(({ sql, columns }, index) => {
     const fields = columns
       .split(' ')
@@ -132,14 +136,21 @@ export async function verifyDataset(env: Staging, reads: DatasetRead[] = []): Pr
       .join(',');
     return `SELECT ${index},json_object(${fields}) FROM verified CROSS JOIN (${sql}) q`;
   });
+  const scope = production
+    ? ' AND EXISTS(SELECT 1 FROM production_identity WHERE account=? AND database_id=? AND release=?)'
+    : '';
   const query = [
-    `WITH verified AS MATERIALIZED (${verifiedRevision})
+    `WITH verified AS MATERIALIZED (${verifiedRevision}${scope})
       SELECT -1 AS part,revision AS payload FROM verified`,
     ...parts,
   ].join(' UNION ALL ');
   const args = reads.flatMap((r) => (r.argument === undefined ? [] : [r.argument]));
   const result = await env.RENT_DB.prepare(query)
-    .bind(env.RENT_MANIFEST, ...args)
+    .bind(
+      env.RENT_MANIFEST,
+      ...(production ? [production.account, production.database, production.release] : []),
+      ...args,
+    )
     .all<{ part: number; payload: number | string }>();
   const [header, ...rows] = result.results;
   if (
@@ -177,15 +188,24 @@ function monitoredStore(
   };
 }
 
+export type Admission = {
+  command(input: Command): Promise<Status>;
+  release: string;
+  fixed?: Backend;
+  verify(reads?: DatasetRead[]): Promise<VerifiedReads>;
+};
 export async function admission<T>(
-  env: Staging,
+  env: Staging | Admission,
   role: Role,
   run: (ticket: Status, track: TrackStore, verified?: VerifiedReads) => Promise<T>,
   update?: number,
   notify?: (notice: Notice) => Promise<void>,
   reads?: (ticket: Status) => Promise<ReadPlan>,
 ) {
-  const owner = selector(env);
+  const owner: Admission =
+    'command' in env
+      ? env
+      : { ...selector(env), release: env.RENT_RELEASE, verify: (reads) => verifyDataset(env, reads) };
   const requestId = crypto.randomUUID();
   const reference = crypto.randomUUID();
   console.info({ event: 'rental-invocation', role, reference });
@@ -194,7 +214,7 @@ export async function admission<T>(
     ticket = await owner.command({
       action: 'begin',
       role,
-      release: env.RENT_RELEASE,
+      release: owner.release,
       update,
       token: requestId,
       reference,
@@ -217,7 +237,8 @@ export async function admission<T>(
     !Number.isSafeInteger(ticket.generation) ||
     ticket.generation < 1 ||
     ticket.paused ||
-    ticket.release !== env.RENT_RELEASE
+    ticket.release !== owner.release ||
+    (owner.fixed && (backend !== owner.fixed || token !== requestId))
   )
     throw Error('Invalid admission');
 
@@ -245,7 +266,7 @@ export async function admission<T>(
     if (backend === 'd1') {
       const plan = await reads?.(ticket);
       try {
-        verified = await verifyDataset(env, plan?.queries);
+        verified = await owner.verify(plan?.queries);
       } finally {
         plan?.onComplete?.(verified !== undefined);
       }
@@ -260,7 +281,7 @@ export async function admission<T>(
   }
 }
 
-export function authorised(request: Request, env: Staging) {
+export function authorised(request: Request, env: Pick<Staging, 'RENT_CONTROL_TOKEN'>) {
   const secret = env.RENT_CONTROL_TOKEN;
   const supplied = request.headers.get('Authorization') ?? '';
   if (!secret || secret.length < 32 || supplied.length !== secret.length + 7) return false;

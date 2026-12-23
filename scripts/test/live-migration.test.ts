@@ -89,30 +89,49 @@ it('leaves an occupied destination alone', async () =>
     expect(await db.prepare("SELECT count(*) n FROM sqlite_schema WHERE name='prior'").first('n')).toBe(1);
   }));
 
-it('refuses even signed malformed rental data before creating tables',async()=>rehearsal(async db=>{
- const f=await input()
- f.data.entries.find(e=>e.name==='Rooms')!.row.code='bad code'
- f.approval=approval({...f.approval.run,manifest:digest(f.data)})
- await expect(stageProduction(db,f)).rejects.toThrow('room code')
- expect(await db.prepare("SELECT count(*) n FROM sqlite_schema WHERE name='rental_meta'").first('n')).toBe(0)
-}))
-it('retains approved historical zero rows without accepting a new zero',async()=>rehearsal(async db=>{
- const f=await input()
- for(const id of ['recBill4M1','recReceipt4']){
-  f.data.entries.find(e=>e.row.id===id)!.row.amount_cents=0
-  f.data.exceptions.push(id)
- }
- f.approval=approval({...f.approval.run,manifest:digest(f.data)})
- expect((await stageProduction(db,f)).verified).toBe(true)
- expect(await db.prepare('SELECT count(*) n FROM payments WHERE amount_cents=0').first('n')).toBe(1)
- await expect(db.prepare("UPDATE charges SET amount_cents=0 WHERE id='recBill1M12'").run()).rejects.toThrow()
-}))
+it('refuses even signed malformed rental data before creating tables', async () =>
+  rehearsal(async (db) => {
+    const f = await input();
+    f.data.entries.find((e) => e.name === 'Rooms')!.row.code = 'bad code';
+    f.approval = approval({ ...f.approval.run, manifest: digest(f.data) });
+    await expect(stageProduction(db, f)).rejects.toThrow('room code');
+    expect(await db.prepare("SELECT count(*) n FROM sqlite_schema WHERE name='rental_meta'").first('n')).toBe(
+      0,
+    );
+  }));
+it('retains approved historical zero rows without accepting a new zero', async () =>
+  rehearsal(async (db) => {
+    const f = await input();
+    for (const id of ['recBill4M1', 'recReceipt4']) {
+      f.data.entries.find((e) => e.row.id === id)!.row.amount_cents = 0;
+      f.data.exceptions.push(id);
+    }
+    f.approval = approval({ ...f.approval.run, manifest: digest(f.data) });
+    expect((await stageProduction(db, f)).verified).toBe(true);
+    expect(await db.prepare('SELECT count(*) n FROM payments WHERE amount_cents=0').first('n')).toBe(1);
+    await expect(
+      db.prepare("UPDATE charges SET amount_cents=0 WHERE id='recBill1M12'").run(),
+    ).rejects.toThrow();
+  }));
 
-it('requires an independent destination match and reports the sealed revision and per-table counts',async()=>rehearsal(async db=>{
- const f=await input()
- for(const other of [{account:'c'.repeat(32)},{database:'87654321-1234-4123-8123-123456789abc'},{name:'rent-production-other'},{bindings:1}]){
-  await expect(stageProduction(db,{...f,destination:{...f.destination,...other}})).rejects.toThrow('destination')
- }
- const result=await stageProduction(db,f)
- expect(result).toMatchObject({manifest:digest(f.data),counts:{Payments:4,Charges:15},revision:expect.any(Number),differences:{}})
-}))
+it('requires an independent destination match and reports the sealed revision and per-table counts', async () =>
+  rehearsal(async (db) => {
+    const f = await input();
+    for (const other of [
+      { account: 'c'.repeat(32) },
+      { database: '87654321-1234-4123-8123-123456789abc' },
+      { name: 'rent-production-other' },
+      { bindings: 1 },
+    ]) {
+      await expect(
+        stageProduction(db, { ...f, destination: { ...f.destination, ...other } }),
+      ).rejects.toThrow('destination');
+    }
+    const result = await stageProduction(db, f);
+    expect(result).toMatchObject({
+      manifest: digest(f.data),
+      counts: { Payments: 4, Charges: 15 },
+      revision: expect.any(Number),
+      differences: {},
+    });
+  }));

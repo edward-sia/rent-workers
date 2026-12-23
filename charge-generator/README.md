@@ -214,3 +214,5 @@ tsconfig.json
 ```
 
 The [matched generator scenarios](../payment-worker/test/integration/portfolio-scenarios.ts) compare two January runs per branch, including charge ownership, amounts and Discord summaries. Run `npm run test:parity` from the repository root. See [measurement limits](../docs/rental-parity.md).
+
+[Guarded production builds](../docs/production-cicd.md#closed-production-builds) are separate from the default Airtable release. Scheduled and manual runs share the billing claim until Discord completes. Keep the complete job inside the claim. Preserve the 15th at 00:00 UTC on the fixed builds and disable cron on the emergency stop. Run `npm test -- production-cutover.test` from the repository root.
