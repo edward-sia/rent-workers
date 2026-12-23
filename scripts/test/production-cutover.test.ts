@@ -26,7 +26,7 @@ it('stops ordinary releases before either deploy if maintenance or a protected b
  expect(workflow).toContain('drop_pending_updates: false')
 })
 it('prepares fixed A and B, or an emergency stop, without reusing staging bindings',()=>{
- const spec={...target,manifest:'d'.repeat(64),username:'ExampleBot',portfolio:true}
+ const spec={...target,manifest:'d'.repeat(64),username:'ExampleBot',portfolio:true,webhook:'https://payment-bot.demo.workers.dev/'}
  for(const mode of ['d1','airtable','closed'] as const){
  const [owner,consumer]=closedConfigs(mode,spec)
  expect(owner.name).toBe(bot)
@@ -66,9 +66,11 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
   let mf: Miniflare | undefined;
   try {
     const f = await input();
-    const configs=closedConfigs('d1',{...target,manifest:digest(f.data),username:'ExampleBot',portfolio:true})
-    const scripts = ['payment-worker', 'charge-generator'].map((dir,i) => {
-      const dest = join(folder, dir);
+    const spec={...target,manifest:digest(f.data),username:'ExampleBot',portfolio:true,webhook:'https://payment-bot.demo.workers.dev/'}
+    function build(mode:'d1'|'airtable'|'closed'){
+    const configs=closedConfigs(mode,spec)
+    return  ['payment-worker', 'charge-generator'].map((dir,i) => {
+      const dest = join(folder, mode,dir);
       const file=join(folder,dir+'.json')
       writeFileSync(file,JSON.stringify(configs[i]))
       execFileSync(
@@ -76,8 +78,11 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
         ['deploy', '--config', file, '--dry-run', '--outdir', dest],
         { cwd: dir, env: { ...process.env, CI: 'true', WRANGLER_SEND_METRICS: 'false' }, stdio: 'pipe' },
       );
-      return readFileSync(join(dest, 'production-d1.js'), 'utf8');
+      return readFileSync(join(dest, 'production-'+mode+'.js'), 'utf8');
     });
+    }
+    let scripts=build('d1')
+    let pendingUpdates=0
     const replies: {text?:string;reply_markup?:{inline_keyboard:{callback_data:string}[][]}}[] = [];
     const buttonFor=(part:string)=>replies.at(-1)!.reply_markup!.inline_keyboard.flat().find(b=>b.callback_data.includes(part))!.callback_data
     let onNotify:(()=>Promise<void>)|undefined;
@@ -89,6 +94,7 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
       outboundService: async (req: import('miniflare').Request) => {
         const host = new URL(req.url).hostname;
         if (host === 'api.telegram.org') {
+          if(req.url.endsWith('/getWebhookInfo'))return Reply.json({ok:true,result:{url:spec.webhook,pending_update_count:pendingUpdates}})
           replies.push(await req.json() as typeof replies[number]);
           return Reply.json({ ok: true, result: { message_id: 7 } });
         }
@@ -102,6 +108,8 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
       PRODUCTION_MANIFEST: digest(f.data),
       PRODUCTION_CONTROL: key,
       PRODUCTION_ACCOUNT: target.account,
+      PRODUCTION_WEBHOOK:spec.webhook,
+      TELEGRAM_BOT_USERNAME:spec.username,
       TELEGRAM_BOT_TOKEN: 'test',
       TELEGRAM_WEBHOOK_SECRET: secret,
       AUTHORIZED_USER_ID: '1234',
@@ -170,6 +178,7 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     };
     expect((await control(undefined, 'wrong')).status).toBe(401);
     expect((await send(1)).status).toBe(503);
+    expect((await (await mf.getWorker(bot)).fetch(root,{method:'POST'})).ok).toBe(false)
     expect((await control(open)).ok).toBe(false);
     const db = (await mf.getD1Database('PRODUCTION_DB', bot)) as unknown as D1Database;
     await stageProduction(db, f);
@@ -178,6 +187,9 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     await mf.setOptions(config());
     expect((await control({ ...open, botVersion: billingId })).ok).toBe(false);
     expect((await control({ ...open, action: 'select', backend: 'airtable' })).ok).toBe(false);
+    pendingUpdates=1
+    expect((await control(open)).ok).toBe(false)
+    pendingUpdates=0
     expect((await control(open)).ok).toBe(true);
     expect((await send(2)).status).toBe(200);
     const button = buttonFor('tenancy:recLease1');
@@ -198,6 +210,11 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     await send(14,buttonFor('method:Cash'))
     await send(15,buttonFor('date:'))
     const yes=buttonFor('confirm:yes:')
+    Object.assign(bindings,{RENT_DB:'wrong'})
+    await mf.setOptions(config())
+    expect((await send(16,yes)).status).toBe(503)
+    Reflect.deleteProperty(bindings,'RENT_DB')
+    await mf.setOptions(config())
     await send(16,yes)
     expect(replies.at(-1)?.text).toContain('Receipt rec')
     await send(16,yes)
@@ -206,12 +223,12 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     const pending=new Promise<void>(r=>started=r)
     const done=new Promise<void>(r=>releaseJob=r)
     onNotify=()=>{started();return done}
-    const cron=(await mf.getWorker(generator)).scheduled({scheduledTime:f.now.valueOf(),cron:'0 0 15 * *'})
+    const cron=(await mf.getWorker(generator)).scheduled({scheduledTime:f.now,cron:'0 0 15 * *'})
     await pending
     expect((await run()).status).toBe(503)
     expect(await (await control()).json()).toMatchObject({active:1})
     releaseJob()
-    await (await cron).waitUntil()
+    expect((await cron).outcome).toBe('ok')
     onNotify=undefined
     expect((await run()).ok).toBe(true);
     await mf.setOptions(config(release, botId));
@@ -221,7 +238,21 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     expect((await run()).status).toBe(503);
     expect((await control(open)).ok).toBe(false);
     expect((await control({ ...open, generation: 1 })).ok).toBe(true);
-    await send(4, button);
+    expect((await send(4,button)).ok).toBe(true)
+    expect(replies.at(-1)?.text).toMatch(/expired/i)
+    expect((await control({action:'close',generation:2})).ok).toBe(true)
+    scripts=build('closed')
+    await mf.setOptions(config())
+    expect((await run()).status).toBe(503)
+    expect((await send(5,yes)).status).toBe(503)
+    scripts=build('airtable')
+    const [fallback]=closedConfigs('airtable',spec)
+    const database=fallback.vars.PRODUCTION_DATABASE
+    Object.assign(bindings,{PRODUCTION_DATABASE:database,AIRTABLE_BASE_ID:database,AIRTABLE_TOKEN:'fictional'})
+    Object.assign(common,{d1Databases:{}})
+    await mf.setOptions(config())
+    expect((await control({...open,generation:2,database})).ok).toBe(true)
+    await send(5,yes);
     expect(replies.at(-1)?.text).toMatch(/expired/i);
   } finally {
     await mf?.dispose();

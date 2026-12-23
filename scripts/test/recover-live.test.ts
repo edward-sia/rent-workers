@@ -1,8 +1,12 @@
+import {realpathSync,mkdtempSync,rmSync,statSync,readFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import { expect, it } from 'vitest';
+import {digest} from '../rental-snapshot'
 import { input } from './production-fixture';
 import { rehearsal } from './rental-fixtures';
 import { stageProduction } from '../live-migration';
-import { readRecovery, planRecovery, applyRecovery, checkpoint, restoreCheckpoint } from '../recover-live';
+import { saveCheckpoint,readRecovery, planRecovery, applyRecovery, checkpoint, restoreCheckpoint } from '../recover-live';
 import { productionStore } from '@rent/database-d1';
 import { previewGeneration } from '@rent/database';
 import { randomBytes } from 'node:crypto';
@@ -59,19 +63,32 @@ it('journals billing, edits and a lost payment exactly once and proves restart s
     expect(encoded.includes('Revised')).toBe(false);
     expect(restoreCheckpoint(encoded, key)).toEqual(after);
     expect(() => restoreCheckpoint(encoded, randomBytes(32))).toThrow();
+    const dir=mkdtempSync(join(realpathSync(tmpdir()),'checkpoint-'))
+    try{
+     const file=saveCheckpoint(dir,after,key)
+     expect(statSync(file).mode&0o777).toBe(0o600)
+     expect(restoreCheckpoint(readFileSync(file,'utf8'),key)).toEqual(after)
+     expect(()=>saveCheckpoint(dir,after,key)).toThrow()
+    }finally{rmSync(dir,{recursive:true,force:true})}
     const before = f.data.entries;
-    const planB = planRecovery(before, before, after);
+    const planB = planRecovery(before, before, after,digest(f.data));
     expect(planB.changes).toHaveLength(5);
     const run = applyRecovery(planB, planB.approval, before, [], 2);
     expect(run.applied).toBe(2);
     const next = applyRecovery(planB, planB.approval, run.rows, run.ledger);
-    expect(next.applied).toBe(3);
+    expect(next.applied).toBe(3)
+    const archived=checkpoint({snapshot:after,progress:run},key)
+    const restarted=restoreCheckpoint<typeof archivedState>(archived,key)
+    const archivedState={snapshot:after,progress:run}
+    expect(restarted).toEqual(archivedState)
+    expect(applyRecovery(planB,planB.approval,restarted.progress.rows,restarted.progress.ledger)).toEqual(next)
+    expect(()=>planRecovery(before,before,{...after,manifest:'bad'},after.manifest)).toThrow()
     expect(applyRecovery(planB, planB.approval, next.rows, next.ledger).applied).toBe(0);
     expect(next.rows.find((e) => e.name === 'Properties')!.row.name).toBe('Revised');
     const mismatch = structuredClone(before);
     mismatch[0]!.row.name = 'unrelated';
-    expect(() => planRecovery(before, mismatch, after)).toThrow();
-    expect(() => planRecovery(before, before, { ...after, changes: after.changes.slice(1) })).toThrow();
+    expect(() => planRecovery(before,mismatch,after,digest(f.data))).toThrow();
+    expect(() => planRecovery(before,before,{...after,changes:after.changes.slice(1)},digest(f.data))).toThrow();
     expect(() => applyRecovery(planB, planB.approval, next.rows, [])).toThrow();
   });
 });
@@ -112,7 +129,7 @@ it('restores a linked move, bond and rent edit twice with durable remapped IDs',
  expect(moved.status).toBe('committed')
  const before=f.data.entries
  const after=await readRecovery(db)
- const plan=planRecovery(before,before,after)
+ const plan=planRecovery(before,before,after,digest(f.data))
  const ids=new Map(after.changes.filter(c=>!c.prior).map(c=>[c.record_id,'recMapped'+c.sequence]))
  expect(()=>applyRecovery(plan,'wrong',before,[],Infinity,ids)).toThrow()
  const first=applyRecovery(plan,plan.approval,before,[],Infinity,ids)

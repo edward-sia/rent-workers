@@ -107,3 +107,12 @@ it('retains approved historical zero rows without accepting a new zero',async()=
  expect(await db.prepare('SELECT count(*) n FROM payments WHERE amount_cents=0').first('n')).toBe(1)
  await expect(db.prepare("UPDATE charges SET amount_cents=0 WHERE id='recBill1M12'").run()).rejects.toThrow()
 }))
+
+it('requires an independent destination match and reports the sealed revision and per-table counts',async()=>rehearsal(async db=>{
+ const f=await input()
+ for(const other of [{account:'c'.repeat(32)},{database:'87654321-1234-4123-8123-123456789abc'},{name:'rent-production-other'},{bindings:1}]){
+  await expect(stageProduction(db,{...f,destination:{...f.destination,...other}})).rejects.toThrow('destination')
+ }
+ const result=await stageProduction(db,f)
+ expect(result).toMatchObject({manifest:digest(f.data),counts:{Payments:4,Charges:15},revision:expect.any(Number),differences:{}})
+}))
