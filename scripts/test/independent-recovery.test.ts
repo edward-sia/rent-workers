@@ -4,7 +4,14 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { archiveClient, productionStore } from '@rent/database-d1';
 import { previewGeneration } from '@rent/database';
-import { initializeArchive, archiveRequest, restoreArchive } from '../recovery-archive';
+import {
+  initializeArchive,
+  archiveRequest,
+  restoreArchive,
+  reviewPending,
+  resolvePending,
+  serveArchive,
+} from '../recovery-archive';
 import { readRecovery, planRecovery } from '../recover-live';
 import { stageProduction } from '../live-migration';
 import { input, archiveConfig } from './production-fixture';
@@ -41,7 +48,7 @@ async function exercise(run: (context: any) => Promise<void>) {
         const { action } = JSON.parse(body);
         if ((faults.before && action === 'reserve') || (faults.after && action === 'commit'))
           throw Error('offline');
-        const res = archiveRequest(path, config.ARCHIVE_TOKEN, new Request(url, init));
+        const res = await archiveRequest(path, config.ARCHIVE_TOKEN, new Request(url, init));
         if (faults.reply && action === 'commit') throw Error('acknowledgement lost');
         return res;
       };
@@ -111,6 +118,17 @@ it('never confirms a save by reading D1 alone when the recovery copy failed', ()
     await expect(restoreArchive(path, config)).rejects.toThrow();
     expect((await store().recordPayment(payment)).status).toBe('unknown');
     expect((await readRecovery(db)).changes).toHaveLength(1);
+    const frozen = await readRecovery(db);
+    const review = await reviewPending(path, config, frozen);
+    expect(review.operation).toBe(payment.operationId);
+    await expect(resolvePending(path, config, frozen, 'bad')).rejects.toThrow();
+    const altered = structuredClone(frozen);
+    altered.rows[0]!.row.name = 'Drift';
+    await expect(resolvePending(path, config, altered, review.approval)).rejects.toThrow();
+    await resolvePending(path, config, frozen, review.approval);
+    expect(await restoreArchive(path, config)).toEqual(frozen);
+    await archive.check(db);
+    await expect(resolvePending(path, config, frozen, review.approval)).rejects.toThrow();
   }));
 it('treats a lost external acknowledgement as uncertain and never repeats the receipt', () =>
   exercise(async ({ store, faults, path, config, db }) => {
@@ -139,4 +157,36 @@ it('blocks restoration after a lost D1 result with no evidence of the outcome', 
     expect((await store(lost).recordPayment(payment)).status).toBe('unknown');
     await expect(restoreArchive(path, config)).rejects.toThrow();
     expect((await readRecovery(db)).changes).toHaveLength(1);
+  }));
+
+it('authenticates the standalone receiver and verifies persisted data without a running receiver', () =>
+  exercise(async ({ config, path, db }) => {
+    const server = await serveArchive(path, config.ARCHIVE_TOKEN, 0);
+    const route = 'http://127.0.0.1:' + server.address().port + '/append';
+    const transport = (_: string, init: RequestInit) => fetch(route, init);
+    try {
+      const wrong = archiveClient({ ...config, ARCHIVE_TOKEN: 'u'.repeat(40) }, transport);
+      await expect(wrong.check(db)).rejects.toThrow();
+      const archive = archiveClient(config, transport);
+      await archive.check(db);
+      expect(
+        (await productionStore(db, payment.paidDate, undefined, archive).recordPayment(payment)).status,
+      ).toBe('committed');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+    expect(await restoreArchive(path, config)).toEqual(await readRecovery(db));
+  }));
+it('does not acknowledge generation when storing its changes fails', () =>
+  exercise(async ({ db, store, now, faults, path, config }) => {
+    const preview = await previewGeneration(store(), now);
+    faults.after = true;
+    const results = await store().generateRents(preview.bills);
+    expect(results.map((r: { status: string }) => r.status)).toEqual(['unknown', 'unknown', 'unknown']);
+    const frozen = await readRecovery(db);
+    const reviewed = await reviewPending(path, config, frozen);
+    expect(reviewed.operation).toMatch(/^billing:/);
+    await resolvePending(path, config, frozen, reviewed.approval);
+    expect(await restoreArchive(path, config)).toEqual(frozen);
+    expect((await previewGeneration(store(), now)).bills).toEqual([]);
   }));
