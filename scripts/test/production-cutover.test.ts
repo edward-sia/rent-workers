@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Miniflare, Response as Reply, type MiniflareOptions } from 'miniflare';
+import { drainPending, holdMessage, readHeld } from '../pending-messages';
+import { randomBytes } from 'node:crypto';
 import { it, expect } from 'vitest';
 import { TABLES } from '@rent/airtable-client';
 import { archiveConfig, input, target, release } from './production-fixture';
@@ -128,7 +130,7 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
         if (host === 'archive.invalid') {
           if (inaccessible) return new Reply(null, { status: 503 });
           const res = await archiveRequest(
-            archive,
+            req.url.endsWith('/other') ? archive + '-other' : archive,
             remote.ARCHIVE_TOKEN,
             new Request(req.url, {
               method: req.method,
@@ -260,9 +262,42 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     expect((await control(open)).ok, 'missing independent archive key').toBe(false);
     Object.assign(bindings, remote);
     await mf.setOptions(config());
-    pendingUpdates = 1;
+    const alternate = { ...remote, ARCHIVE_URL: 'https://archive.invalid/other' };
+    await initializeArchive(
+      archive + '-other',
+      await readRecovery((await mf.getD1Database('PRODUCTION_DB', bot)) as unknown as D1Database),
+      alternate,
+    );
+    generatorBindings = { ARCHIVE_URL: alternate.ARCHIVE_URL };
+    await mf.setOptions(config());
+    expect((await control(open)).ok, 'different archives').toBe(false);
+    generatorBindings = {};
+    await mf.setOptions(config());
+    const held = mkdtempSync(join(folder, 'held-'));
+    const holdKey = randomBytes(32);
+    const queue = [
+      { update_id: 101, message: { text: '/pay' } },
+      { update_id: 102, callback_query: { data: 'confirm:yes:expired' } },
+    ];
+    pendingUpdates = queue.length;
     expect((await control(open)).ok).toBe(false);
-    pendingUpdates = 0;
+    const pauseDelivery = async () => {
+      await drainPending(
+        async (offset) => {
+          if (offset !== undefined) while (queue.length && queue[0]!.update_id < offset) queue.shift();
+          return [...queue];
+        },
+        async (item) => holdMessage(held, bot, holdKey, item),
+      );
+    };
+    await pauseDelivery();
+    queue.push({ update_id: 103, message: { text: '1.01' } });
+    pendingUpdates = queue.length;
+    expect((await control(open)).ok).toBe(false);
+    await pauseDelivery();
+    pendingUpdates = queue.length;
+    expect(readHeld(held, bot, holdKey).map((u) => u.update_id)).toEqual([101, 102, 103]);
+    expect(replies).toHaveLength(0);
     expect((await control(open)).ok).toBe(true);
     expect((await send(2)).status).toBe(200);
     const button = buttonFor('tenancy:recLease1');

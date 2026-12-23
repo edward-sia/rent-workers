@@ -162,7 +162,9 @@ it('blocks restoration after a lost D1 result with no evidence of the outcome', 
 it('authenticates the standalone receiver and verifies persisted data without a running receiver', () =>
   exercise(async ({ config, path, db }) => {
     const server = await serveArchive(path, config.ARCHIVE_TOKEN, 0);
-    const route = 'http://127.0.0.1:' + server.address().port + '/append';
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error('No listener');
+    const route = 'http://127.0.0.1:' + address.port + '/append';
     const transport = (_: string, init: RequestInit) => fetch(route, init);
     try {
       const wrong = archiveClient({ ...config, ARCHIVE_TOKEN: 'u'.repeat(40) }, transport);
@@ -189,4 +191,22 @@ it('does not acknowledge generation when storing its changes fails', () =>
     await resolvePending(path, config, frozen, reviewed.approval);
     expect(await restoreArchive(path, config)).toEqual(frozen);
     expect((await previewGeneration(store(), now)).bills).toEqual([]);
+  }));
+
+it('refuses to acknowledge a batch missing its last journal result', () =>
+  exercise(async ({ db, store, path, config }) => {
+    const incomplete = {
+      prepare: db.prepare.bind(db),
+      async batch(items: unknown[]) {
+        const results = await db.batch(items);
+        results.at(-1).results = [];
+        return results;
+      },
+    };
+    expect((await store(incomplete).recordPayment(payment)).status).toBe('unknown');
+    await expect(restoreArchive(path, config)).rejects.toThrow();
+  }));
+it('refuses an unprotected production store', () =>
+  exercise(async ({ db }) => {
+    expect(() => Reflect.apply(productionStore, undefined, [db, payment.paidDate])).toThrow();
   }));
