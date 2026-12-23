@@ -24,7 +24,7 @@ type Change = {
   prior: DataRow | null;
   current: DataRow;
 };
-type Recovery = { manifest: string; rows: Entry[]; changes: Change[] };
+export type Recovery = { manifest: string; rows: Entry[]; changes: Change[] };
 type Mapping = { sequence: number; operation: string; source: string; destination: string; verified: string };
 
 export async function readRecovery(db: D1Database): Promise<Recovery> {
@@ -112,6 +112,18 @@ function replay(
     ledger.push(proof);
   }
   return { rows: [...rows.values()], ledger, pairs };
+}
+export function reconstruct(baseline: Recovery, changes: Change[]) {
+  const { rows } = replay(baseline.rows, changes, []);
+  return {
+    manifest: baseline.manifest,
+    changes,
+    rows: rows.sort(
+      (a, b) =>
+        names.indexOf(a.name) - names.indexOf(b.name) ||
+        (a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0),
+    ),
+  };
 }
 export function planRecovery(baseline: Entry[], current: Entry[], snapshot: Recovery, manifest: string) {
   check(manifest === snapshot.manifest && /^[a-f0-9]{64}$/.test(manifest), 'manifest');

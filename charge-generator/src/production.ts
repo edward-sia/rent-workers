@@ -1,19 +1,25 @@
 import { rentChangesTable } from '@rent/airtable-client';
 import { createAirtableStore } from '@rent/database-airtable';
-import { productionStore } from '@rent/database-d1';
+import { archiveClient, productionStore, type ArchiveConfig } from '@rent/database-d1';
 import { maintenance, operator, production, type Production } from '@rent/database/production-admission';
 import { admission, unavailable, type Backend } from '@rent/database/selection';
 import { generateCharges } from './charges';
 import { requireBearer } from './auth';
 import type { Env } from './index';
 
-type Config = Env & Production;
+type Config = Env & Production & ArchiveConfig;
 export function generator(backend: Backend) {
 	async function bill(env: Config, now: Date) {
 		await admission(production(env, backend), 'billing', async (_, track, verified) => {
 			const rentalStore =
 				backend === 'd1'
-					? () => productionStore(env.PRODUCTION_DB!, now.toISOString().slice(0, 10), verified)
+					? () =>
+							productionStore(
+								env.PRODUCTION_DB!,
+								now.toISOString().slice(0, 10),
+								verified,
+								archiveClient(env),
+							)
 					: undefined;
 			await generateCharges(
 				{ ...env, rentalStore },
@@ -35,9 +41,13 @@ export function generator(backend: Backend) {
 					if (backend === 'airtable' && !rentChangesTable(env)) throw Error('Missing rent changes table');
 					const owner = production(env, backend);
 					const { generation, paused } = await owner.command({ action: 'status' });
-					if (backend === 'd1') await owner.verify();
+					let archive: string | null = null;
+					if (backend === 'd1') {
+						await owner.verify();
+						archive = await archiveClient(env).check(env.PRODUCTION_DB!);
+					}
 					return Response.json(
-						{ ...owner.identity, generation, paused },
+						{ ...owner.identity, archive, generation, paused },
 						{ headers: { 'Cache-Control': 'no-store' } },
 					);
 				}

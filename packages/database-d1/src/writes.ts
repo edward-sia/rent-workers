@@ -1,3 +1,4 @@
+import { ArchiveUnavailable, type RecoveryArchive } from './archive';
 import { rentalSchemaVersion } from './schema';
 import type { RentalStore, RentBill, Review, SaveResult } from '@rent/database';
 import { buildBondCharge, buildRentCharge, calendarTime } from '@rent/tenancy';
@@ -40,15 +41,53 @@ function constraint(error: unknown) {
   return error instanceof Error && /constraint failed|stale_review|paid bill|immutable/i.test(error.message);
 }
 
-export function writes({ db, prepare: q, revision }: Connection, today: string, journal = false) {
-  async function commit<T>(operation: string, statements: D1PreparedStatement[]) {
+export function writes(
+  { db, prepare: q, revision }: Connection,
+  today: string,
+  journal = false,
+  archive?: RecoveryArchive,
+) {
+  async function commit<T>(operation: string, statements: D1PreparedStatement[], expectedRows?: number) {
     if (!journal) return db.batch<T>(statements);
-    const results = await db.batch<T>([
+    const business = [
       q('INSERT INTO write_context VALUES(1,?)', operation),
       ...statements,
       q('DELETE FROM write_context WHERE singleton=1'),
-    ]);
-    return results.slice(1, -1);
+    ];
+    if (!archive) return (await db.batch<T>(business)).slice(1, -1);
+    const reservation = await archive.reserve(db, operation).catch(() => {
+      throw new ArchiveUnavailable();
+    });
+    const history = () =>
+      q('SELECT * FROM recovery_changes WHERE sequence>? ORDER BY sequence', reservation.previous);
+    let results: D1Result<T>[];
+    try {
+      results = await db.batch<T>([
+        q(
+          'INSERT INTO write_guard SELECT 0 WHERE (SELECT coalesce(max(sequence),0) FROM recovery_changes)<>?',
+          reservation.previous,
+        ),
+        ...business,
+        history(),
+      ]);
+    } catch (error) {
+      try {
+        const rows = (await history().all()).results;
+        if (!rows.length && !constraint(error)) throw new ArchiveUnavailable();
+        await reservation.complete(rows);
+      } catch {
+        throw new ArchiveUnavailable();
+      }
+      throw error;
+    }
+    const effects = results.slice(2, -2);
+    const evidence = results.at(-1)?.results;
+    if (!evidence || evidence.length !== (expectedRows ?? effects[1]?.results.length))
+      throw new ArchiveUnavailable();
+    await reservation.complete(evidence).catch(() => {
+      throw new ArchiveUnavailable();
+    });
+    return effects;
   }
   // A failed CHECK aborts every statement in D1's batch, including the operation claim.
   const guard = (version: number) =>
@@ -76,18 +115,23 @@ export function writes({ db, prepare: q, revision }: Connection, today: string, 
     const result = applied(plan.map((s) => s.effect));
     try {
       const snapshot = await revision();
-      await commit(input.operationId, [
-        guard(snapshot),
-        q(
-          'INSERT INTO operations(id,fingerprint,result) VALUES(?,?,?)',
-          input.operationId,
-          signature,
-          JSON.stringify(result),
-        ),
-        ...plan.flatMap((s) => [s.statement, changed()]),
-      ]);
+      await commit(
+        input.operationId,
+        [
+          guard(snapshot),
+          q(
+            'INSERT INTO operations(id,fingerprint,result) VALUES(?,?,?)',
+            input.operationId,
+            signature,
+            JSON.stringify(result),
+          ),
+          ...plan.flatMap((s) => [s.statement, changed()]),
+        ],
+        plan.length,
+      );
       return result;
     } catch (error) {
+      if (error instanceof ArchiveUnavailable) return failed('unknown');
       // Resolve races and response loss by reading the prior outcome. Never replay a write.
       try {
         const prior = await q(
@@ -208,6 +252,7 @@ export function writes({ db, prepare: q, revision }: Connection, today: string, 
       const created = new Set(results[1]!.results.map((r) => r.id));
       return rows.map((r) => (r && created.has(r.id) ? applied([r]) : failed('conflict')));
     } catch (error) {
+      if (error instanceof ArchiveUnavailable) return rows.map(() => failed('unknown'));
       if (constraint(error)) return rows.map(() => failed('conflict'));
       // The INSERT may have committed. Match only this attempt's preallocated IDs
       // and business fields. A different run's bill is never evidence of our save.
