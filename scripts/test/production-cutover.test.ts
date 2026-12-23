@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { realpathSync,mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Miniflare, Response as Reply, type MiniflareOptions } from 'miniflare';
@@ -9,7 +9,8 @@ import { it, expect } from 'vitest';
 import { TABLES } from '@rent/airtable-client';
 import { archiveConfig, input, target, release } from './production-fixture';
 import { initializeArchive, archiveRequest, restoreArchive } from '../recovery-archive';
-import { readRecovery } from '../recover-live';
+import {saveCheckpoint,readRecovery} from '../recover-live';
+import {confirmBackup} from '../cutover-backup'
 import { stageProduction } from '../live-migration';
 import { digest } from '../rental-snapshot';
 import { guardRelease, closedConfigs, guardLegacy } from '../production-release';
@@ -79,7 +80,8 @@ it('will not install over active, unknown, or mixed production versions', () => 
     expect(() => guardRelease([{ ...pair[0]!, ...patch }, pair[1]!], [botId, billingId], 0)).toThrow();
   expect(() => guardRelease(pair, [botId, billingId], 1)).toThrow();
 });
-it('requires paired approval and a sealed production dataset, scopes callbacks and fails closed', async () => {
+it.each(['d1','journal'] as const)('requires paired approval for %s, scopes callbacks and fails closed', async (mode) => {
+    const journal=mode==='journal'
   const folder = mkdtempSync(join(tmpdir(), 'fixed-production-'));
   let mf: Miniflare | undefined;
   try {
@@ -94,8 +96,9 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
       portfolio: true,
       webhook: 'https://payment-bot.demo.workers.dev/',
     };
-    function build(mode: 'd1' | 'airtable' | 'closed') {
-      const configs = closedConfigs(mode, spec);
+    let proof={backup:'1'.repeat(64),importRelease:release}
+    function build(mode: 'd1' | 'airtable' | 'closed' | 'journal') {
+      const configs = closedConfigs(mode, mode==='journal'?{...spec,...proof}:spec);
       return ['payment-worker', 'charge-generator'].map((dir, i) => {
         const dest = join(folder, mode, dir);
         const file = join(folder, dir + '.json');
@@ -108,7 +111,7 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
         return readFileSync(join(dest, 'production-' + mode + '.js'), 'utf8');
       });
     }
-    let scripts = build('d1');
+    let scripts = build(mode);
     let pendingUpdates = 0;
     let onWebhook: (() => Promise<void>) | undefined;
     let generatorBindings: Record<string, string> = {};
@@ -247,6 +250,23 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     expect((await control(open)).ok).toBe(false);
     const db = (await mf.getD1Database('PRODUCTION_DB', bot)) as unknown as D1Database;
     const imported = await stageProduction(db, f);
+    if(journal){
+      Object.assign(bindings,{PRODUCTION_BACKUP:proof.backup,PRODUCTION_IMPORT_RELEASE:release})
+      await mf.setOptions(config())
+      expect((await control(open)).ok).toBe(false)
+      const current=await mf.getD1Database('PRODUCTION_DB',bot) as unknown as D1Database
+      const backupKey=randomBytes(32)
+      const file=saveCheckpoint(realpathSync(folder),await readRecovery(current),backupKey)
+      proof=await confirmBackup(current,imported,file,backupKey)
+      Object.assign(bindings,{PRODUCTION_BACKUP:proof.backup})
+      Object.assign(open,{backup:proof.backup})
+      generatorBindings={PRODUCTION_BACKUP:'8'.repeat(64)}
+      await mf.setOptions(config())
+      expect((await control(open)).ok).toBe(false)
+      generatorBindings={}
+      await mf.setOptions(config())
+      expect((await control({...open,backup:'0'.repeat(64)})).ok).toBe(false)
+    }else{
     await initializeArchive(archive, await readRecovery(db), remote, imported.baseline);
     Object.assign(bindings, remote);
     await mf.setOptions(config('b'.repeat(40)));
@@ -274,6 +294,7 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     expect((await control(open)).ok, 'different archives').toBe(false);
     generatorBindings = {};
     await mf.setOptions(config());
+    }
     const held = mkdtempSync(join(folder, 'held-'));
     const holdKey = randomBytes(32);
     const queue = [
@@ -334,6 +355,15 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
         .prepare('SELECT count(*) n FROM payments WHERE amount_cents=101')
         .first('n'),
     ).toBe(1);
+    if(journal){
+     expect((await run()).status).toBe(503)
+     const startBilling={...open,generation:1,action:'enable-billing'}
+     expect((await control({...startBilling,generation:0})).ok).toBe(false)
+     expect((await control({...startBilling,billingVersion:botId})).ok).toBe(false)
+     expect((await control(startBilling)).ok).toBe(true)
+     const snapshot=await readRecovery(await mf.getD1Database('PRODUCTION_DB',bot) as unknown as D1Database)
+     expect(snapshot.changes.filter(c=>c.table==='payments')).toHaveLength(1)
+    }
     let started!: () => void, releaseJob!: () => void;
     const pending = new Promise<void>((r) => (started = r));
     const done = new Promise<void>((r) => (releaseJob = r));
@@ -349,7 +379,7 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     expect((await cron).outcome).toBe('ok');
     onNotify = undefined;
     expect((await run()).ok).toBe(true);
-    expect(await restoreArchive(archive, remote)).toEqual(
+    if(!journal)expect(await restoreArchive(archive, remote)).toEqual(
       await readRecovery((await mf.getD1Database('PRODUCTION_DB', bot)) as unknown as D1Database),
     );
     await mf.setOptions(config(release, botId));
@@ -359,6 +389,7 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     expect((await run()).status).toBe(503);
     expect((await control(open)).ok).toBe(false);
     expect((await control({ ...open, generation: 1 })).ok).toBe(true);
+    if(journal)expect((await run()).status).toBe(503)
     expect((await send(4, button)).ok).toBe(true);
     expect(replies.at(-1)?.text).toMatch(/expired/i);
     expect((await control({ action: 'close', generation: 2 })).ok).toBe(true);
@@ -382,6 +413,7 @@ it('requires paired approval and a sealed production dataset, scopes callbacks a
     await mf.setOptions(config());
     expect((await run()).status).toBe(503);
     expect((await send(5, yes)).status).toBe(503);
+    if(journal)return
     scripts = build('airtable');
     const [fallback] = closedConfigs('airtable', spec);
     const database = fallback.vars.PRODUCTION_DATABASE;
