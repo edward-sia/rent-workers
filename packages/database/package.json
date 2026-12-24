@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./production-admission": "./src/production-admission.ts",
+    "./fictional": "./src/fictional.ts",
     "./selection": "./src/selection.ts"
   },
   "scripts": {

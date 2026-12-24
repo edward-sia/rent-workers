@@ -18,9 +18,9 @@
     "test:watch": "vitest",
     "build": "npm run build     --workspaces --if-present",
     "build:production": "npm run build --workspace charge-generator -- --env=\"\" && npm run build --workspace payment-worker -- --env=\"\"",
-    "build:staging": "npm run build --workspace charge-generator -- --env staging && npm run build --workspace payment-worker -- --env staging",
+    "build:staging": "npm run build --workspace charge-generator -- --env fictional && npm run build --workspace payment-worker -- --env fictional",
     "deploy:production": "npm run deploy --workspace charge-generator -- --env=\"\" && npm run deploy --workspace payment-worker -- --env=\"\"",
-    "deploy:staging": "tsx scripts/staging-deploy.ts",
+    "deploy:staging": "tsx scripts/deploy-fictional.ts",
     "check:schema": "tsx scripts/check-airtable-schema.ts"
   },
   "devDependencies": {

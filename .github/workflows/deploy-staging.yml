@@ -4,21 +4,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      mode:
-        description: Staging deployment
-        type: choice
-        options: [auto, activate, update]
-        default: auto
-      generation:
-        description: Expected paused generation for an update, or 0 for first activation
-        type: string
-      replace:
-        description: Only for recovery, exact failed reservation SHA to supersede
-        type: string
-      confirmation:
-        description: For activate or update, enter staging-maintenance after draining both Workers
-        type: string
 
 concurrency:
   group: staging-deploy
@@ -46,16 +31,9 @@ jobs:
       - name: Guard staging and verify both Workers
         run: npm run deploy:staging
         env:
-          MODE: ${{ inputs.mode || 'auto' }}
-          EXPECTED_GENERATION: ${{ inputs.generation }}
-          REPLACE_RELEASE: ${{ inputs.replace }}
-          CONFIRMATION: ${{ inputs.confirmation }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           STAGING_PAYMENT_BOT_URL: ${{ vars.STAGING_PAYMENT_BOT_URL }}
           STAGING_CHARGE_GENERATOR_URL: ${{ vars.STAGING_CHARGE_GENERATOR_URL }}
           STAGING_TELEGRAM_BOT_TOKEN: ${{ secrets.STAGING_TELEGRAM_BOT_TOKEN }}
-          STAGING_TELEGRAM_WEBHOOK_SECRET: ${{ secrets.STAGING_TELEGRAM_WEBHOOK_SECRET }}
-          RENT_CONTROL_TOKEN: ${{ secrets.STAGING_RENT_CONTROL_TOKEN }}
           RENT_D1_ID: ${{ vars.STAGING_RENT_D1_ID }}
-          RENT_MANIFEST: ${{ vars.STAGING_RENT_MANIFEST }}

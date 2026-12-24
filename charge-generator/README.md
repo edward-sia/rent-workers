@@ -1,6 +1,8 @@
 # charge-generator
 
-Cloudflare Worker that creates monthly rent charge records in Airtable and notifies Discord.
+Production uses the D1 journal. [Continuous staging](../docs/staging-cicd.md) uses the fictional D1 pair in `src/fictional.ts` in each Worker. Keep staging billing manual and staging records fictional. Treat Airtable setup and switch instructions below as historical references for offline tests only.
+
+Cloudflare Worker that creates monthly rent charge records in D1 and notifies Discord.
 
 ## What It Does
 

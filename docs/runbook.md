@@ -4,11 +4,11 @@ Operational notes for the productionized Workers.
 
 ## Rental data access
 
-Production and pre-activation staging use Airtable. Only an approved staging trial can switch stores. Each Telegram update and billing run has its own [rental store](../packages/database/src/store.ts). For a missing record inspect the [adapter's projections and filters](../packages/database-airtable/src/store.ts). For an interrupted operation inspect the [write order and verification checks](../packages/database-airtable/src/writes.ts).
+Both Workers use [D1](../packages/database-d1/README.md). Production uses the recovery journal. [Staging](staging-cicd.md) uses persistent fictional records. Keep the archived source, deferred data and verified backup private.
 
-A committed save returns the verified record IDs in order and the affected amounts where representable in whole cents. A changed review is a conflict. A definite rejection before the first save leaves the operation unchanged. An ambiguous response can mean the request committed. A partial result identifies only the verified prefix, so check the next record too. Existing ConfirmLock claims, manual verification and retry limits still apply. The store does not add transaction guarantees across Airtable calls.
+Use protected read-only GET `/__maintenance?verify=1` and `/health` for production. Check the installed pair, D1 identity, generation, billing state, queue, totals and journal progression against the last verified checkpoint. Use existing receipts and independent payment evidence for individual transactions. Record any missing evidence as pending. Never give the monitor database credentials or trigger a billing run as a probe.
 
-**Existing move-in and move-out limitation.** If a request times out or an earlier PATCH may have applied before a later rejection, verify the tenancy end date and room status in Airtable before retrying. The store tracks that uncertainty. The current Telegram messages can still describe a final 4xx response as a rejection even when the first update may have succeeded.
+For a partial or uncertain save, check the affected records and receipt IDs before manually retrying. Once D1 has changed, close both roles and recover forward from the verified backup and journal. Never reopen the frozen source as a writer.
 
 Run `npm test -- store-contract.test.ts` to exercise these contracts offline. The [billing preview](../packages/database/src/generation.ts) uses the scheduled time and performs reads only. The authenticated `/run` route still saves charges and posts a summary.
 
@@ -67,6 +67,8 @@ The full journey checks the original records after each step and ends with 2 pro
 
 ## Telegram portfolio rollout
 
+> Historical base setup only. D1 reads its own properties and rent decisions. Skip the base configuration below.
+
 `/portfolio` is off by default. One authorised Telegram user manages one Airtable base per environment. The command and its move-in handoff require that user's private chat. Existing independent commands retain their audience. Telegram can retain chat history. Review the [V1 rules](superpowers/specs/2026-12-06-personal-property-onboarding-design.md) and [release checklist](superpowers/plans/2026-12-07-personal-property-onboarding.md) before adoption.
 
 ### Prepare each base separately
@@ -123,75 +125,19 @@ The longest move-in leaves one second for revalidation under this conservative m
 
 ## Staging database switch
 
-Only use this procedure after [approved activation](staging-cicd.md#deployment-flow). A is the original staging base. B is a reconciled staging D1 database. Switching changes the route for both Workers and leaves records where they were written.
-
-Use HTTPS on the approved staging host. Send the dedicated control token as a Bearer header from a protected client. Keep tokens, status output and claim IDs private. The generator accepts only GET at `/__rental`. Only the bot accepts control POSTs. Public health checks expose no routing information.
-
-| Step | Request to the bot at `/__rental` |
-|---|---|
-| Inspect | GET. Check backend, generation, release, paused state, active claims and recent control history. Compare the generator's GET response with the bot's identity. |
-| Pause | POST `{"action":"pause","generation":1}` using the current generation. Stop user input, imports and edits first. Avoid cron. Check Telegram has no pending updates. |
-| Drain | GET until active is zero. Never assume a timeout released a claim. |
-| Select | POST `{"action":"select","generation":1,"backend":"d1"}`. Both Workers must verify the same selector, release and manifest. B requires a sealed, intact schema. A successful selection advances the generation and leaves traffic paused. |
-| Reopen | Check both identities and the empty queue again. POST `{"action":"resume","generation":2}` with the returned generation. Start a new Telegram command after the next clock second. |
-| Return | Pause and drain again, select `airtable` with the current generation and resume with the new one. Confirm B is unchanged and A still has its original records. |
-
-Use the actual generation from GET at each step. After first activation the initial state is paused on A at generation 1. Resume A before the first trial. A switch never registers a webhook. During a pause, the bot acknowledges duplicates and tells the operator to restart new requests after maintenance. It touches no rental data. Failed notices can retry delivery without running the original command. Earlier buttons, old typed replies and repeated update IDs cannot initiate a save on another store.
+Staging is fixed to the fictional D1 dataset. The old switch exists only for offline comparisons.
 
 ### Inspect an interrupted operation
 
-A lost selector response triggers cleanup over a fresh connection. Repeating a completion acknowledgement cannot repeat a save. If no write began, Telegram redelivery sends a restart notice. If a write may have started, it asks the user to inspect the records.
-
-Pause the pair and read status. Each pending entry shows the role, operation, start time (`startedAt` in Unix milliseconds), ticket and uncertainty flag. Keep tickets private. If `uncertain` is already true, proceed to inspection. Otherwise treat the operation as running until you can verify it ended.
-
-**Confirm termination only for a stopped invocation.**
-
-1. Find the `rental-invocation` event in the matching staging Worker's [invocation logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/). Match the role, release and start time. Use the same request ID to check the final invocation outcome, including scheduled background work. A timer, a lost connection or the start event alone cannot establish termination. If the log is absent or ambiguous, stay paused.
-2. POST the following to the protected bot endpoint. Substitute the current generation, role (`bot` or `billing`), ticket from status and separate reference from the log. The operator verifies termination. The selector checks the identifiers and does not query Cloudflare logs.
-
-```json
-{"action":"confirm-termination","generation":2,"role":"bot","token":"<pending-ticket>","reference":"<invocation-reference>","terminated":true}
-```
-
-3. Read status again. Only that entry should have changed to uncertain. Confirmation rejects later write checkpoints and keeps the pair paused. It does not release the ticket.
-
-**Inspect before resolving.** Check receipts, bills or other affected records on the original store. For billing, check the entire run. Confirm any outstanding writes have settled. Only then POST `{"action":"resolve","generation":2,"token":"<inspected-ticket>","inspected":true}` with the actual generation and ticket. Check every other entry. Resume separately after the queue drains. Never automatically repeat a save.
-
-### Recover to Airtable during a reserved deployment
-
-Use this only when the deployment has stopped, both Workers serve the reserved revision and D1 cannot be verified. Keep the pair paused. Verify that there are no active or uncertain entries, pending Telegram updates or concurrent deployments. Account for D1-only writes before allowing any retries. If the releases differ, first repair the pair through the [deployment workflow](staging-cicd.md#deployment-flow).
-
-With explicit operator approval, POST `{"action":"recover-airtable","generation":4,"deployment":"<reserved-revision>","inspected":true}` to the protected bot endpoint. Use the values from the current status. Both Workers must agree on the release, selector, dataset and generation. Each checks staging Airtable read access using a query that returns no records. These checks do not prove write access or reconcile data.
-
-Success clears the reservation, selects Airtable and advances the generation, invalidating all previous buttons and sessions. Traffic stays paused. Verify both identities and the new generation before a separate resume. D1 records remain untouched. If a check fails, inspect the current state and preserve the queue.
+Check the role, operation, invocation reference and completion evidence. Do not replay writes. Keep uncertain claims paused until the matching transaction and any reply have been checked.
 
 ## Staging deploy failed
 
-The staging deploy workflow is `.github/workflows/deploy-staging.yml`.
-
-Check:
-
-1. GitHub Environment `staging` exists.
-2. Environment secrets exist: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `STAGING_TELEGRAM_BOT_TOKEN`, `STAGING_TELEGRAM_WEBHOOK_SECRET`.
-3. Environment variables exist: `STAGING_CHARGE_GENERATOR_URL`, `STAGING_PAYMENT_BOT_URL`.
-4. Cloudflare staging Worker secrets exist for both Workers. See `docs/staging-cicd.md`.
-5. `payment-worker/wrangler.toml` still points staging `SESSION_KV` to `17e24003884e454dbd96d81acc37bf2d`, and declares the `CONFIRM_LOCK` Durable Object binding under `env.staging`.
-6. `charge-generator/wrangler.jsonc` and `payment-worker/wrangler.toml` still point staging `AIRTABLE_BASE_ID` to `appzRYFa1yW5pQDEW`.
-
-Local config check:
-
-```bash
-npm run build:staging
-```
-
-Smoke endpoint check:
-
-```bash
-curl https://charge-generator-staging.<subdomain>.workers.dev/health
-curl https://payment-bot-staging.<subdomain>.workers.dev/health
-```
+Follow the [paired staging checks](staging-cicd.md#check-or-recover).
 
 ## Production deploy failed
+
+> The following provider-specific instructions are historical. Follow the [journal recovery procedure](#journal-recovery-for-initial-cutover) for production D1. Never dispatch legacy deployment or schema workflows.
 
 The production deploy workflow is `.github/workflows/deploy-production.yml`.
 
@@ -414,13 +360,7 @@ If Airtable field names or status values changed, update `packages/airtable-clie
 
 ## Recording a full or partial payment
 
-After selecting a charge in `/pay`, tap **Use $1,520.00** (for example) to use the outstanding balance shown, or type the amount received. Both choices ask for the method and date. Only **Confirm** records the payment.
-
-Use a positive amount with at most two decimal places. If you enter `1.005`, the bot asks you to correct it before proceeding.
-
-**Payment status uncertain** means the create request may have committed. The bot makes no second payment request. In Airtable Payments, look for the matching charge link, amount, method and paid date. If present, stop. If the outcome is still unclear, wait and verify again. Only after confirming that the receipt is absent should you manually restart `/pay`. An explicit rejection such as HTTP 422 still reports a failed save.
-
-The button uses the balance shown when you selected the charge. If another payment has come in since then, restart `/pay` to refresh the balance.
+Start a fresh `/pay`, choose the tenant and bill, review the exact amount, date and method and confirm once. If the reply is uncertain, check D1 receipts and the outstanding balance against bank or cash evidence. Retry manually only after ruling out a committed payment. Never round fractional cents.
 
 ### How the payment list is ordered
 
