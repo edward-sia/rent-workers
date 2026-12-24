@@ -1,6 +1,6 @@
 # Rental snapshot rehearsal
 
-This is an offline migration rehearsal. The Workers still use Airtable. No live schema, deployed binding, selector, release workflow or live destination is changed by these tools. CI uses fictional records only. A successful local comparison is evidence about that snapshot alone. The recovery helper checks the entire restored dataset plus one approved receipt, so unrelated edits block recovery.
+These historical migration checks run offline on synthetic records. Both deployed environments use D1.
 
 ## Offline verification
 
@@ -37,16 +37,9 @@ node --import tsx scripts/reconcile-databases.ts "$PRIVATE_DIR/snapshot.json" "$
 - Only a reconciled, unchanged revision can leave quarantine. Verification checks the exact manifest, installed SQL definitions, completion marker, and cursor. It compares the D1 reader’s grouped reminders, room occupancy and monthly preview with expectations from the source. Billing uses the UTC capture timestamp and reminders use the Melbourne day. No Worker is routed to it. Comparisons check source IDs and creation times exactly. Generated trial IDs are compared separately using an explicit pairing. User notes are never ignored.
 - Output is limited to counts, categories and status. A failed command exits nonzero. Never publish a snapshot, record values, credential or raw error in CI, Discord or a PR. The operator owns retention. Remove disposable targets after review and keep the protected source only through the approved recovery window.
 
-## Read-only exporter for a future approved staging exercise
+## Snapshot input
 
-Do not run this as part of development, CI, deployment or a routine staging smoke test. Obtain explicit approval, verify recovery and pause writes, automation and billing first. Use a separately provisioned staging-only token with read access to records and schema, supplied via `STAGING_RENT_READ_TOKEN`. Never use the production token.
-
-```sh
-node --import tsx scripts/export-rental-data.ts "$STAGING_BASE_ID" "$PRIVATE_DIR/snapshot.json"
-node --import tsx scripts/export-rental-data.ts "$STAGING_BASE_ID" "$PRIVATE_DIR/snapshot.json" --verify-fresh
-```
-
-The exporter checks the exact staging base, disallows redirects, performs two paginated GET passes, sorts records by ID and compares the results. It requests only mapped and derived fields on each record page. The new file contains those values, their schema, creation times, supported links and SHA-256 checksums. A checksum detects accidental modification. It does not authenticate the operator or source. Two matching passes cannot prove a provider returned every page if both passes omit the same records. Compare source counts separately and keep the source quiescent. Recheck freshness immediately before a future trial. A change to supported data, a different Melbourne business day or age over 24 hours requires a fresh comparison or snapshot. Edits confined to the Airtable-only fields do not invalidate a new snapshot.
+The live exporter has been retired. The [snapshot reader](../scripts/export-rental-data.ts) accepts injected test data for capture and freshness checks. Use only the local file commands above. Never supply a live provider credential.
 
 ## Property utilities and deferred fields
 
@@ -80,7 +73,7 @@ The exclusion is specific to each table. For example, tenant and payment notes s
 
 Existing files are not rewritten. Older snapshots can contain deferred values. Their original checksums are verified before those fields are ignored. Keep those files protected and use a fresh filtered snapshot and a fresh rehearsal name for new comparisons. Never retire the original base or remove deferred values as part of this process.
 
-Before a live trial, compare the [source schema](../scripts/check-airtable-schema.ts), [reads](../packages/database-airtable/src/store.ts) and [writes](../packages/database-airtable/src/writes.ts) with the full field inventory. Check missing and multiple links, Unicode room codes, labels, receipts and balances. Inventory related tables, views, attachments and incoming transactions. D1 has no replacement for external automations or Health and overdue reports.
+The [historical schema fixture](../scripts/test/check-airtable-schema.ts) uses intercepted metadata only. Keep the frozen base as a private archive.
 
 Reject ambiguous financial ownership, unsupported charge types, duplicate rental periods and invalid rent history. The formula checks use a common business date and model the tenancy overdue rollup as the maximum overdue days. Confirm live rollup settings, account time boundaries, manual overrides, credits, external reports and automation separately. Investigate differences without editing the original or silently filling missing values. A real staging export, import, recovery, remote target or switch requires a later decision.
 

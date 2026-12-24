@@ -1,6 +1,6 @@
 # @rent/airtable-client
 
-Shared Airtable REST client used by `charge-generator` and `payment-worker`.
+Offline comparison client for synthetic fixtures only. Neither Worker ships this dependency.
 
 ## API
 
@@ -90,25 +90,9 @@ when Telegram management is disabled. Always use the server's configured base.
 - Sends a POST (`create`) once. A POST that gets a 5xx, a timeout or a network error throws straight away. Airtable may still have created the record, so check before creating it again.
 - Fails fast on 4xx responses.
 
-## Schema Drift
+## Historical schema checks
 
-The repo includes `scripts/check-airtable-schema.ts`, which compares required Airtable fields against the live base. Run it locally only with real credentials:
-
-```bash
-AIRTABLE_TOKEN=... AIRTABLE_BASE_ID=app6He8xRaUzNBTDl npm run check:schema
-```
-
-The nightly GitHub workflow logs a short summary and sends it to Discord on failure. The summary includes the HTTP status when Airtable responds. Run the command locally for field-level drift details.
-
-Without the portfolio IDs the check covers the five original tables and their required choices.
-For an upgraded base, set **both** table ID variables alongside the existing credentials and run
-`npm run check:schema`. This also checks the property and room fields, required choices,
-linked tables and reciprocal links, the primary date, single bill and tenancy links, and
-two-decimal currency fields. Supplying only one ID fails configuration. A workflow that
-does not pass both variables continues checking the legacy schema.
-
-Metadata checks cannot verify individual links, reviewed rental modes, history ordering,
-balances or automation effects. Inspect those separately during adoption.
+Run `npm test -- schema-check` from the repository root. The fixture accepts intercepted metadata and uses an invalid network destination. The scheduled poller has been retired.
 
 ## Adding Tables or Fields
 
@@ -116,4 +100,4 @@ balances or automation effects. Inspect those separately during adoption.
 2. Add or update schemas in `src/schemas.ts`.
 3. Add schema tests under `test/`.
 4. Update any worker README that depends on the new fields.
-5. Update the required-field list in `scripts/check-airtable-schema.ts`.
+5. Update the required-field list in `scripts/test/check-airtable-schema.ts`.
