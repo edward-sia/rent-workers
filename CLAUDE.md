@@ -1,5 +1,7 @@
 # Claude Notes
 
+Production uses the D1 journal. [Continuous staging](docs/staging-cicd.md) uses the fictional D1 pair in `src/fictional.ts` in each Worker. Keep staging billing manual and staging records fictional. Treat Airtable setup and switch instructions below as historical references for offline tests only.
+
 Use the same repo conventions as `AGENTS.md`.
 
 - Write code in TypeScript for this repo.
@@ -29,7 +31,7 @@ Use the shared `validateBillPeriod` rule for cross-month bills. Leave historical
 
 Keep `/portfolio` private and opt-in. Share due-date pricing in `packages/tenancy` between Telegram reviews and generation. Preserve Monthly Rent as the baseline and keep compatible readers active when management is disabled. See [rollout and recovery](docs/runbook.md#telegram-portfolio-rollout).
 
-Keep production and automatic staging releases on the original adapter. Only the staging trial entrypoints can select D1. Authenticate before admission and keep one ticket through all work, including scheduled billing. Track writes at the [store boundary](packages/database/src/selection.ts). Use a fresh selector stub for cleanup. Never retry a save or clear a live claim. [Confirm termination and inspect the original records](docs/runbook.md#inspect-an-interrupted-operation) before resolving abandoned work. Run `npm test -- staging-selector staging-isolation saving-session`, both walkthroughs and both environment dry builds. A failed required write must still roll back.
+Use the fixed D1 entrypoints. Keep the two-store switch offline. Authenticate before admission and keep one ticket through all work, including scheduled billing. Track writes at the [store boundary](packages/database/src/selection.ts). Use a fresh selector stub for cleanup. Never retry a save or clear a live claim. [Confirm termination and inspect the original records](docs/runbook.md#inspect-an-interrupted-operation) before resolving abandoned work. Run `npm test -- staging-selector staging-isolation saving-session`, both walkthroughs and both environment dry builds. A failed required write must still roll back.
 
 Run `npm test -- bot-username verified-reads local-performance` when changing [D1 trial reads](docs/rental-parity.md#verified-reads). Keep input values bound, verify the dataset in the same statement and scope results to one update. Check command targeting and session eligibility before requesting rental rows.
 

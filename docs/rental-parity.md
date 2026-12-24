@@ -71,3 +71,7 @@ The first command creates an owner-only template without overwriting existing fi
 The report estimates the measured workload's share of [D1 Free daily allowances](https://developers.cloudflare.com/d1/platform/pricing/) of five million rows read and 100,000 written. It checks [D1 limits](https://developers.cloudflare.com/d1/platform/limits/) of 50 calls per invocation, counting a batch once, and 500 MB per database. It excludes fixture setup and other applications.
 
 Before live adoption, include imports, reconciliation and other account activity in the daily projection. Check account storage and database count, [selector usage](https://developers.cloudflare.com/durable-objects/platform/pricing/), [Durable Object limits](https://developers.cloudflare.com/durable-objects/platform/limits/) and independent recovery beyond the seven-day D1 Free history. Hosted measurements, capacity headroom and recovery remain pending.
+
+## Hosted read results
+
+The 22 December 2026 comparison used 30 fictional samples per path across four reads. Over 120 matched reads the previous median was 356.2 ms. Native D1 measured 110.5 ms from the client (69% lower) and 82.0 ms inside the Worker. Only the client comparison includes the round trip. It fell just short of the 70% target. These numbers do not measure Telegram delivery, payment writes or scheduled billing. No production records were used.

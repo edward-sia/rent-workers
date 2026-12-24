@@ -1,5 +1,7 @@
 # Cloudflare Workers
 
+Production uses the D1 journal. [Continuous staging](../docs/staging-cicd.md) uses the fictional D1 pair in `src/fictional.ts` in each Worker. Keep staging billing manual and staging records fictional. Treat Airtable setup and switch instructions below as historical references for offline tests only.
+
 STOP. Cloudflare Workers APIs, Wrangler config, and platform limits change over time. Retrieve current Cloudflare documentation before changing Workers runtime behavior, bindings, compatibility flags, limits, or Wrangler commands.
 
 ## Current Worker Shape

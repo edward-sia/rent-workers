@@ -1,5 +1,7 @@
 # payment-worker Agent Notes
 
+Production uses the D1 journal. [Continuous staging](../docs/staging-cicd.md) uses the fictional D1 pair in `src/fictional.ts` in each Worker. Keep staging billing manual and staging records fictional. Treat Airtable setup and switch instructions below as historical references for offline tests only.
+
 This Worker owns the Telegram payment bot.
 
 Keep financial tests on synthetic records. Compare posted amounts with the actual Telegram review and verify linked receipts after replay. See the [regression matrix](../docs/regression-coverage.md).

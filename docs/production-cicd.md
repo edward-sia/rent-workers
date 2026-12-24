@@ -1,10 +1,8 @@
 # Production CI/CD
 
-For optional Telegram portfolio adoption, follow the [per-environment setup and rollback order](runbook.md#telegram-portfolio-rollout). Verify persistent Worker mappings before enabling management.
+Production runs the [guarded D1 journal release](#manual-d1-cutover). Keep the live database and import identity stable across updates. Production changes need independent approval. Never dispatch the former Airtable release workflow. The original installation procedure is historical and must not be repeated against an active dataset.
 
 ## Release controls
-
-Use GitHub Actions for production releases. A push to `main` runs CI and deploys staging. After explicit release approval, dispatch `deploy-production.yml` on the same tested `main` revision with the input `deploy-production`. Check the run SHA against the approved staging SHA. Stop if main advances. The workflow repeats tests and dry builds before either production deployment. It does not check the staging result itself.
 
 **Cloudflare automatic production deployment was disabled on 9 December 2026.** This setting lives in Workers Builds outside the repository. Verify it before merging, especially after reconnecting the repository.
 
@@ -17,6 +15,8 @@ Use GitHub Actions for production releases. A push to `main` runs CI and deploys
 Cloudflare can bypass [path filtering](https://developers.cloudflare.com/workers/ci-cd/builds/build-watch-paths/) for some pushes. The harmless deploy command prevents such a build from releasing the Worker. Verify that active production versions stay unchanged after merging. The monthly billing cron remains independent of code deployment.
 
 ## GitHub environment
+
+> Historical installation reference until the closed production builds section. Use only the D1 controls for a live release.
 
 The production environment allows the `main` branch only. As checked on 9 December 2026, it has no required reviewer. The manual dispatch and typed input are the release decision. GitHub will proceed without a second approval unless reviewers are configured later.
 

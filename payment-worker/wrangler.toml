@@ -85,3 +85,38 @@ id = "17e24003884e454dbd96d81acc37bf2d"
 [[env.airtable.durable_objects.bindings]]
 name = "CONFIRM_LOCK"
 class_name = "ConfirmLock"
+
+[env.fictional]
+main = "src/fictional.ts"
+name = "payment-bot-staging"
+
+[env.fictional.vars]
+TELEGRAM_BOT_USERNAME = "ChwqueudciBot"
+
+[[env.fictional.kv_namespaces]]
+binding = "SESSION_KV"
+id = "17e24003884e454dbd96d81acc37bf2d"
+
+[[env.fictional.durable_objects.bindings]]
+name = "CONFIRM_LOCK"
+class_name = "ConfirmLock"
+
+[[env.fictional.durable_objects.bindings]]
+name = "RENT_SELECTOR"
+class_name = "FictionalGate"
+
+[[env.fictional.migrations]]
+tag = "v1"
+new_sqlite_classes = ["ConfirmLock"]
+
+[[env.fictional.migrations]]
+tag = "v2"
+new_sqlite_classes = ["FictionalGate"]
+
+[env.fictional.version_metadata]
+binding = "APP_VERSION"
+
+[[env.fictional.d1_databases]]
+binding = "RENT_DB"
+database_name = "rent-ab-trial"
+database_id = "11111111-1111-4111-8111-111111111111"
