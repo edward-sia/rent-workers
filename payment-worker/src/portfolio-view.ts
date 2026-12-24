@@ -83,7 +83,7 @@ export const home: Button = ['My Portfolio', 'home'];
 export function keyboard(panel: Panel, state: PortfolioState) {
   const pages: { lines: string[]; choices: Button[] }[] = [{ lines: [], choices: [] }];
   for (const line of panel.lines ?? []) {
-    requireInput(line.length <= 3000, 'This entry is too long. Check it in Airtable.');
+    requireInput(line.length <= 3000, 'This entry is too long. Check it in the rental records.');
     if (pages.at(-1)!.lines.join('\n').length + line.length + panel.text.length > 3700)
       pages.push({ lines: [], choices: [] });
     pages.at(-1)!.lines.push(line);
@@ -115,6 +115,6 @@ export function keyboard(panel: Panel, state: PortfolioState) {
   const text = [panel.text, ...page.lines, pages.length > 1 ? state.page + 1 + ' / ' + pages.length : '']
     .filter(Boolean)
     .join('\n');
-  requireInput(text.length <= 4096, 'This message is too long. Check the records in Airtable.');
+  requireInput(text.length <= 4096, 'This message is too long. Check the rental records.');
   return { text, reply_markup: buttons };
 }

@@ -1,3 +1,4 @@
+import {comparison,type Env} from './airtable';
 import { TABLES } from '@rent/airtable-client';
 import { planMoveInCharges } from '@rent/tenancy';
 import type { Context } from 'grammy';
@@ -6,7 +7,7 @@ import { markUpdateStart } from '../src/budget';
 import { startMoveInForRoom } from '../src/movein';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createBot } from '../src/bot';
-import type { Env, WizardSession } from '../src/types';
+import type { WizardSession } from '../src/types';
 
 const today = '2026-03-16';
 const start = '2026-01-20';
@@ -43,7 +44,7 @@ function harness(enabled = true) {
     } as Record<string, {id: string; fields: Record<string, unknown>}[]>,
   };
   const claim = vi.fn(async () => true);
-  const env = {
+  const env = comparison({
     TELEGRAM_BOT_TOKEN: 'test:bot:token', AUTHORIZED_USER_ID: '1', AIRTABLE_BASE_ID: 'appTEST',
     PORTFOLIO_ENABLED: enabled ? 'true' : undefined, PROPERTIES_TABLE_ID: enabled ? 'tbl11111111111111' : undefined, RENT_CHANGES_TABLE_ID: enabled ? 'tbl22222222222222' : undefined,
     SESSION_KV: {
@@ -52,7 +53,7 @@ function harness(enabled = true) {
       delete: async () => { state.session = undefined; },
     },
     CONFIRM_LOCK: { idFromName: String, get: () => ({ claim }) },
-  } as unknown as Env;
+  } as unknown as Env);
   vi.stubGlobal('fetch', async (raw: string, init: RequestInit) => {
     const url = new URL(raw);
     if (url.hostname === 'api.telegram.org') {
@@ -339,7 +340,7 @@ it.each(saveOrder.map((table, i) => [i + 1, table] as const))(
     }
     if (step === 1) expect(text).toContain('Nothing was changed');
     else {
-      const remaining = text?.split('Still to do in Airtable:')[1];
+      const remaining = text?.split('Still to do:')[1];
       expect(remaining?.match(/• /g)).toHaveLength(9 - step);
       expect(remaining).toContain('bond charge');
       for (const [index, period] of periods.entries()) {

@@ -6,7 +6,7 @@ export default defineWorkersProject({
     include: ['test/integration/**/*.test.ts'],
     poolOptions: {
       workers: {
-        main: './src/index.ts',
+        main: './test/index.ts',
         singleWorker: true,
         miniflare: {
           compatibilityDate: '2026-04-26',

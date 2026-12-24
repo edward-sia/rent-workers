@@ -1,15 +1,13 @@
-import { TABLES } from '@rent/airtable-client';
 import { Bot, InlineKeyboard, type Context } from 'grammy';
 import { portfolioEnabled, registerPortfolio } from './portfolio';
 import { markUpdateStart, boundedRead, fitsSave } from './budget';
-import { storeFor } from './airtable';
+import { storeFor } from './store';
 import { claimSave, confirmData, confirmPattern, newOpId } from './confirm';
 import {
   escapeTelegramMarkdown,
-  escapeTelegramMarkdownUrl,
   formatAUD,
   httpStatusOf,
-  logAirtableFailure,
+  logRentalFailure,
   isPaymentAmount,
   parsePaymentAmount,
   parseDate,
@@ -26,8 +24,8 @@ import type { Env, WizardSession, WizardStep } from './types';
 
 const PAY_EXPIRED = '❌ Session expired. Use /pay to start again.';
 /** Plain text. */
-const paySaving = (env: Env) =>
-  `⏳ This payment is already being saved, or the save has finished. Check ${env.rentalStore ? 'the receipts' : 'Airtable'} before you try again.`;
+const paySaving = () =>
+  `⏳ This payment is already being saved, or the save has finished. Check the receipts before you try again.`;
 const METHOD_CASH = 'Cash';
 const METHOD_BANK_TRANSFER = 'Bank Transfer';
 const HELP_TEXT =
@@ -143,7 +141,7 @@ export function createBot(env: Env, startedAt?: number, reminderTiming?: Reminde
       }
     } catch (e) {
       outcome = 'error';
-      logAirtableFailure('reminder', 'read Tenancies and Charges', e);
+      logRentalFailure('reminder', 'read Tenancies and Charges', e);
       await timing.send(() => ctx.reply('Failed to load reminders. Check Worker logs for the HTTP status.'));
     } finally {
       timing.logIfSlow(outcome);
@@ -162,7 +160,7 @@ export function createBot(env: Env, startedAt?: number, reminderTiming?: Reminde
       store.listPaymentTenancies(today),
       store.listOutstanding({ purpose: 'pay', today }).catch(error => {
         // Ordering is optional. Selecting a tenant still reads fresh charges.
-        logAirtableFailure('pay', 'sort by outstanding charges', error);
+        logRentalFailure('pay', 'sort by outstanding charges', error);
         return [];
       }),
     ]);
@@ -197,14 +195,14 @@ export function createBot(env: Env, startedAt?: number, reminderTiming?: Reminde
     const tenancyLabel = selected?.Label ?? tenancyId;
     let tenantId: string | undefined;
     let tenantName: string | undefined;
-    if (env.rentalStore || env.RENT_CHANGES_TABLE_ID) {
+    if (env.rentalStore || env.comparison?.rentChanges) {
       const links = selected?.Tenant;
       tenantId = links?.length === 1 ? links[0] : undefined;
       if (tenantId && /^rec[A-Za-z0-9_-]+$/.test(tenantId)) {
         tenantName = await store.getTenantName(tenantId);
       }
       if (!tenantName) {
-        await ctx.reply(env.rentalStore ? 'Check the linked tenant before using /pay.' : 'Check the linked tenant in Airtable before using /pay.');
+        await ctx.reply('Check the linked tenant before using /pay.');
         return;
       }
     }
@@ -350,12 +348,12 @@ export function createBot(env: Env, startedAt?: number, reminderTiming?: Reminde
     // screen, and it must not save the current payment or clear the current session.
     const ours = opId !== undefined && session.flow === 'pay' && session.opId === opId;
     if (ours && session.step === 'saving') {
-      await ctx.editMessageText(paySaving(env));
+      await ctx.editMessageText(paySaving());
       return;
     }
     if (!opId || !ours || session.step !== 'confirm') {
       // A redelivered Confirm must not overwrite the original receipt or uncertainty warning.
-      await ctx.reply(env.rentalStore ? 'Session expired. Check the receipts before starting another /pay.' : 'Session expired. Check Airtable before starting another /pay.');
+      await ctx.reply('Session expired. Check the receipts before starting another /pay.');
       return;
     }
     if (!session.chargeId || !isPaymentAmount(session.amount) || !session.method || !session.date) {
@@ -370,7 +368,7 @@ export function createBot(env: Env, startedAt?: number, reminderTiming?: Reminde
     const expected = JSON.stringify([session.chargeId, session.chargeLabel, session.chargeBalance, session.tenancyId]);
     let current = expected;
     let linkedName: string | undefined;
-    if (env.rentalStore || env.RENT_CHANGES_TABLE_ID) {
+    if (env.rentalStore || env.comparison?.rentChanges) {
       try {
         const chargeId = session.chargeId;
         const tenancyId = session.tenancyId;
@@ -398,14 +396,14 @@ export function createBot(env: Env, startedAt?: number, reminderTiming?: Reminde
         }
         if (!linkedName || !fitsSave(ctx, 1, 0)) throw Error('Cannot verify payment');
       } catch (error) {
-        logAirtableFailure('pay', 'verify payment', error);
-        await ctx.reply(env.rentalStore ? 'Could not verify this payment. Nothing was saved. Check the bill and try again.' : 'Could not verify this payment. Nothing was saved. Check Airtable or try Confirm again.');
+        logRentalFailure('pay', 'verify payment', error);
+        await ctx.reply('Could not verify this payment. Nothing was saved. Check the bill and try again.');
         return;
       }
     }
 
     // Only one tap per operation gets past this, even when two arrive at once.
-    if (!(await claimSave(ctx, env, opId, 'pay', paySaving(env)))) return;
+    if (!(await claimSave(ctx, env, opId, 'pay', paySaving()))) return;
     await setSession(userId, { ...session, step: 'saving' }, env.SESSION_KV);
 
     const namePart = linkedName ?? session.tenancyLabel?.split(' ').slice(1).join(' ')
@@ -421,7 +419,7 @@ export function createBot(env: Env, startedAt?: number, reminderTiming?: Reminde
       method: session.method, notes: `Recorded via payment-bot on ${new Date().toLocaleString()}`,
     });
     if (result.status !== 'committed') {
-      logAirtableFailure('pay', 'create Payments', result.error);
+      logRentalFailure('pay', 'create Payments', result.error);
       const status = httpStatusOf(result.error);
       if (env.rentalStore) {
         const message = result.status === 'unknown'
@@ -435,14 +433,13 @@ export function createBot(env: Env, startedAt?: number, reminderTiming?: Reminde
         ? `❌ Failed to save payment: ${status}. Check Worker logs.`
         : `⚠️ Payment status uncertain (${status}). This payment may have been saved.\n\n` +
           `${session.chargeLabel ?? session.chargeId} · ${formatAUD(session.amount)} · ${session.method} · ${session.date}\n\n` +
-          'Check Airtable Payments for this receipt. Only retry with /pay if you confirm it is missing.';
+          'Check the receipts. Only retry with /pay if you confirm it is missing.';
       await showPaymentResult(ctx, message);
       await clearSession(userId, env.SESSION_KV);
       return;
     }
 
     const remaining = Math.max(0, (session.chargeBalance ?? 0) - session.amount);
-    const airtableUrl = `https://airtable.com/${env.AIRTABLE_BASE_ID}/${TABLES.PAYMENTS}/${result.ids[0]}`;
 
     await showPaymentResult(ctx,
       `✅ *Payment recorded!*\n\n` +
@@ -451,7 +448,7 @@ export function createBot(env: Env, startedAt?: number, reminderTiming?: Reminde
       `💰 ${escapeTelegramMarkdown(formatAUD(session.amount))} — ${escapeTelegramMarkdown(session.method)}\n` +
       `📅 ${escapeTelegramMarkdown(session.date)}\n` +
       `📊 Charge outstanding after: *${escapeTelegramMarkdown(formatAUD(remaining))}*\n\n` +
-      (env.rentalStore ? `Receipt ${result.ids[0]}` : `🔗 [View in Airtable](${escapeTelegramMarkdownUrl(airtableUrl)})`),
+      (env.rentalStore ? `Receipt ${result.ids[0]}` : `🔗 ${env.comparison!.link('PAYMENTS', result.ids[0]!, 'View receipt')}`),
       true,
     );
     await clearSession(userId, env.SESSION_KV);
@@ -461,7 +458,7 @@ export function createBot(env: Env, startedAt?: number, reminderTiming?: Reminde
     await ctx.answerCallbackQuery();
     const session = await getSession(ctx.from!.id, env.SESSION_KV);
     if (session.step === 'saving') {
-      await ctx.editMessageText(session.flow === 'pay' ? paySaving(env) : PAY_EXPIRED);
+      await ctx.editMessageText(session.flow === 'pay' ? paySaving() : PAY_EXPIRED);
       return;
     }
     // An old payment's Cancel must not clear a move-in or move-out.

@@ -6,8 +6,8 @@ import {
   waitOnExecutionContext,
 } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import worker from '../../src/index';
-import type { Env } from '../../src/index';
+import worker from '../index';
+import type { Env } from '../index';
 
 const AT_ORIGIN = 'https://api.airtable.com';
 const DISCORD_ORIGIN = 'https://discord.test';
@@ -591,7 +591,7 @@ describe('adopted rent schedule', () => {
     const sent = mockDiscord();
     // Await the manual handler directly. A rejected waitUntil also fails the Workers test context.
     const request = new Request('https://worker.test/run', { headers: { Authorization: 'Bearer ' + adopted.RUN_TOKEN } });
-    await expect(worker.fetch(request, adopted)).rejects.toThrow('Airtable read failed');
+    await expect(worker.fetch(request, adopted)).rejects.toThrow('Database read failed');
     expect(JSON.stringify(sent)).not.toContain('Private');
   });
 });

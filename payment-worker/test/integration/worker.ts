@@ -1,2 +1,2 @@
-export { default, ConfirmLock } from '../../src/index';
-export { StagingSelector } from '../../src/staging-selector';
+export { default, ConfirmLock } from '../index';
+export { StagingSelector } from '../staging-selector';

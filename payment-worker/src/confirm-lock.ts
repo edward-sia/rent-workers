@@ -4,7 +4,7 @@ import { DurableObject } from 'cloudflare:workers';
 const KEEP_MS = 2 * 60 * 60 * 1000;
 
 /**
- * One instance per Telegram user. It decides which Confirm tap gets to write to Airtable.
+ * One instance per Telegram user. It decides which Confirm tap gets to write.
  *
  * KV can't do this: a `get` then a `put` is two calls, and two webhook requests can both
  * read the confirm step before either writes `saving`. A Durable Object runs one request

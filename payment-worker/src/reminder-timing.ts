@@ -22,7 +22,7 @@ export class ReminderTiming {
       return await fetchTable({
         onRetry: () => { this.retries[table]++; },
         onTimeout: ({ page, attempt, headersReceived }) => {
-          console.warn({ event: 'reminder_airtable_timeout', table, page, attempt, headersReceived });
+          console.warn({ event: 'reminder_read_timeout', table, page, attempt, headersReceived });
         },
       });
     } finally {

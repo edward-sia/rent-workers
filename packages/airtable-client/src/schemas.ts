@@ -1,11 +1,8 @@
 import { z } from 'zod';
 import type { AirtableRecord } from './client';
 
-const link = z.string().regex(/^rec[A-Za-z0-9_-]+$/);
-const amount = z.number().positive().refine(value => {
-  const cents = Math.round(value * 100);
-  return Number.isSafeInteger(cents) && cents / 100 === value;
-}, 'Expected a positive amount in whole cents');
+import { link, amount, RentChangeSchema } from '@rent/database/rent-change';
+export { RentChangeSchema, RENT_CHANGE_TYPES } from '@rent/database/rent-change';
 
 export const TenancySchema = z.object({
   Label:          z.string(),
@@ -58,7 +55,6 @@ export const TenantSchema = z.object({
 export type Tenant = z.infer<typeof TenantSchema>;
 
 export const RENTAL_MODES = ['Entire property', 'By room', 'By unit'] as const;
-export const RENT_CHANGE_TYPES = ['Ongoing', 'One-off', 'Cancel', 'Restore'] as const;
 
 export const PropertySchema = z.object({
   Name: z.string().trim().min(1),
@@ -66,23 +62,6 @@ export const PropertySchema = z.object({
 });
 export type Property = z.infer<typeof PropertySchema>;
 
-export const RentChangeSchema = z.object({
-  'Effective Date': z.string().date(),
-  Tenancy: z.array(link).length(1),
-  Type: z.enum(RENT_CHANGE_TYPES),
-  'Previous Amount': amount,
-  'New Amount': amount,
-  Charge: z.array(link).max(1).optional(),
-  Reason: z.string().trim().optional(),
-}).superRefine((fields, ctx) => {
-  const targetsBill = fields.Type === 'One-off' || fields.Type === 'Restore';
-  if (Boolean(fields.Charge?.length) !== targetsBill) {
-    ctx.addIssue({ code: 'custom', path: ['Charge'], message: 'Only One-off and Restore require a bill' });
-  }
-  if (targetsBill && !fields.Reason) {
-    ctx.addIssue({ code: 'custom', path: ['Reason'], message: 'A bill adjustment requires a reason' });
-  }
-});
 export type RentChange = z.infer<typeof RentChangeSchema>;
 
 /** Cross-check the bill's tenancy and date against the linked records in the caller. */

@@ -3,7 +3,6 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "deploy": "wrangler deploy",
     "dev": "wrangler dev --test-scheduled",
     "start": "wrangler dev --test-scheduled",
     "cf-typegen": "wrangler types",
@@ -11,14 +10,14 @@
     "build":     "wrangler deploy --dry-run --outdir /tmp/$npm_package_name-build"
   },
   "dependencies": {
-    "@rent/airtable-client": "*",
     "@rent/database": "*",
     "@rent/database-d1": "*",
-    "@rent/database-airtable": "*",
     "@rent/tenancy": "*",
     "zod": "^3.23.8"
   },
   "devDependencies": {
+    "@rent/airtable-client": "*",
+    "@rent/database-airtable": "*",
     "@types/node": "^25.6.0",
     "typescript": "^5.5.2",
     "wrangler": "^4.85.0"

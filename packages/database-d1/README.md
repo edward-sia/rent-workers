@@ -1,6 +1,6 @@
-# Local D1 rental store
+# D1 rental store
 
-This local implementation of the [rental contract](../database/src/store.ts) uses disposable databases. Vitest supplies `LOCAL_RENT` and the [offline rehearsal](../../docs/rental-rehearsal.md) uses Miniflare. Only the [staging trial](../../docs/staging-cicd.md#deployment-flow) can bind a remote database. Production remains isolated.
+Both Workers use this [rental store](../database/src/store.ts) through native D1 bindings. Production uses the journal. Staging uses the verified fictional dataset. The following tests use disposable local databases.
 
 ## Reproduce
 

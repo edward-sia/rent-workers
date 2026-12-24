@@ -1,5 +1,3 @@
-import { rentChangesTable } from '@rent/airtable-client';
-import { createAirtableStore } from '@rent/database-airtable';
 import { previewGeneration } from '@rent/database';
 import { archiveClient, journalStore, productionStore, type ArchiveConfig } from '@rent/database-d1';
 import {
@@ -9,32 +7,26 @@ import {
 	type Production,
 	type ProductionMode,
 } from '@rent/database/production-admission';
-import { admission, unavailable } from '@rent/database/selection';
+import { withAdmission, unavailable } from '@rent/database/selection';
 import { generateCharges } from './charges';
 import { requireBearer } from './auth';
-import type { Env } from './index';
+import type { Env } from './charges';
 
 type Config = Env & Production & ArchiveConfig;
 export function generator(backend: ProductionMode) {
 	async function bill(env: Config, now: Date) {
-		await admission(production(env, backend), 'billing', async (_, track, verified) => {
+		await withAdmission(production(env, backend), 'billing', async (_, track, verified) => {
 			const rentalStore =
 				backend === 'journal'
 					? () => journalStore(env.PRODUCTION_DB!, now.toISOString().slice(0, 10), verified)
-					: backend === 'd1'
-						? () =>
-								productionStore(
-									env.PRODUCTION_DB!,
-									now.toISOString().slice(0, 10),
-									verified,
-									archiveClient(env),
-								)
-						: undefined;
-			await generateCharges(
-				{ ...env, rentalStore },
-				now,
-				track(rentalStore ? rentalStore() : createAirtableStore(env)),
-			);
+					: () =>
+							productionStore(
+								env.PRODUCTION_DB!,
+								now.toISOString().slice(0, 10),
+								verified,
+								archiveClient(env),
+							);
+			await generateCharges({ ...env, rentalStore }, now, track(rentalStore()));
 		});
 	}
 	return {
@@ -47,7 +39,6 @@ export function generator(backend: ProductionMode) {
 				if (path === maintenance) {
 					if (request.method !== 'GET' || !operator(request, env)) return new Response(null, { status: 401 });
 					if (!env.RUN_TOKEN || !env.DISCORD_WEBHOOK_URL) throw Error('Missing generator settings');
-					if (backend === 'airtable' && !rentChangesTable(env)) throw Error('Missing rent changes table');
 					const owner = production(env, backend);
 					const { generation, paused } = await owner.command({ action: 'status' });
 					let archive: string | null = null;

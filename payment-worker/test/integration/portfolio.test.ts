@@ -1,3 +1,4 @@
+import {comparison} from '../airtable';
 import { fetchMock } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Update } from 'grammy/types';
@@ -37,7 +38,7 @@ let seq: number;
 let failTable: string;
 let bot: ReturnType<typeof createBot>;
 function init(config = enabled) {
-  bot = createBot(config);
+  bot = createBot(comparison(config));
   bot.api.config.use(async (_prev, method, payload) => {
     updates.push({ method, ...payload, mockId: seq });
     return { ok: true, result: { message_id: 'message_id' in payload ? payload.message_id : seq } } as never;

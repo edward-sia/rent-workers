@@ -2,7 +2,7 @@ import { matches } from '../../../packages/database/test/fixture-filter';
 import { localRental } from './local-rental';
 import type { Capture } from './parity';
 import { expect, vi } from 'vitest';
-import worker from '../../src/index';
+import worker from '../index';
 import {
   AIRTABLE_ORIGIN,
   TELEGRAM_ORIGIN,

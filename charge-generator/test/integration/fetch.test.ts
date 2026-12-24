@@ -1,7 +1,7 @@
 import { SELF, env, fetchMock } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import worker, { type Env } from '../../src/index';
+import worker, { type Env } from '../index';
 
 const AT_ORIGIN = 'https://api.airtable.com';
 const DISCORD_ORIGIN = 'https://discord.test';

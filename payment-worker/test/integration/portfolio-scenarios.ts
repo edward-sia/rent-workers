@@ -1,6 +1,6 @@
 import { createExecutionContext, createScheduledController, waitOnExecutionContext } from 'cloudflare:test';
 import { expect } from 'vitest';
-import generator from '../../../charge-generator/src/index';
+import generator from '../../../charge-generator/test/index';
 import { CHARGES, PAYMENTS, ROOMS, TENANCIES, TENANTS } from './helpers';
 import { CHANGES, PROPERTIES, type walkthrough } from './portfolio-lifecycle-fixture';
 

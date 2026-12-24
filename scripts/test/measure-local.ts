@@ -24,20 +24,27 @@ const bill = 'recBill1M12';
 const clock = () => performance.now();
 
 function localRuntime() {
-  const selector = transpileModule(readFileSync('payment-worker/src/staging-selector.ts', 'utf8'), {
-    compilerOptions: { module: ModuleKind.ESNext, target: ScriptTarget.ES2022 },
-  }).outputText;
+  const compile = (path: string) =>
+    transpileModule(readFileSync('payment-worker/' + path + '.ts', 'utf8'), {
+      compilerOptions: { module: ModuleKind.ESNext, target: ScriptTarget.ES2022 },
+    }).outputText;
   return new Miniflare({
-    modules: true,
     compatibilityDate: '2024-12-30',
     compatibilityFlags: ['nodejs_compat'],
-    script:
-      selector +
-      `
+    modules: [
+      {
+        type: 'ESModule',
+        path: 'test/staging-selector',
+        contents:
+          compile('test/staging-selector') +
+          `
       export default {async fetch(request,env){
         const stub=env.SELECTOR.get(env.SELECTOR.idFromName('staging-rent'));
         return Response.json(await stub.command(await request.json()));
       }};`,
+      },
+      { type: 'ESModule', path: 'src/gate', contents: compile('src/gate') },
+    ],
     durableObjects: { SELECTOR: { className: 'StagingSelector', useSQLite: true } },
     d1Databases: ['baseline', ...Array.from({ length: 10 }, (_, i) => 'write' + i)],
     outboundService: async () => {

@@ -1,90 +1,10 @@
-name               = "payment-bot"
-main               = "src/index.ts"
+name = "payment-bot-local"
+main = "src/production-journal.ts"
 compatibility_date = "2026-04-26"
 compatibility_flags = ["nodejs_compat"]
 
-# Secrets — set via: wrangler secret put <NAME>
-#   TELEGRAM_BOT_TOKEN   — from @BotFather
-#   TELEGRAM_WEBHOOK_SECRET — secret_token Telegram echoes to webhook POSTs
-#   AIRTABLE_TOKEN       — PAT with data.records:read + data.records:write
-#   AUTHORIZED_USER_ID   — your Telegram numeric user ID (get from @userinfobot)
-
-# Enables: wrangler tail (live log streaming)
-# and CF Dashboard → payment-bot → Logs tab
 [observability]
 enabled = true
-
-[vars]
-AIRTABLE_BASE_ID = "app6He8xRaUzNBTDl"
-
-[[kv_namespaces]]
-binding = "SESSION_KV"
-id = "220ffe76ec364d6eaf8726ed01e6495b"
-
-# One ConfirmLock per Telegram user. It lets only one Confirm tap per operation write
-# to Airtable. SQLite storage is the only kind the Workers Free plan allows.
-[[durable_objects.bindings]]
-name = "CONFIRM_LOCK"
-class_name = "ConfirmLock"
-
-[[migrations]]
-tag = "v1"
-new_sqlite_classes = ["ConfirmLock"]
-
-[env.staging]
-main = "src/staging.ts"
-name = "payment-bot-staging"
-
-[env.staging.vars]
-AIRTABLE_BASE_ID = "appzRYFa1yW5pQDEW"
-TELEGRAM_BOT_USERNAME = "ChwqueudciBot"
-
-[[env.staging.kv_namespaces]]
-binding = "SESSION_KV"
-id = "17e24003884e454dbd96d81acc37bf2d"
-
-[[env.staging.durable_objects.bindings]]
-name = "CONFIRM_LOCK"
-class_name = "ConfirmLock"
-
-[[env.staging.durable_objects.bindings]]
-name = "RENT_SELECTOR"
-class_name = "StagingSelector"
-
-[[env.staging.migrations]]
-tag = "v1"
-new_sqlite_classes = ["ConfirmLock"]
-
-[[env.staging.migrations]]
-tag = "v2"
-new_sqlite_classes = ["StagingSelector"]
-
-[[env.staging.services]]
-binding = "RENT_GENERATOR"
-service = "charge-generator-staging"
-
-[env.staging.version_metadata]
-binding = "APP_VERSION"
-
-[[env.staging.d1_databases]]
-binding = "RENT_DB"
-database_name = "rent-staging"
-database_id = "00000000-0000-0000-0000-000000000000"
-
-[env.airtable]
-name = "payment-bot-staging"
-
-[env.airtable.vars]
-AIRTABLE_BASE_ID = "appzRYFa1yW5pQDEW"
-TELEGRAM_BOT_USERNAME = "ChwqueudciBot"
-
-[[env.airtable.kv_namespaces]]
-binding = "SESSION_KV"
-id = "17e24003884e454dbd96d81acc37bf2d"
-
-[[env.airtable.durable_objects.bindings]]
-name = "CONFIRM_LOCK"
-class_name = "ConfirmLock"
 
 [env.fictional]
 main = "src/fictional.ts"

@@ -9,8 +9,8 @@ import {
 	type Staging,
 } from '@rent/database/selection';
 import type { Env } from './index';
-import { requireBearer } from './auth';
-import { generateCharges } from './charges';
+import { requireBearer } from '../src/auth';
+import { generateCharges } from '../src/charges';
 
 type Config = Env & Staging;
 

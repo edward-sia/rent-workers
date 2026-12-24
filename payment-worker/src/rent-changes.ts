@@ -1,4 +1,4 @@
-import { RentChangeSchema } from '@rent/airtable-client';
+import { RentChangeSchema } from '@rent/database/rent-change';
 import {
   effectiveRent,
   eligibleBill,
@@ -49,7 +49,7 @@ export async function tenancyPanel(data: Data, s: PortfolioState): Promise<Panel
             money(b.amountCents),
         );
         for (const p of receipts.filter(p => single(p.fields.Charge) === b.id)) {
-          requireInput(p.fields.Amount !== undefined, 'Check payment amounts in Airtable.');
+          requireInput(p.fields.Amount !== undefined, 'Check payment amounts in the rental records.');
           lines.push(
             '  Received ' + formatAUD(p.fields.Amount) + ' · ' + (p.fields['Paid Date'] ?? 'undated'),
           );
@@ -158,7 +158,7 @@ export async function tenancyPanel(data: Data, s: PortfolioState): Promise<Panel
   const next = schedule.find(r => r.from > at && (!t.end || r.from <= t.end));
   const lines = [
     (ended ? 'Last' : t.start > data.today ? 'Starting' : 'Current') + ' monthly rent · ' + amount(at),
-    (data.local ? 'Monthly baseline · ' : 'Airtable baseline · ') + money(t.baseCents),
+    'Monthly baseline · ' + money(t.baseCents),
   ];
   if (next) lines.push('From ' + dateLabel(next.from) + ' · ' + money(next.cents));
   lines.push('Start date · ' + dateLabel(t.start));
@@ -196,7 +196,7 @@ export async function rentReview(data: Data, s: PortfolioState): Promise<Review>
       !(await data.charges()).some(
         ({ fields: b }) => !b.Tenancy?.length && (b.Period || !b.Type || b.Type === 'Rent'),
       ),
-      'Check unlinked rent bills in Airtable before changing the schedule.',
+      'Check unlinked rent bills in the rental records before changing the schedule.',
     );
   const result = previewRentChange(t, intent, data.today, data.utc);
   requireInput(!result.conflicts.length, result.conflicts.join('\n'));
@@ -258,6 +258,6 @@ export async function rentReview(data: Data, s: PortfolioState): Promise<Review>
   if (next) lines.push('Following bill · ' + dateLabel(next.due) + ' · ' + money(next.cents));
   if (boundary)
     lines.push('Later rate preserved · ' + dateLabel(boundary.from) + ' · ' + money(boundary.cents));
-  lines.push((data.local ? 'Monthly baseline stays ' : 'Airtable baseline stays ') + money(t.baseCents) + '.');
+  lines.push('Monthly baseline stays ' + money(t.baseCents) + '.');
   return review;
 }

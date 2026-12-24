@@ -5,8 +5,8 @@ import {
 	waitOnExecutionContext,
 } from 'cloudflare:test';
 import { expect, it, vi, afterEach } from 'vitest';
-import worker from '../../src/staging';
-import legacy, { type Env } from '../../src/index';
+import worker from '../staging';
+import legacy, { type Env } from '../index';
 
 function fixture(backend = 'airtable') {
 	const events: string[] = [];

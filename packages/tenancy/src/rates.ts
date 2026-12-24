@@ -26,7 +26,7 @@ function targetsBill(type: RentChange['type']): boolean {
   return type === 'One-off' || type === 'Restore';
 }
 
-/** One tenancy per reduction. Airtable list order and record IDs cannot break time ties. */
+/** One tenancy per reduction. List order and record IDs cannot break time ties. */
 function latestChanges(changes: RentChange[]) {
   const schedule = new Map<string, RentChange>();
   const overrides = new Map<string, RentChange>();
@@ -39,12 +39,12 @@ function latestChanges(changes: RentChange[]) {
     const time = Date.parse(createdTime);
     if (!tenancyId || tenancyId !== changes[0]?.tenancyId || !Number.isFinite(time)
       || targetsBill(type) !== Boolean(chargeId) || (chargeId && !change.reason?.trim())) {
-      throw new Error('Check the tenancy and rent change history in Airtable.');
+      throw new Error('Check the tenancy and rent change history.');
     }
     const records = chargeId ? overrides : schedule;
     const key = chargeId ?? effectiveDate;
     const stamp = `${chargeId ? 'bill' : 'date'}:${key}:${time}`;
-    if (seen.has(stamp)) throw new Error('Two changes to the same item share a timestamp. Check Airtable.');
+    if (seen.has(stamp)) throw new Error('Two changes to the same item share a timestamp. Check the rental records.');
     seen.add(stamp);
     const prior = records.get(key);
     if (!prior || Date.parse(prior.createdTime) < time) records.set(key, change);
@@ -144,7 +144,7 @@ export function validateBillPeriod(period: string, due: string, firstPeriod: str
   if (period === duePeriod) return;
   calendarTime(period + '-01');
   if (period >= firstPeriod || duePeriod >= firstPeriod) {
-    throw new Error('Check inconsistent rent periods in Airtable.');
+    throw new Error('Check inconsistent rent periods.');
   }
 }
 
@@ -164,11 +164,11 @@ function checkSnapshot(snapshot: RentSnapshot, today: string) {
   const firstPeriod = periodOf(today);
   const periods = new Map<string, RentBill>();
   for (const bill of bills) {
-    if (!bill.id || bill.tenancyId !== tenancyId) throw new Error('Check the bill links in Airtable.');
+    if (!bill.id || bill.tenancyId !== tenancyId) throw new Error('Check the bill links.');
     if (bill.type !== 'Rent' && bill.type && !bill.period) continue;
     if (isHistoricalBond(bill.type, bill.period, bill.due, firstPeriod)) continue;
     if (bill.type !== 'Rent' || !bill.period || !bill.due || periods.has(bill.period)) {
-      throw new Error('Check duplicate, missing or inconsistent rent periods in Airtable.');
+      throw new Error('Check duplicate, missing or inconsistent rent periods.');
     }
     validateBillPeriod(bill.period, bill.due, firstPeriod);
     periods.set(bill.period, bill);
@@ -178,7 +178,7 @@ function checkSnapshot(snapshot: RentSnapshot, today: string) {
     const bill = periods.get(periodOf(due));
     if (change.tenancyId !== tenancyId || due < start || due !== regularDue(start, dueDay, periodOf(due))
       || partMonth(start, dueDay, due) || (change.chargeId && (bill?.id !== change.chargeId || bill.due !== due || bill.type !== 'Rent'))) {
-      throw new Error('Check rent change dates and links in Airtable.');
+      throw new Error('Check rent change dates and links.');
     }
   }
   return { ...history, periods };
@@ -193,7 +193,7 @@ function checkBill(snapshot: RentSnapshot, history: ReturnType<typeof checkSnaps
   const override = decision?.type === 'One-off';
   if (ongoing && override) throw new Error(`Restore the one-off adjustment for ${due} first.`);
   const expected = override ? decision.newCents : effectiveRent(snapshot.baseCents, history.rates, due);
-  if (bill.amountCents !== expected) throw new Error(`The bill for ${due} disagrees with the recorded rent. Check Airtable.`);
+  if (bill.amountCents !== expected) throw new Error(`The bill for ${due} disagrees with the recorded rent. Check the rental records.`);
 }
 
 export function eligibleBill(snapshot: RentSnapshot, bill: RentBill, today: string): boolean {
@@ -216,7 +216,7 @@ export function previewRentChange(snapshot: RentSnapshot, intent: RentIntent, to
   } catch (error) {
     return {
       previousCents: 0, newCents: 0, updates: [], missing: [],
-      conflicts: [error instanceof Error ? error.message : 'Check the agreement in Airtable.'],
+      conflicts: [error instanceof Error ? error.message : 'Check the agreement.'],
     };
   }
 }
@@ -277,7 +277,7 @@ function review(snapshot: RentSnapshot, intent: RentIntent, today: string, today
   }
   if (following) {
     const issued = periods.get(periodOf(following));
-    if (issued && (issued.type !== 'Rent' || issued.due !== following)) throw new Error('Check the following bill in Airtable.');
+    if (issued && (issued.type !== 'Rent' || issued.due !== following)) throw new Error('Check the following bill.');
     const changesNext = !targetsBill(type) && (!boundary || following < boundary.from);
     const cents = changesNext ? result.newCents : issued?.amountCents ?? effectiveRent(baseCents, rates, following);
     result.next = { due: following, cents: positive(cents) };

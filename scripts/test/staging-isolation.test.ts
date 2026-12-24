@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { D1Database } from '@cloudflare/workers-types';
 import { Miniflare, Response as Reply, type MiniflareOptions } from 'miniflare';
-import { deploymentMode } from '../staging-deploy';
 import { capture, stagingBase } from '../export-rental-data';
 import { importSnapshot } from '../import-d1';
 import { source, stamp } from './rental-fixtures';
@@ -13,50 +12,37 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 
 const read = (path: string) => readFileSync(path, 'utf8');
-it('keeps the Telegram username override in both staging modes only', () => {
-  const bot = read('payment-worker/wrangler.toml');
-  expect(bot.split('[env.staging]')[0]).not.toContain('TELEGRAM_BOT_USERNAME');
-  for (const mode of ['airtable', 'staging']) {
-    const vars = bot.split(`[env.${mode}.vars]`)[1]?.split('[')[0];
-    expect(vars).toMatch(/^TELEGRAM_BOT_USERNAME\s*=\s*"ChwqueudciBot"\s*$/m);
-  }
+it('keeps the addressed bot username in the fictional environment only', () => {
+  const [local, staging] = read('payment-worker/wrangler.toml').split('[env.fictional]');
+  expect(local).not.toContain('TELEGRAM_BOT_USERNAME');
+  expect(staging).toContain('TELEGRAM_BOT_USERNAME = "ChwqueudciBot"');
 });
-
-it('T12 M07 configures a staging-only shared selector, D1 and ordered SQLite migrations', () => {
+it('T12 M07 configures a staging-only shared gate, D1 and ordered SQLite migrations', () => {
   const bot = read('payment-worker/wrangler.toml');
   const generator = JSON.parse(read('charge-generator/wrangler.jsonc'));
-  const staging = generator.env.staging;
-  expect(bot.split('[env.staging]')[0]).not.toMatch(/RENT_SELECTOR|RENT_DB|StagingSelector/);
   expect(generator.d1_databases).toBeUndefined();
   expect(generator.durable_objects).toBeUndefined();
-  expect(staging.main).toBe('src/staging.ts');
-  expect(bot).toContain('main = "src/staging.ts"');
-  expect(bot).toContain('service = "charge-generator-staging"');
-  expect(staging.durable_objects.bindings).toContainEqual({
+  expect(generator.env.fictional.durable_objects.bindings).toContainEqual({
     name: 'RENT_SELECTOR',
-    class_name: 'StagingSelector',
+    class_name: 'FictionalGate',
     script_name: 'payment-bot-staging',
   });
-  expect(bot).toContain('database_id = "' + staging.d1_databases[0].database_id + '"');
   expect(bot).toMatch(
-    /env\.staging\.migrations[\s\S]*ConfirmLock[\s\S]*env\.staging\.migrations[\s\S]*StagingSelector/,
+    /env\.fictional\.migrations[\s\S]*ConfirmLock[\s\S]*env\.fictional\.migrations[\s\S]*FictionalGate/,
   );
 });
-it('M07 preserves pending updates and verifies the owner before the consumer, with operator-only activation', () => {
-  const workflow = read('.github/workflows/deploy-staging.yml') + read('scripts/staging-deploy.ts');
-  expect(workflow).not.toMatch(/drop_pending_updates:\s*true/);
-  expect(workflow).toContain('pending_update_count');
+it('M07 preserves pending updates on push and manual dispatch', () => {
+  const workflow = read('.github/workflows/deploy-staging.yml');
   expect(workflow).toContain('workflow_dispatch');
   expect(workflow).toContain('cancel-in-progress: false');
-  expect(workflow).toMatch(/await deploy\(owner\)[\s\S]*await deploy\(consumer\)/);
-  expect(workflow).toContain('RENT_CONTROL_TOKEN');
+  expect(read('scripts/deploy-fictional.ts')).not.toMatch(/drop_pending_updates|setWebhook/);
 });
 
 function bundle(path: string, folder: string, environment: string) {
   const out = join(folder, path, environment || 'production');
   execFileSync(
     './node_modules/.bin/wrangler',
-    ['deploy', '--dry-run', '--outdir', out, '--env', environment],
+    ['deploy', 'test/' + environment + '.ts', '--dry-run', '--outdir', out, '--env', ''],
     {
       cwd: path,
       env: {
@@ -67,7 +53,7 @@ function bundle(path: string, folder: string, environment: string) {
       },
     },
   );
-  return read(join(out, environment === 'staging' ? 'staging.js' : 'index.js'));
+  return read(join(out, environment + '.js'));
 }
 
 it('T01–T03 T06 T09 T10 M07 M09 switches two built Workers, drains the queue and preserves independent writes', async () => {
@@ -87,10 +73,7 @@ it('T01–T03 T06 T09 T10 M07 M09 switches two built Workers, drains the queue a
   let mf: Miniflare | undefined;
   try {
     const scripts = ['payment-worker', 'charge-generator'].map((path) => {
-      expect(bundle(path, folder, '')).not.toMatch(
-        /class StagingSelector|INSERT INTO rental_meta|INSERT INTO payments|staging-rent/,
-      );
-      expect(bundle(path, folder, 'airtable')).not.toContain('staging-rent');
+      expect(bundle(path, folder, 'index')).not.toContain('staging-rent');
       return bundle(path, folder, 'staging');
     });
     let denyProbe = false;
@@ -344,16 +327,7 @@ it('T01–T03 T06 T09 T10 M07 M09 switches two built Workers, drains the queue a
   }
 }, 90000);
 
-it('M07 keeps automatic legacy deployments only until the first operator activation', () => {
-  const legacy = ['AIRTABLE_BASE_ID'],
-    trial = ['AIRTABLE_BASE_ID', 'RENT_SELECTOR', 'RENT_DB'];
-  expect(deploymentMode([legacy, legacy], 'auto')).toBe('airtable');
-  expect(deploymentMode([legacy, legacy], 'activate')).toBe('activate');
-  expect(deploymentMode([legacy, trial], 'auto')).toBe('hold');
-  expect(deploymentMode([legacy, ['RENT_MAINTENANCE']], 'auto')).toBe('hold');
-  expect(deploymentMode([trial, trial], 'auto')).toBe('hold');
-  expect(deploymentMode([trial, trial], 'update')).toBe('update');
-  expect(() => deploymentMode([trial, trial], 'activate')).toThrow();
-  expect(() => deploymentMode([legacy, legacy], 'update')).toThrow();
-  expect(() => deploymentMode([[], []], 'auto')).toThrow();
+it('M07 offers no switch back to a legacy deployment', () => {
+  expect(Object.keys(JSON.parse(read('charge-generator/wrangler.jsonc')).env)).toEqual(['fictional']);
+  expect(read('payment-worker/wrangler.toml')).not.toMatch(/env\.(staging|airtable)/);
 });

@@ -8,9 +8,9 @@ import {
   WEBHOOK_TIMEOUT_MS,
   OTHER_CALLS_ALLOWANCE_MS,
 } from './budget';
-import { storeFor } from './airtable';
+import { storeFor } from './store';
 import { claimSave, newOpId } from './confirm';
-import { logAirtableFailure, parseDate } from './format';
+import { logRentalFailure, parseDate } from './format';
 import { startMoveInForRoom } from './movein';
 import {
   canBook,
@@ -52,7 +52,7 @@ import type { Env, WizardSession } from './types';
 const expired = 'This step has expired. Open /portfolio again.';
 const savingMessage = (env: Env) => env.rentalStore
   ? 'This save is already in progress or finished. Check the rental records before trying again.'
-  : 'This save is already in progress or finished. Check Airtable before trying again.';
+  : 'This save is already in progress or finished. Check the rental records before trying again.';
 const privateOnly = 'Open /portfolio in your private chat with the bot.';
 const textScreens: Screen[] = ['name', 'code', 'default', 'date', 'amount', 'reason'];
 const editing = (s: PortfolioState) =>
@@ -101,7 +101,7 @@ async function browse(data: Data, s: PortfolioState): Promise<Panel> {
   if (s.screen === 'property' || s.screen === 'archived') {
     const all = (await data.rooms()).filter(r => r.fields.Property?.[0] === p.id);
     if (mode === 'Entire property' && all.length) {
-      requireInput(all.length === 1, 'Check this whole-property rental in Airtable.');
+      requireInput(all.length === 1, 'Check the room linked to this whole-property rental.');
       s.roomId = all[0]!.id;
       s.screen = 'room';
       return browse(data, s);
@@ -115,14 +115,14 @@ async function browse(data: Data, s: PortfolioState): Promise<Panel> {
     for (const r of rooms) {
       const leases = linked(tenancies, r.id);
       const active = leases.filter(t => phase(t.fields, data.today) === 'occupied');
-      requireInput(active.length <= 1, 'Conflicting room dates. Check Airtable.');
+      requireInput(active.length <= 1, 'Conflicting room dates. Check the rental records.');
       const current = active[0];
       let detail = roomState(r.fields, leases, data.today);
       if (current && !manualStatus(r.fields)) {
         const renter = selected(await data.renters(), single(current.fields.Tenant));
         const changes = (await data.changes()).filter(c => c.tenancyId === current.id);
         const base = current.fields['Monthly Rent'];
-        requireInput(base !== undefined, 'Check the monthly rent in Airtable.');
+        requireInput(base !== undefined, 'Check the monthly rent.');
         detail =
           renter.fields.Name +
           ' · ' +
@@ -480,11 +480,11 @@ async function confirm(ctx: Context, env: Env, session: WizardSession, s: Portfo
   const creates = review.steps.filter(x => x.method === 'POST').length;
   requireInput(
     saveDuration(creates, review.steps.length - creates) <= WEBHOOK_TIMEOUT_MS - OTHER_CALLS_ALLOWANCE_MS,
-    'This change needs too many writes for one confirmation. Nothing was saved. Review the affected bills manually in Airtable.',
+    'This change needs too many writes for one confirmation. Nothing was saved. Review the affected bills manually in the rental records.',
   );
   requireInput(
     fitsSave(ctx, creates, review.steps.length - creates),
-    'Too little time to save this safely. Nothing was written. Try again or check the records in Airtable.',
+    'Too little time to save this safely. Nothing was written. Try again or check the rental records.',
   );
   if (!(await claimSave(ctx, env, session.opId, 'portfolio', savingMessage(env)))) return;
   await setSession(ctx.from!.id, { ...session, step: 'saving' }, env.SESSION_KV);
@@ -530,7 +530,7 @@ function fresh(): PortfolioState {
   return { screen: 'home', nonce: '', page: 0, buttons: [], lastUpdate: 0 };
 }
 export function portfolioEnabled(env: Env) {
-  return env.PORTFOLIO_ENABLED === 'true' && (!!env.rentalStore || (!!env.PROPERTIES_TABLE_ID && !!env.RENT_CHANGES_TABLE_ID));
+  return env.PORTFOLIO_ENABLED === 'true' && (!!env.rentalStore || (!!env.comparison?.properties && !!env.comparison?.rentChanges));
 }
 
 async function interact(ctx: Context, env: Env, session: WizardSession, kind: 'open' | 'tap' | 'text') {
@@ -618,13 +618,13 @@ async function interact(ctx: Context, env: Env, session: WizardSession, kind: 'o
     await show(ctx, env, s, view, op);
   } catch (error) {
     if (error instanceof InputError || error instanceof ReadDeadlineError) {
-      await ctx.reply(env.rentalStore ? error.message.replaceAll('Airtable', 'the rental records') : error.message);
+      await ctx.reply(error.message);
       return;
     }
-    logAirtableFailure('portfolio', 'handle request', error);
+    logRentalFailure('portfolio', 'handle request', error);
     await ctx.reply(
       env.rentalStore ? 'Could not complete this step. Check your rental records before retrying. Open /portfolio to continue.' :
-      'Could not complete this step. If you confirmed a save, check Airtable before retrying. Open /portfolio to continue.',
+      'Could not complete this step. If you confirmed a save, check the rental records before retrying. Open /portfolio to continue.',
     );
   }
 }

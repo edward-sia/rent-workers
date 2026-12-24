@@ -1,25 +1,24 @@
-import { createAirtableStore } from '@rent/database-airtable';
 import { previewGeneration, type RentalStore } from '@rent/database';
 import { notifyDiscord } from './discord';
 
 export interface ChargesEnv {
   rentalStore?: () => RentalStore;
-  RENT_CHANGES_TABLE_ID?: string;
-  AIRTABLE_TOKEN: string;
-  AIRTABLE_BASE_ID: string;
   DISCORD_WEBHOOK_URL: string;
 }
 
+export interface Env extends ChargesEnv { RUN_TOKEN:string }
+
 export async function generateCharges(
-  env: ChargesEnv, now = new Date(), store: RentalStore = env.rentalStore ? env.rentalStore() : createAirtableStore(env),
+  env: ChargesEnv, now = new Date(), store: RentalStore | undefined = env.rentalStore?.(),
 ): Promise<void> {
+  if(!store) throw Error('Missing rental store');
   let preview;
   try {
     preview = await previewGeneration(store, now);
   } catch (e) {
     const period = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString().slice(0, 7);
-    const reason = summarizeAirtableFailure(e);
-    const msg = `${env.rentalStore ? 'Database' : 'Airtable'} read failed${reason ? ` (${reason})` : ''}`;
+    const reason = failureSummary(e);
+    const msg = `Database read failed${reason ? ` (${reason})` : ''}`;
     console.error(`[${period}] ${msg}`);
     await notifyDiscord(env.DISCORD_WEBHOOK_URL, period, { created: [], existed: [], outside: [], errors: [msg] });
     throw new Error(msg);
@@ -42,11 +41,11 @@ export async function generateCharges(
     if (result.status === 'committed') {
       created.push(`tenancy ${tenancyId} → charge ${result.ids[0]} due ${dueDate}`);
     } else {
-      const reason = summarizeAirtableFailure(result.error);
+      const reason = failureSummary(result.error);
       const uncertain = env.rentalStore && result.status === 'unknown';
       const failure = uncertain
         ? 'Database save uncertain. Check existing bills before retrying.'
-        : `${env.rentalStore ? 'Database' : 'Airtable'} create failed${reason ? ` (${reason})` : ''}`;
+        : `Database create failed${reason ? ` (${reason})` : ''}`;
       errors.push(`tenancy ${tenancyId}: ${failure}`);
       console.error(`[charge error] period=${period} tenancy=${tenancyId} status=${uncertain ? 'uncertain' : reason ?? 'failed'}`);
     }
@@ -63,8 +62,8 @@ export async function generateCharges(
   );
 }
 
-function summarizeAirtableFailure(e: unknown): string | undefined {
+function failureSummary(e: unknown): string | undefined {
   const message = e instanceof Error ? e.message : String(e);
   return message.match(/\bHTTP\s+\d{3}\b/)?.[0]
-    ?? (message.includes('Airtable schema mismatch') ? 'schema mismatch' : undefined);
+    ?? (message.includes('schema mismatch') ? 'schema mismatch' : undefined);
 }

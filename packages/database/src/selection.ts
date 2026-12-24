@@ -102,6 +102,8 @@ export function selector(env: Staging) {
     throw Error('Invalid staging configuration');
   const id = env.RENT_SELECTOR.idFromName('staging-rent');
   return {
+    release: env.RENT_RELEASE,
+    verify: (reads?: DatasetRead[]) => verifyDataset(env, reads),
     async command(input: Command) {
       const owner = env.RENT_SELECTOR.get(id) as unknown as {
         command(input: Command): Promise<Status | null>;
@@ -201,18 +203,21 @@ export type Admission = {
   fixed?: Backend;
   verify(reads?: DatasetRead[]): Promise<VerifiedReads>;
 };
-export async function admission<T>(
-  env: Staging | Admission,
+export function admission<T>(env: Staging | Admission, ...args: AdmissionArgs<T>) {
+  return withAdmission('command' in env ? env : selector(env), ...args);
+}
+
+type AdmissionArgs<T> = [
   role: Role,
   run: (ticket: Status, track: TrackStore, verified?: VerifiedReads) => Promise<T>,
   update?: number,
   notify?: (notice: Notice) => Promise<void>,
   reads?: (ticket: Status) => Promise<ReadPlan>,
+];
+export async function withAdmission<T>(
+  owner: Admission,
+  ...[role, run, update, notify, reads]: AdmissionArgs<T>
 ) {
-  const owner: Admission =
-    'command' in env
-      ? env
-      : { ...selector(env), release: env.RENT_RELEASE, verify: (reads) => verifyDataset(env, reads) };
   const requestId = crypto.randomUUID();
   const reference = crypto.randomUUID();
   console.info({ event: 'rental-invocation', role, reference });

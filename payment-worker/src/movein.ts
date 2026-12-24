@@ -1,4 +1,3 @@
-import { TABLES } from '@rent/airtable-client';
 import type { Review, Row, Room, Tenancy } from '@rent/database';
 import {
   checkStartDate,
@@ -13,14 +12,14 @@ import {
   type PlannedCharge,
 } from '@rent/tenancy';
 import { Bot, InlineKeyboard, type Context } from 'grammy';
-import { storeFor } from './airtable';
+import { storeFor } from './store';
 import { boundedRead, fitsSave } from './budget';
 import { claimSave, confirmPattern, newOpId } from './confirm';
 import {
   escapeTelegramMarkdown as esc,
   formatAUD,
   httpStatusOf,
-  logAirtableFailure,
+  logRentalFailure,
   melbourneDateISO,
   parseAmount,
   parseDate,
@@ -50,15 +49,15 @@ const EXPIRED = '⚠️ This move-in was already saved or has expired. Use /move
 /** Plain text. A Confirm still saving, or one cut off mid-save, leaves the session at `saving`. */
 const saving = (env: Env) => env.rentalStore
   ? 'This operation has already started. Check your rental records before trying again.'
-  : '⏳ This move-in is already being saved, or the save has finished. Check Airtable before you try again.';
+  : '⏳ This move-in is already being saved, or the save has finished. Check the rental records before you try again.';
 /** Markdown. Shown above the confirm screen when the charges changed since it was last shown. */
 const PLAN_CHANGED =
   '⚠️ *The charges changed since you saw this screen*, because the monthly charge run has happened. Nothing was saved. Check them and confirm again.';
 const MARKDOWN = { parse_mode: 'Markdown' } as const;
 
-/** `action` names the Airtable call, like `create Tenancies`. */
+/** `action` names the database call, like `create Tenancies`. */
 function logFailure(action: string, error: unknown): void {
-  logAirtableFailure('movein', action, error);
+  logRentalFailure('movein', action, error);
 }
 
 /** Save the session, then show the prompt: edit the tapped message for buttons, reply for typed text. */
@@ -129,7 +128,7 @@ export async function startMoveInForRoom(
   const validSource = handoff
     ? session.flow === 'portfolio' && ctx.chat?.type === 'private' && session.privateChatId === ctx.chat.id
       && session.portfolio?.propertyId && session.portfolio.roomId === roomId
-      && env.PORTFOLIO_ENABLED === 'true' && (env.rentalStore || env.PROPERTIES_TABLE_ID)
+      && env.PORTFOLIO_ENABLED === 'true' && (env.rentalStore || env.comparison?.properties)
     : session.flow !== 'portfolio' && session.privateChatId === undefined;
   if (session.step === 'saving' || !validSource) {
     await ctx.reply(EXPIRED);
@@ -139,7 +138,7 @@ export async function startMoveInForRoom(
   let room = listed;
   let roomPropertyId: string | undefined;
   try {
-    if ((env.rentalStore || env.PROPERTIES_TABLE_ID)) {
+    if ((env.rentalStore || env.comparison?.properties)) {
       const current = available(await boundedRead(ctx, () => readRooms(ctx, env)), roomId);
       if (!current || (handoff && current.property.id !== session.portfolio?.propertyId)) {
         await ctx.reply(UNAVAILABLE);
@@ -234,7 +233,7 @@ async function prepare(ctx: Context, env: Env, session: WizardSession) {
     return null;
   };
   if (!moveIn) return reject(EXPIRED);
-  if (!(env.rentalStore || env.PROPERTIES_TABLE_ID)) {
+  if (!(env.rentalStore || env.comparison?.properties)) {
     if (session.roomPropertyId || session.privateChatId !== undefined) return reject(EXPIRED);
     return { session, moveIn, plan: planFor(moveIn) };
   }
@@ -325,48 +324,48 @@ async function saveMoveIn(ctx: Context, env: Env, moveIn: MoveIn, plan: PlannedC
   const tenantId = moveIn.tenantId;
 
   const done: string[] = [];
-  if (tenantId) done.push(`👤 Existing tenant ${name}: ${link(env, TABLES.TENANTS, tenantId, 'Open')}`);
+  if (tenantId) done.push(`👤 Existing tenant ${name}: ${link(env, 'TENANTS', tenantId, 'Open')}`);
 
-  // `action` is the Airtable call, for the log line.
+  // `action` is the database call, for the log line.
   const steps: { todo: string; check: string; action: string; receipt: (id: string) => string }[] = [];
   if (!tenantId) {
     steps.push({
       todo: `create the tenant ${name}`,
-      check: link(env, TABLES.TENANTS, null, 'Tenants table'),
+      check: link(env, 'TENANTS', null, 'Tenants table'),
       action: 'create Tenants',
-      receipt: id => `👤 Tenant ${name}: ${link(env, TABLES.TENANTS, id, 'Open')}`,
+      receipt: id => `👤 Tenant ${name}: ${link(env, 'TENANTS', id, 'Open')}`,
     });
   }
   steps.push({
     todo: `create the tenancy ${esc(label)}`,
-    check: link(env, TABLES.TENANCIES, null, 'Tenancies table'),
+    check: link(env, 'TENANCIES', null, 'Tenancies table'),
     action: 'create Tenancies',
-    receipt: id => `📄 Tenancy ${esc(label)}: ${link(env, TABLES.TENANCIES, id, 'Open')}`,
+    receipt: id => `📄 Tenancy ${esc(label)}: ${link(env, 'TENANCIES', id, 'Open')}`,
   });
   for (const charge of plan) {
     const summary = `${esc(charge.period)} rent charge, ${esc(formatAUD(charge.amount))} due ${esc(charge.dueDate)}`;
     steps.push({
       todo: `create the ${summary}`,
-      check: link(env, TABLES.CHARGES, null, 'Charges table'),
+      check: link(env, 'CHARGES', null, 'Charges table'),
       action: 'create Charges',
-      receipt: id => `🧾 ${capitalize(summary)}: ${link(env, TABLES.CHARGES, id, 'Open')}`,
+      receipt: id => `🧾 ${capitalize(summary)}: ${link(env, 'CHARGES', id, 'Open')}`,
     });
   }
   const status = moveIn.statusToday ?? 'Occupied';
   if (!moveIn.keepStatus) steps.push({
     todo: `set room ${code} to ${status}`,
-    check: link(env, TABLES.ROOMS, moveIn.roomId, 'room in Airtable'),
+    check: link(env, 'ROOMS', moveIn.roomId, 'room in the rental records'),
     action: 'update Rooms',
-    receipt: id => `🚪 Room ${code} marked ${status}: ${link(env, TABLES.ROOMS, id, 'Open')}`,
+    receipt: id => `🚪 Room ${code} marked ${status}: ${link(env, 'ROOMS', id, 'Open')}`,
   });
   // Last, so a failed bond write still leaves the tenancy, its rent and the room done.
   if (moveIn.bond > 0) {
     const summary = `bond charge, ${esc(formatAUD(moveIn.bond))} due ${esc(moveIn.startDate)}`;
     steps.push({
       todo: `create the ${summary}`,
-      check: link(env, TABLES.CHARGES, null, 'Charges table'),
+      check: link(env, 'CHARGES', null, 'Charges table'),
       action: 'create Charges',
-      receipt: id => `🔒 ${capitalize(summary)}: ${link(env, TABLES.CHARGES, id, 'Open')}`,
+      receipt: id => `🔒 ${capitalize(summary)}: ${link(env, 'CHARGES', id, 'Open')}`,
     });
   }
 
@@ -406,7 +405,7 @@ export function registerMoveIn(bot: Bot, env: Env): void {
 
     let rooms;
     try {
-      if ((env.rentalStore || env.PROPERTIES_TABLE_ID)) {
+      if ((env.rentalStore || env.comparison?.properties)) {
         const data = await boundedRead(ctx, () => readRooms(ctx, env));
         rooms = data.rooms.flatMap(room => {
           const choice = available(data, room.id);
@@ -570,7 +569,7 @@ export function registerMoveIn(bot: Bot, env: Env): void {
       return;
     }
     const creates = 1 + Number(!moveIn.tenantId) + plan.length + Number(moveIn.bond > 0);
-    if ((env.rentalStore || env.PROPERTIES_TABLE_ID) && !fitsSave(ctx, creates, Number(!moveIn.keepStatus))) {
+    if ((env.rentalStore || env.comparison?.properties) && !fitsSave(ctx, creates, Number(!moveIn.keepStatus))) {
       await ctx.reply(SLOW);
       return;
     }

@@ -20,13 +20,12 @@ export function recordJourney(backend: 'airtable' | 'd1') {
   }
   function message(text: string) {
     return ids(text)
-      .replace(/Airtable baseline/g, 'Monthly baseline')
       .replace(
-        /🔗 \[View in Airtable\]\(https:\/\/airtable\.com\/appTEST\/tbl8Zl9C9fzBDPllu\/(rec\w+)\)/g,
+        /🔗 \[View receipt\]\(https:\/\/airtable\.com\/appTEST\/tbl8Zl9C9fzBDPllu\/(rec\w+)\)/g,
         'Receipt $1',
       )
       .replace(
-        /\[(Open|Tenancy in Airtable|Room in Airtable)\]\(https:\/\/airtable\.com\/appTEST\/\w+\/(rec\w+)\)/g,
+        /\[(Open|Tenancy in the rental records|Room in the rental records)\]\(https:\/\/airtable\.com\/appTEST\/\w+\/(rec\w+)\)/g,
         (_, label, id) => (label === 'Open' ? 'Reference ' + id : label.split(' ')[0] + ' ' + id),
       );
   }

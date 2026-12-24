@@ -19,9 +19,7 @@
     "build": "npm run build     --workspaces --if-present",
     "build:production": "npm run build --workspace charge-generator -- --env=\"\" && npm run build --workspace payment-worker -- --env=\"\"",
     "build:staging": "npm run build --workspace charge-generator -- --env fictional && npm run build --workspace payment-worker -- --env fictional",
-    "deploy:production": "npm run deploy --workspace charge-generator -- --env=\"\" && npm run deploy --workspace payment-worker -- --env=\"\"",
-    "deploy:staging": "tsx scripts/deploy-fictional.ts",
-    "check:schema": "tsx scripts/check-airtable-schema.ts"
+    "deploy:staging": "tsx scripts/deploy-fictional.ts"
   },
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.5.0",

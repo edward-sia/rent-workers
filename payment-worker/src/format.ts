@@ -72,8 +72,8 @@ export const melbourneYesterdayISO = (now: Date = new Date()): string =>
   addDaysISO(melbourneDateISO(now), -1);
 
 /**
- * The `HTTP 422`-style status from an Airtable client error, for Telegram replies.
- * The full error message embeds the Airtable response body, so it is never shown or logged.
+ * The `HTTP 422`-style status from a database client error, for Telegram replies.
+ * The full error message embeds the database response body, so it is never shown or logged.
  */
 export function httpStatusOf(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
@@ -81,22 +81,22 @@ export function httpStatusOf(error: unknown): string {
 }
 
 /**
- * A short, body-free reason for a failed Airtable call, for logs: the HTTP status,
+ * A short, body-free reason for a failed database call, for logs: the HTTP status,
  * `schema mismatch`, `timeout`, or `request failed`.
  */
 export function failureSummary(error: unknown): string {
   const status = httpStatusOf(error);
   if (status !== 'request failed') return status;
   const message = error instanceof Error ? error.message : String(error);
-  if (message.includes('Airtable schema mismatch')) return 'schema mismatch';
+  if (message.includes('schema mismatch')) return 'schema mismatch';
   if (/timeout|aborted/i.test(message)) return 'timeout';
   return 'request failed';
 }
 
 /**
- * Log a failed Airtable call as `[payment-bot] <flow> failed: <action>: <reason>`.
- * The error message embeds the Airtable response body, so it is never logged.
+ * Log a failed database call as `[payment-bot] <flow> failed: <action>: <reason>`.
+ * The error message embeds the database response body, so it is never logged.
  */
-export function logAirtableFailure(flow: string, action: string, error: unknown): void {
+export function logRentalFailure(flow: string, action: string, error: unknown): void {
   console.error(`[payment-bot] ${flow} failed: ${action}: ${failureSummary(error)}`);
 }

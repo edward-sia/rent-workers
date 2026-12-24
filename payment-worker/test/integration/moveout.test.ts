@@ -232,7 +232,7 @@ describe('/moveout', () => {
 
     const reply = lastReply(telegram);
     expect(String(reply.text)).toBe(
-      '⏳ This move-out is already being saved, or the save has finished. Check Airtable before you try again.',
+      '⏳ This move-out is already being saved, or the save has finished. Check the rental records before you try again.',
     );
     expect(reply.parse_mode).toBeUndefined();
     expect(await readSession()).toEqual(saving);

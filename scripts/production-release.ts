@@ -1,6 +1,5 @@
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import { mainScript, reportFailure } from './export-rental-data';
 import { check } from './rental-snapshot';
 
 type WorkerStatus = { name: string; version: string; closed: boolean; active: number };
@@ -24,55 +23,6 @@ export function guardRelease(pair: WorkerStatus[], expected: string[], pending: 
   return true;
 }
 
-export function guardLegacy(bindings: string[][], hold: string) {
-  check(
-    !hold &&
-      bindings.length === 2 &&
-      bindings.every(
-        (keys) =>
-          keys.includes('AIRTABLE_BASE_ID') &&
-          keys.includes('AIRTABLE_TOKEN') &&
-          !keys.some(
-            (k) =>
-              k.startsWith('PRODUCTION_') ||
-              ['RENT_DB', 'RENT_SELECTOR', 'RENT_MAINTENANCE', 'APP_VERSION'].includes(k),
-          ),
-      ),
-    'protected production',
-  );
-  return true;
-}
-async function preflight() {
-  const {
-    CLOUDFLARE_ACCOUNT_ID: account,
-    CLOUDFLARE_API_TOKEN: token,
-    PRODUCTION_MAINTENANCE: hold,
-  } = process.env;
-  check(account && /^[a-f0-9]{32}$/.test(account) && token && !hold, 'hold');
-  const bindings = await Promise.all(
-    names.map(async (name) => {
-      const response = await fetch(
-        'https://api.cloudflare.com/client/v4/accounts/' + account + '/workers/scripts/' + name + '/settings',
-        {
-          headers: { Authorization: 'Bearer ' + token },
-          redirect: 'error',
-          signal: AbortSignal.timeout(10000),
-        },
-      );
-      check(response.ok, 'Worker settings');
-      const settings = z
-        .object({
-          success: z.literal(true),
-          result: z.object({ bindings: z.array(z.object({ name: z.string() })) }),
-        })
-        .parse(await response.json());
-      return settings.result.bindings.map((b) => b.name);
-    }),
-  );
-  guardLegacy(bindings, hold ?? '');
-}
-if (mainScript(import.meta.url)) preflight().catch(reportFailure);
-
 export const specification = z
   .object({
     account: z.string().regex(/^[a-f0-9]{32}$/),
@@ -90,25 +40,23 @@ export const journalSpec = specification.extend({
   importRelease: z.string().regex(/^[a-f0-9]{40}$/),
 });
 export function closedConfigs(
-  mode: 'd1' | 'airtable' | 'closed' | 'journal',
+  mode: 'd1' | 'closed' | 'journal',
   spec: z.infer<typeof specification> | z.infer<typeof journalSpec>,
 ) {
   const journal = mode === 'journal' ? journalSpec.parse(spec) : undefined;
   const { account, release, database, name, manifest, username, portfolio, webhook } =
     journal ?? specification.parse(spec);
-  check(['d1', 'airtable', 'closed', 'journal'].includes(mode), 'mode');
+  check(['d1', 'closed', 'journal'].includes(mode), 'mode');
   const d1 = mode === 'd1' || mode === 'journal';
-  const source = 'app6He8xRaUzNBTDl';
   const vars = {
     PRODUCTION_ACCOUNT: account,
     PRODUCTION_RELEASE: release,
     PRODUCTION_MANIFEST: manifest,
-    PRODUCTION_DATABASE: d1 ? database : source,
+    PRODUCTION_DATABASE: database,
     ...(journal
       ? { PRODUCTION_BACKUP: journal.backup, PRODUCTION_IMPORT_RELEASE: journal.importRelease }
       : {}),
     ...(mode === 'closed' ? { PRODUCTION_FENCED: '1' } : {}),
-    ...(mode === 'airtable' ? { AIRTABLE_BASE_ID: source } : {}),
   };
   return configs(
     mode,

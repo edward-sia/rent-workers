@@ -1,7 +1,7 @@
 import type { RentalStore, Review as ReviewState, Row, Room, SaveResult, Tenancy } from '@rent/database';
 import { occupancy, type RentSnapshot } from '@rent/tenancy';
 import { canStartMoveIn } from './movein';
-import { melbourneDateISO, httpStatusOf, logAirtableFailure } from './format';
+import { melbourneDateISO, httpStatusOf, logRentalFailure } from './format';
 import { money, requireInput, type PortfolioState } from './portfolio-view';
 
 export const normalized = (s: string) => s.trim().toLowerCase();
@@ -11,12 +11,12 @@ export function selected<T>(rows: Row<T>[], id?: string): Row<T> {
   return row;
 }
 export function single(ids?: string[]) {
-  requireInput(ids?.length === 1, 'Check the linked records in Airtable before continuing.');
+  requireInput(ids?.length === 1, 'Check the linked records before continuing.');
   return ids[0]!;
 }
 export const manualStatus = (room: Room) => room.Status === 'Archived' || room.Status === 'Maintenance';
 export function phase(t: Tenancy, today: string) {
-  requireInput(t['Start Date'], 'Check the tenancy start date in Airtable.');
+  requireInput(t['Start Date'], 'Check the tenancy start date.');
   return occupancy(t['Start Date'], t['End Date'], today);
 }
 export function linked(rows: Row<Tenancy>[], roomId: string) {
@@ -50,7 +50,7 @@ function cents(value: number | undefined): number {
     value !== undefined &&
       Number.isSafeInteger(Math.round(value * 100)) &&
       Math.round(value * 100) / 100 === value,
-    'Check the missing or invalid amount in Airtable.',
+    'Check the missing or invalid amount in the rental records.',
   );
   return Math.round(value * 100);
 }
@@ -75,7 +75,7 @@ export function portfolioData(store: RentalStore, local = false) {
     );
     requireInput(
       f['Start Date'] && (!f.Frequency || f.Frequency === 'Monthly'),
-      'Check the tenancy date and monthly frequency in Airtable.',
+      'Check the tenancy date and monthly frequency.',
     );
     const snapshot: RentSnapshot = {
       tenancyId: t.id,
@@ -100,10 +100,10 @@ export function portfolioData(store: RentalStore, local = false) {
     };
     for (const c of await changes())
       if (c.chargeId && (c.tenancyId === t.id || snapshot.bills.some(b => b.id === c.chargeId))) {
-        requireInput(c.tenancyId === t.id, 'Check the bill and tenancy links in Airtable.');
+        requireInput(c.tenancyId === t.id, 'Check the bill and tenancy links.');
         requireInput(
           snapshot.bills.some(b => b.id === c.chargeId && b.type === 'Rent' && b.due === c.effectiveDate),
-          'A rent change has a mismatched bill. Check Airtable.',
+          'A rent change has a mismatched bill. Check the rental records.',
         );
       }
     return {
@@ -195,7 +195,7 @@ export async function propertyReview(data: Data, s: PortfolioState): Promise<Rev
       mode !== 'Entire property' &&
         (archive ? !manualStatus(r.fields) : r.fields.Status === 'Archived') &&
         leases.every(t => phase(t.fields, data.today) === 'former'),
-      'This space is occupied, reserved or unavailable. Check Airtable.',
+      'This space is occupied, reserved or unavailable. Check the rental records.',
     );
     const Status = archive ? 'Archived' : 'Vacant';
     review.lines.push(r.fields.Code + ' → ' + Status, 'Earlier tenancies and debt remain accessible.');
@@ -276,12 +276,12 @@ export async function writeReviewed(review: Review, state: ReviewState, local: b
     return { ok: false as const, message };
   }
   const step = review.steps[done.length]!;
-  logAirtableFailure('portfolio', step.label, result.error);
+  logRentalFailure('portfolio', step.label, result.error);
   const message = [
     ...done.map((id, i) => 'Saved ' + review.steps[i]!.label + ' · ' + id),
     step.label + ' could not be verified (' + httpStatusOf(result.error) + ').',
     ...review.steps.slice(done.length + 1).map(x => 'Not attempted · ' + x.label),
-    'Check Airtable before retrying. Earlier saves were kept. Open /portfolio to continue.',
+    'Check the rental records before retrying. Earlier saves were kept. Open /portfolio to continue.',
   ].join('\n');
   return { ok: false as const, message };
 }

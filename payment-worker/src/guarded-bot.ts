@@ -1,7 +1,6 @@
 import { createD1Store, initialReads } from '@rent/database-d1';
 import {
-  admission,
-  type Staging,
+  withAdmission,
   type Admission,
   type Status,
   type VerifiedReads,
@@ -129,7 +128,7 @@ export async function guardedBot(
   request: Request,
   env: Config,
   started: number,
-  owner: Admission | Staging,
+  owner: Admission,
   store = createD1Store,
 ) {
   if (request.method !== 'POST') return new Response('payment-bot is running');
@@ -140,7 +139,7 @@ export async function guardedBot(
   if (!actor || String(actor.id) !== env.AUTHORIZED_USER_ID) return new Response('OK');
   const { preview, consume } = sessionPreview(env.SESSION_KV);
   let reminder: ReminderTiming | undefined;
-  await admission(
+  await withAdmission(
     owner,
     'bot',
     (ticket, track, verified) =>

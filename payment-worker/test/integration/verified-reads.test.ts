@@ -5,7 +5,7 @@ import { selector, verifyDataset, type Staging } from '@rent/database/selection'
 import { db, migrate, sql, today } from '../../../packages/database-d1/test/local';
 import { seed } from '../../../packages/database-d1/test/seed';
 import { tagButton } from '../../src/session';
-import staging from '../../src/staging';
+import staging from '../staging';
 import { callbackUpdate, messageUpdate, SECRET, testEnv, USER_ID } from './helpers';
 
 const release = 'a'.repeat(40);
