@@ -1,5 +1,5 @@
 import type { Context } from 'grammy';
-import { logAirtableFailure } from './format';
+import { logRentalFailure } from './format';
 import type { Env } from './types';
 
 /**
@@ -34,7 +34,7 @@ export async function claimConfirm(env: Env, userId: number, opId: string, flow:
     const lock = env.CONFIRM_LOCK.get(env.CONFIRM_LOCK.idFromName(String(userId)));
     return (await lock.claim(env.generation ? `${env.generation}:${opId}` : opId)) ? 'claimed' : 'taken';
   } catch (e) {
-    logAirtableFailure(flow, 'claim Confirm', e);
+    logRentalFailure(flow, 'claim Confirm', e);
     return 'failed';
   }
 }

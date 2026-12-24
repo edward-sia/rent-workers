@@ -2,9 +2,9 @@ import { createAirtableStore } from '@rent/database-airtable';
 import { env, runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { admission, selector, type Staging, type TrackStore, type Control } from '@rent/database/selection';
-import staging from '../../src/staging';
+import staging from '../staging';
 import { tagButton } from '../../src/session';
-import production from '../../src/index';
+import production from '../index';
 import { testEnv, SECRET, messageUpdate, callbackUpdate } from './helpers';
 
 const release = 'a'.repeat(40);

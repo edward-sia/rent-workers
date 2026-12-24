@@ -1,4 +1,3 @@
-import { TABLES } from '@rent/airtable-client';
 import {
   addMonths,
   dueDayFor,
@@ -12,8 +11,8 @@ import {
 } from '@rent/tenancy';
 import { InlineKeyboard } from 'grammy';
 import { confirmData } from './confirm';
-import { escapeTelegramMarkdown as esc, escapeTelegramMarkdownUrl, formatAUD } from './format';
-import type { Env } from './types';
+import { escapeTelegramMarkdown as esc, formatAUD } from './format';
+import type { Env, RentalTable } from './types';
 
 /** Everything Confirm needs, checked present. */
 export interface MoveIn {
@@ -36,12 +35,9 @@ export interface MoveIn {
   bond: number;
 }
 
-/** A Markdown link with fixed link text. Telegram does not allow escapes inside link text. */
-export function link(env: Env, tableId: string, recordId: string | null, label: string): string {
+export function link(env: Env, tableId: RentalTable, recordId: string | null, label: string): string {
   if (env.rentalStore) return recordId ? `Reference ${esc(recordId)}` : 'the saved records';
-  const path = recordId ? `${tableId}/${recordId}` : tableId;
-  const url = `https://airtable.com/${env.AIRTABLE_BASE_ID}/${path}`;
-  return `[${label}](${escapeTelegramMarkdownUrl(url)})`;
+  return env.comparison!.link(tableId, recordId, label);
 }
 
 export const isFirstOfMonth = (isoDate: string): boolean => isoDate.endsWith('-01');
@@ -56,7 +52,7 @@ export interface Prompt {
 export function existingTenantPrompt(env: Env, name: string, tenantId: string): Prompt {
   return {
     text:
-      `👤 A tenant named ${esc(name)} is already in ${env.rentalStore ? 'the tenant list' : 'Airtable'}: ${link(env, TABLES.TENANTS, tenantId, 'Open')}\n\n` +
+      `👤 A tenant named ${esc(name)} is already in the tenant list: ${link(env, 'TENANTS', tenantId, 'Open')}\n\n` +
       'Use that record, or create a new tenant?',
     keyboard: new InlineKeyboard().text('Use existing', 'mi:tenant:existing').text('Create new', 'mi:tenant:new'),
   };
@@ -70,7 +66,7 @@ export function matchingTenantPrompt(env: Env, name: string, ids: string[], page
   const links = ids.slice(offset, offset + size).map((id, index) => {
     const number = offset + index + 1;
     keyboard.text(`Use tenant ${number}`, `mi:tenant:id:${id}`).row();
-    return env.rentalStore ? `Tenant ${number} · ${esc(id)}` : link(env, TABLES.TENANTS, id, `Open tenant ${number}`);
+    return env.rentalStore ? `Tenant ${number} · ${esc(id)}` : link(env, 'TENANTS', id, `Open tenant ${number}`);
   });
   if (page > 0) keyboard.text('Previous', `mi:matches:${page - 1}`);
   if (offset + size < ids.length) keyboard.text('Next', `mi:matches:${page + 1}`);
@@ -176,7 +172,7 @@ function confirmText(env: Env, moveIn: MoveIn, plan: PlannedCharge[]): string {
 
   lines.push(`🚪 *Room:* ${code}`);
   lines.push(moveIn.tenantId
-    ? `👤 *Tenant:* ${name}, existing tenant ${link(env, TABLES.TENANTS, moveIn.tenantId, 'Open')}`
+    ? `👤 *Tenant:* ${name}, existing tenant ${link(env, 'TENANTS', moveIn.tenantId, 'Open')}`
     : `👤 *Tenant:* ${name}, new tenant`);
   if (moveIn.tenantNotes) lines.push(`📝 *Notes:* ${esc(moveIn.tenantNotes)}`);
   lines.push(
@@ -231,6 +227,6 @@ export function failureText(input: {
     );
   }
   const todo = [notApplied ? failed.todo : `${failed.todo}, if it did not save`, ...rest];
-  lines.push('', 'Still to do in Airtable:', ...todo.map((item) => `• ${capitalize(item)}`));
+  lines.push('', 'Still to do:', ...todo.map((item) => `• ${capitalize(item)}`));
   return lines.join('\n');
 }

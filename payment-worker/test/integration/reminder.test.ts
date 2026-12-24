@@ -153,7 +153,7 @@ describe('/reminder command', () => {
         expect.stringContaining('Pay now - subtotal $4,950.00'),
       ]);
       expect(warn.mock.calls).toEqual([[{
-        event: 'reminder_airtable_timeout', table: 'Tenancies', page: 1, attempt: 1, headersReceived: false,
+        event: 'reminder_read_timeout', table: 'Tenancies', page: 1, attempt: 1, headersReceived: false,
       }]]);
       expect(info.mock.calls).toEqual([[{
         event: 'reminder_slow', outcome: 'success', totalMs: expect.any(Number),

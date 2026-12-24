@@ -1,6 +1,6 @@
 import { appendFileSync } from 'node:fs';
-import { portfolioTables, TABLES } from '../packages/airtable-client/src/tables';
-import { RENTAL_MODES, RENT_CHANGE_TYPES } from '../packages/airtable-client/src/schemas';
+import { portfolioTables, TABLES } from '../../packages/airtable-client/src/tables';
+import { RENTAL_MODES, RENT_CHANGE_TYPES } from '../../packages/airtable-client/src/schemas';
 
 type PortfolioTables = NonNullable<ReturnType<typeof portfolioTables>>;
 type Requirements = Record<string, Record<string, readonly string[]>>;
@@ -235,7 +235,7 @@ async function checkSchema(): Promise<CheckResult> {
   let response: Response;
   try {
     response = await fetch(
-      `https://api.airtable.com/v0/meta/bases/${baseId}/tables`,
+      `https://metadata.invalid/v0/meta/bases/${baseId}/tables`,
       { headers: { Authorization: `Bearer ${token}` } },
     );
   } catch {

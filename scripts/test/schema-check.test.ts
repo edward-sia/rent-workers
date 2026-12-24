@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 
 import { TABLES } from '../../packages/airtable-client/src/tables';
 
-const script = fileURLToPath(new URL('../check-airtable-schema.ts', import.meta.url));
+const script = fileURLToPath(new URL('./check-airtable-schema.ts', import.meta.url));
 
 function runCheck(fetchBody: string, token = 'test-token', actions = true, mappings: Record<string, string> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'schema-check-'));

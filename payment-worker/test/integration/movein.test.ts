@@ -483,7 +483,7 @@ describe('/movein', () => {
     expect(text).not.toContain('secret-airtable-detail');
     expect(text).not.toContain('Move-in saved');
     // The remaining steps are named so they can be finished by hand.
-    expect(text).toContain('Still to do in Airtable');
+    expect(text).toContain('Still to do');
     expect(text).toContain('rent charge');
     expect(text).toContain('Occupied');
     expect(error).toHaveBeenCalledWith('[payment-bot] movein failed: create Tenancies: HTTP 429');
@@ -583,7 +583,7 @@ describe('/movein', () => {
 
     const reply = lastReply(telegram);
     expect(String(reply.text)).toBe(
-      '⏳ This move-in is already being saved, or the save has finished. Check Airtable before you try again.',
+      '⏳ This move-in is already being saved, or the save has finished. Check the rental records before you try again.',
     );
     expect(reply.parse_mode).toBeUndefined();
     expect(await readSession()).toEqual(saving);
@@ -755,7 +755,7 @@ describe('/movein', () => {
     expect(text).toContain('Move-in not finished');
     expect(text).toContain(`https://airtable.com/appTEST/${ROOMS}/recR1`);
     expect(text).toContain(`Could not create the bond charge, $1,500.00 due ${start} (HTTP 422)`);
-    expect(text).toContain('Still to do in Airtable');
+    expect(text).toContain('Still to do');
     expect(await readSession()).toBeNull();
   });
 

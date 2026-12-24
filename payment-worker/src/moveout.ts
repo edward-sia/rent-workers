@@ -1,17 +1,15 @@
-import { TABLES } from '@rent/airtable-client';
 import type { Charge, Row } from '@rent/database';
 import { chargesAfter, checkEndDate, endOfMonthISO, occupancy, owedThrough } from '@rent/tenancy';
 import { Bot, InlineKeyboard, type Context } from 'grammy';
-import { storeFor } from './airtable';
+import { storeFor } from './store';
 import { boundedRead, fitsSave } from './budget';
 import { canStartMoveIn, readRooms } from './movein';
 import { claimSave, confirmData, confirmPattern, newOpId } from './confirm';
 import {
   escapeTelegramMarkdown as esc,
-  escapeTelegramMarkdownUrl,
   formatAUD,
   httpStatusOf,
-  logAirtableFailure,
+  logRentalFailure,
   melbourneDateISO,
   parseDate,
 } from './format';
@@ -27,11 +25,11 @@ const EXPIRED = '⚠️ This move-out was already saved or has expired. Use /mov
 /** Plain text. A Confirm still saving, or one cut off mid-save, leaves the session at `saving`. */
 const saving = (env: Env) => env.rentalStore
   ? 'This operation has already started. Check your rental records before trying again.'
-  : '⏳ This move-out is already being saved, or the save has finished. Check Airtable before you try again.';
+  : '⏳ This move-out is already being saved, or the save has finished. Check the rental records before you try again.';
 
-/** `action` names the Airtable call, like `update Tenancies`. */
+/** `action` names the database call, like `update Tenancies`. */
 function logFailure(action: string, error: unknown): void {
-  logAirtableFailure('moveout', action, error);
+  logRentalFailure('moveout', action, error);
 }
 
 /** Edit the tapped message for button presses, reply for typed text. */
@@ -43,13 +41,12 @@ async function respond(ctx: Context, text: string, options: ReplyOptions = {}): 
   }
 }
 
-function link(env: Env, tableId: string, recordId: string, label: string): string {
+function link(env: Env, tableId: 'TENANCIES' | 'ROOMS' | 'CHARGES', recordId: string, label: string): string {
   if (env.rentalStore) {
-    const kind = tableId === TABLES.TENANCIES ? 'Tenancy' : tableId === TABLES.ROOMS ? 'Room' : 'Bill';
+    const kind = tableId === 'TENANCIES' ? 'Tenancy' : tableId === 'ROOMS' ? 'Room' : 'Bill';
     return `${kind} ${esc(recordId)}`;
   }
-  const url = `https://airtable.com/${env.AIRTABLE_BASE_ID}/${tableId}/${recordId}`;
-  return `[${label}](${escapeTelegramMarkdownUrl(url)})`;
+  return env.comparison!.link(tableId, recordId, label);
 }
 
 function dateKeyboard(today: string): InlineKeyboard {
@@ -89,9 +86,9 @@ function confirmText(
     for (const charge of later) {
       text +=
         `• ${esc(charge.fields.Label)} — due ${esc(String(charge.fields['Due Date']))} — ` +
-        `${esc(String(charge.fields.Status ?? 'no status'))} — ${link(env, TABLES.CHARGES, charge.id, 'Open')}\n`;
+        `${esc(String(charge.fields.Status ?? 'no status'))} — ${link(env, 'CHARGES', charge.id, 'Open')}\n`;
     }
-    text += env.rentalStore ? 'Check these bills in the tenancy records.' : 'Fix these in Airtable.';
+    text += 'Check these bills in the tenancy records.';
   }
   return text;
 }
@@ -184,7 +181,7 @@ async function showConfirm(
     return;
   }
 
-  if ((env.rentalStore || env.PROPERTIES_TABLE_ID)) {
+  if ((env.rentalStore || env.comparison?.properties)) {
     const review = await freshReview(ctx, env, session, endDate);
     if (review) await showReview(ctx, env, review.updated, review.text);
     return;
@@ -232,11 +229,11 @@ async function saveMoveOut(ctx: Context, env: Env, session: WizardSession, curre
       await ctx.editMessageText(`❌ Move-out not saved: ${status}. Nothing was changed. Check Worker logs.`);
       return;
     }
-    // A timeout, 5xx or unreadable response can come after Airtable applied the write.
-    const room = session.roomId ? ` and the ${link(env, TABLES.ROOMS, session.roomId, 'room status')}` : '';
+    // A timeout, 5xx or unreadable response can come after the database applied the write.
+    const room = session.roomId ? ` and the ${link(env, 'ROOMS', session.roomId, 'room status')}` : '';
     await ctx.editMessageText(
       `⚠️ Move-out may have saved: ${esc(status)}. Check the End Date on the ` +
-      `${link(env, TABLES.TENANCIES, tenancyId, 'tenancy in Airtable')}${room}.`,
+      `${link(env, 'TENANCIES', tenancyId, 'tenancy in the rental records')}${room}.`,
       { parse_mode: 'Markdown' },
     );
     return;
@@ -251,23 +248,23 @@ async function saveMoveOut(ctx: Context, env: Env, session: WizardSession, curre
     } else {
       const e = result.error;
       logFailure('update Rooms', e);
-      if ((env.rentalStore || env.PROPERTIES_TABLE_ID)) {
-        lines[0] = '⚠️ *End date saved. Check the room status in Airtable.*';
+      if ((env.rentalStore || env.comparison?.properties)) {
+        lines[0] = '⚠️ *End date saved. Check the room status in the rental records.*';
         lines.push(`Room update unconfirmed (${httpStatusOf(e)}). Expected ${next}.`);
       } else {
         lines[0] = '⚠️ *End date saved, but the room was not updated*';
-        lines.push(`🚪 Room status update failed: ${httpStatusOf(e)}. Set ${code} to *Vacant* in Airtable.`);
+        lines.push(`🚪 Room status update failed: ${httpStatusOf(e)}. Set ${code} to *Vacant* in the rental records.`);
       }
     }
   } else if (session.roomId) {
     lines.push(env.rentalStore ? `🚪 Room ${code} stays *Occupied* until departure.`
-      : `🚪 Room ${code} stays *Occupied*. Set it to Vacant in Airtable after the tenant leaves.`);
+      : `🚪 Room ${code} stays *Occupied*. Set it to Vacant in the rental records after the tenant leaves.`);
   } else {
     lines.push('🚪 No room is linked, so no room status changed.');
   }
 
-  lines.push('', `🔗 ${link(env, TABLES.TENANCIES, tenancyId, 'Tenancy in Airtable')}`);
-  if (session.roomId) lines.push(`🔗 ${link(env, TABLES.ROOMS, session.roomId, 'Room in Airtable')}`);
+  lines.push('', `🔗 ${link(env, 'TENANCIES', tenancyId, 'Tenancy in the rental records')}`);
+  if (session.roomId) lines.push(`🔗 ${link(env, 'ROOMS', session.roomId, 'Room in the rental records')}`);
   const handover = session.roomId && session.handoverAllowed !== false
     ? new InlineKeyboard().text(`Start new tenant in ${String(session.roomCode)}`, `mi:r:${session.roomId}`)
     : undefined;
@@ -284,7 +281,7 @@ export function registerMoveOut(bot: Bot, env: Env): void {
     let tenancies;
     const codes = new Map<string, string>();
     try {
-      if ((env.rentalStore || env.PROPERTIES_TABLE_ID)) {
+      if ((env.rentalStore || env.comparison?.properties)) {
         const data = await boundedRead(ctx, () => readRooms(ctx, env));
         for (const room of data.rooms) codes.set(room.id, room.fields.Code);
         const today = melbourneDateISO();
@@ -335,7 +332,7 @@ export function registerMoveOut(bot: Bot, env: Env): void {
       tenancyLabel: choice.label,
       startDate: choice.startDate,
       roomId: choice.roomId,
-      roomCode: (env.rentalStore || env.PROPERTIES_TABLE_ID) ? choice.roomCode ?? 'unlinked' : choice.label.split(' ')[0],
+      roomCode: (env.rentalStore || env.comparison?.properties) ? choice.roomCode ?? 'unlinked' : choice.label.split(' ')[0],
     }, env.SESSION_KV);
 
     await ctx.editMessageText(
@@ -383,11 +380,11 @@ export function registerMoveOut(bot: Bot, env: Env): void {
     }
 
     let currentReview: string | undefined;
-    if (session.roomReview && !(env.rentalStore || env.PROPERTIES_TABLE_ID)) {
+    if (session.roomReview && !(env.rentalStore || env.comparison?.properties)) {
       await ctx.reply(EXPIRED);
       return;
     }
-    if ((env.rentalStore || env.PROPERTIES_TABLE_ID)) {
+    if ((env.rentalStore || env.comparison?.properties)) {
       const review = await freshReview(ctx, env, session, session.endDate);
       if (!review) return;
       currentReview = review.updated.roomReview;

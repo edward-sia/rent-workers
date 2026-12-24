@@ -1,6 +1,6 @@
 import { env, fetchMock } from 'cloudflare:test';
 import { selector, type Staging } from '@rent/database/selection';
-import staging from '../../src/staging';
+import staging from '../staging';
 import {tagButton} from '../../src/session';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {

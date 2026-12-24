@@ -5,18 +5,22 @@ import type { PortfolioState } from './portfolio-view';
 import type { ConfirmLock } from './confirm-lock';
 
 // ── Cloudflare Worker env bindings ───────────────────────
+export type RentalTable = 'TENANTS' | 'TENANCIES' | 'ROOMS' | 'CHARGES' | 'PAYMENTS';
+
 export interface Env {
   generation?: number;
   trackStore?: (store: RentalStore) => RentalStore;
   rentalStore?: () => RentalStore;
   PORTFOLIO_ENABLED?: string;
-  PROPERTIES_TABLE_ID?: string;
-  RENT_CHANGES_TABLE_ID?: string;
+  comparison?: {
+    store: () => RentalStore;
+    properties: boolean;
+    rentChanges: boolean;
+    link: (table: RentalTable, id: string | null, label: string) => string;
+  };
   TELEGRAM_BOT_USERNAME?: string;
   TELEGRAM_BOT_TOKEN: string;   // from @BotFather
   TELEGRAM_WEBHOOK_SECRET: string;
-  AIRTABLE_TOKEN: string;      // PAT: data.records:read + write
-  AIRTABLE_BASE_ID: string;    // app6He8xRaUzNBTDl
   AUTHORIZED_USER_ID: string;  // your Telegram numeric user ID
   SESSION_KV: SessionStore;
   CONFIRM_LOCK: DurableObjectNamespace<ConfirmLock>; // one Confirm write per operation

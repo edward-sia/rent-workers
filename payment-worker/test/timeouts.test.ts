@@ -1,6 +1,6 @@
-import { AirtableClient } from '@rent/airtable-client';
+import {comparison,type Env} from './airtable';
+import { AirtableClient, worstCaseCallMs } from '@rent/airtable-client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Env } from '../src/types';
 
 const { webhookCallback } = vi.hoisted(() => ({
   webhookCallback: vi.fn(() => async () => new Response('ok')),
@@ -27,17 +27,22 @@ afterEach(() => {
 });
 
 it('shares a store within a Telegram update and isolates the next update', async () => {
-  const { storeFor } = await import('../src/airtable');
+  const { storeFor } = await import('../src/store');
   const first = {} as Parameters<typeof storeFor>[0];
   const next = {} as Parameters<typeof storeFor>[0];
-  expect(storeFor(first, env)).toBe(storeFor(first, env));
-  expect(storeFor(next, env)).not.toBe(storeFor(first, env));
+  expect(storeFor(first, comparison(env))).toBe(storeFor(first, comparison(env)));
+  expect(storeFor(next, comparison(env))).not.toBe(storeFor(first, comparison(env)));
 });
 
 describe('timeouts', () => {
+  it('retains the conservative create and update allowances for both stores', async () => {
+    const { saveDuration } = await import('../src/budget');
+    expect(saveDuration(1, 0)).toBe(worstCaseCallMs('POST', { timeoutMs: 4000 }));
+    expect(saveDuration(0, 1)).toBe(worstCaseCallMs('PATCH', { timeoutMs: 4000 }));
+  });
   // A move-in Confirm makes up to eight Airtable calls, so grammY's 10 s default could cut it off.
   it('gives the webhook handler 50 seconds', async () => {
-    const { default: worker } = await import('../src/index');
+    const { default: worker } = await import('./index');
 
     const res = await worker.fetch(new Request('https://worker.test/', {
       method: 'POST',
@@ -54,7 +59,7 @@ describe('timeouts', () => {
   });
 
   it('builds the Airtable client with a 4 second request timeout', async () => {
-    const { airtableFor } = await import('../src/airtable');
+    const { airtableFor } = await import('./airtable');
 
     const client = airtableFor(env);
 

@@ -8,7 +8,7 @@ import {
   type Status,
 } from './selection';
 
-export type ProductionMode = Backend | 'journal';
+export type ProductionMode = 'd1' | 'journal';
 export type Production = {
   PRODUCTION_BACKUP?: string;
   PRODUCTION_IMPORT_RELEASE?: string;
@@ -20,9 +20,6 @@ export type Production = {
   PRODUCTION_MANIFEST: string;
   PRODUCTION_DB?: D1Database;
   APP_VERSION: { id: string };
-  AIRTABLE_BASE_ID?: string;
-  AIRTABLE_TOKEN?: string;
-  RENT_CHANGES_TABLE_ID?: string;
   RUN_TOKEN?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
 };
@@ -40,7 +37,8 @@ export function operator(request: Request, env: Production) {
 
 export function production(env: Production, mode: ProductionMode) {
   const journal = mode === 'journal';
-  const backend = journal ? 'd1' : mode;
+  if (mode !== 'journal' && mode !== 'd1') throw Error('Unsupported production mode');
+  const backend = 'd1' as const;
   const backup = journal ? env.PRODUCTION_BACKUP : undefined;
   const imported = journal ? env.PRODUCTION_IMPORT_RELEASE : env.PRODUCTION_RELEASE;
   if (
@@ -67,22 +65,16 @@ export function production(env: Production, mode: ProductionMode) {
     key.length < 32 ||
     key === env.RUN_TOKEN ||
     key === env.TELEGRAM_WEBHOOK_SECRET ||
-    Object.keys(env).some((k) => k.startsWith('RENT_') && k !== 'RENT_CHANGES_TABLE_ID') ||
+    Object.keys(env).some((k) => /^(AIRTABLE_|RENT_)|_TABLE_ID$/.test(k)) ||
     !uuid.test(version) ||
     !/^[a-f0-9]{40}$/.test(release) ||
     !/^[a-f0-9]{32}$/.test(account) ||
     !/^[a-f0-9]{64}$/.test(manifest) ||
-    (backend === 'd1'
-      ? !db || !uuid.test(database) || env.AIRTABLE_TOKEN || env.AIRTABLE_BASE_ID
-      : db ||
-        !/^tbl[A-Za-z0-9]{14}$/.test(env.RENT_CHANGES_TABLE_ID ?? '') ||
-        !env.AIRTABLE_TOKEN ||
-        database !== 'app6He8xRaUzNBTDl' ||
-        env.AIRTABLE_BASE_ID !== database)
+    !db ||
+    !uuid.test(database)
   )
     throw Error('Unexpected production bindings');
   const id = gate.idFromName('production');
-  const rentChanges = backend === 'airtable' ? env.RENT_CHANGES_TABLE_ID : null;
   const identity = {
     account,
     database,
@@ -91,12 +83,12 @@ export function production(env: Production, mode: ProductionMode) {
     backend,
     gate: id.toString(),
     version,
-    rentChanges,
+    rentChanges: null,
     recovery: mode,
     ...(journal ? { backup, imported } : {}),
   };
   const verify: Admission['verify'] = (reads) =>
-    verifyDataset({ RENT_DB: db!, RENT_MANIFEST: manifest }, reads, {
+    verifyDataset({ RENT_DB: db, RENT_MANIFEST: manifest }, reads, {
       account,
       database,
       release: imported!,
@@ -107,7 +99,7 @@ export function production(env: Production, mode: ProductionMode) {
       command(input: Command, fixed: FixedRelease): Promise<Status | null>;
     };
     const result = await owner.command(
-      { ...input, dataset: [account, database, manifest, rentChanges, mode, backup, imported].join(':') },
+      { ...input, dataset: [account, database, manifest, null, mode, backup, imported].join(':') },
       { backend, version, versions, journal },
     );
     if (!result) throw Error('Production closed');

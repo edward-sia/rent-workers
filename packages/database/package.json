@@ -9,6 +9,7 @@
     ".": "./src/index.ts",
     "./production-admission": "./src/production-admission.ts",
     "./fictional": "./src/fictional.ts",
+    "./rent-change": "./src/rent-change.ts",
     "./selection": "./src/selection.ts"
   },
   "scripts": {
@@ -19,6 +20,7 @@
     "@cloudflare/workers-types": "^4.20250109.0"
   },
   "dependencies": {
-    "@rent/tenancy": "*"
+    "@rent/tenancy": "*",
+    "zod": "^3.23.8"
   }
 }

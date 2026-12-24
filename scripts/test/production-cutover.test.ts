@@ -6,7 +6,6 @@ import { Miniflare, Response as Reply, type MiniflareOptions } from 'miniflare';
 import { drainPending, holdMessage, readHeld } from '../pending-messages';
 import { randomBytes } from 'node:crypto';
 import { it, expect } from 'vitest';
-import { TABLES } from '@rent/airtable-client';
 import { archiveConfig, input, target, release } from './production-fixture';
 import { initializeArchive, archiveRequest, restoreArchive } from '../recovery-archive';
 import { saveCheckpoint, readRecovery } from '../recover-live';
@@ -14,7 +13,7 @@ import { productionDriver, runCutover } from '../cutover';
 import { confirmBackup } from '../cutover-backup';
 import { stageProduction } from '../live-migration';
 import { digest } from '../rental-snapshot';
-import { guardRelease, closedConfigs, guardLegacy } from '../production-release';
+import { guardRelease, closedConfigs } from '../production-release';
 import type { D1Database } from '@cloudflare/workers-types';
 
 const bot = 'payment-bot',
@@ -23,23 +22,12 @@ const bot = 'payment-bot',
   key = 'k'.repeat(40);
 const botId = '12345678-abcd-4123-8123-123456789abc',
   billingId = 'abcdef01-1234-4123-8123-123456789abc';
-it('stops ordinary releases before either deploy if maintenance or a protected binding exists', () => {
-  const legacy = ['AIRTABLE_BASE_ID', 'AIRTABLE_TOKEN'];
-  expect(guardLegacy([legacy, legacy], '')).toBe(true);
-  for (const list of [
-    [],
-    ['APP_VERSION'],
-    [...legacy, 'PRODUCTION_GATE'],
-    [...legacy, 'RENT_DB'],
-    [...legacy, 'PRODUCTION_DB'],
-  ])
-    expect(() => guardLegacy([legacy, list], '')).toThrow();
-  expect(() => guardLegacy([legacy, legacy], 'hold')).toThrow();
-  const workflow = readFileSync('.github/workflows/deploy-production.yml', 'utf8');
-  expect(workflow).toMatch(/production-release.ts[\s\S]+Deploy charge-generator production/);
-  expect(workflow).toContain('drop_pending_updates: false');
+it('only exposes the guarded production workflow and never discards pending updates', () => {
+  const workflow = readFileSync('.github/workflows/cutover-production.yml', 'utf8');
+  expect(workflow).toContain('scripts/cutover.ts');
+  expect(workflow).not.toMatch(/drop_pending_updates:\s*true/);
 });
-it('prepares fixed A and B, or an emergency stop, without reusing staging bindings', () => {
+it('prepares fixed D1, or an emergency stop, without reusing staging bindings', () => {
   const spec = {
     ...target,
     manifest: 'd'.repeat(64),
@@ -47,7 +35,7 @@ it('prepares fixed A and B, or an emergency stop, without reusing staging bindin
     portfolio: true,
     webhook: 'https://payment-bot.demo.workers.dev/',
   };
-  for (const mode of ['d1', 'airtable', 'closed'] as const) {
+  for (const mode of ['d1', 'closed'] as const) {
     const [owner, consumer] = closedConfigs(mode, spec);
     expect(owner.name).toBe(bot);
     expect(consumer.name).toBe(generator);
@@ -59,7 +47,7 @@ it('prepares fixed A and B, or an emergency stop, without reusing staging bindin
     for (const worker of [owner, consumer]) {
       expect(worker.main).toContain('production-' + mode + '.ts');
       expect(worker.d1_databases).toHaveLength(mode === 'd1' ? 1 : 0);
-      expect('AIRTABLE_BASE_ID' in worker.vars).toBe(mode === 'airtable');
+      expect('AIRTABLE_BASE_ID' in worker.vars).toBe(false);
       expect(JSON.stringify(worker)).not.toContain('staging');
     }
   }
@@ -98,7 +86,7 @@ it.each(['d1', 'journal'] as const)('requires paired approval for %s, scopes cal
       webhook: 'https://payment-bot.demo.workers.dev/',
     };
     let proof = { backup: '1'.repeat(64), importRelease: release };
-    function build(mode: 'd1' | 'airtable' | 'closed' | 'journal') {
+    function build(mode: 'd1' | 'closed' | 'journal') {
       const configs = closedConfigs(mode, mode === 'journal' ? { ...spec, ...proof } : spec);
       return ['payment-worker', 'charge-generator'].map((dir, i) => {
         const dest = join(folder, mode, dir);
@@ -473,44 +461,19 @@ it.each(['d1', 'journal'] as const)('requires paired approval for %s, scopes cal
     await mf.setOptions(config());
     expect((await run()).status).toBe(503);
     expect((await send(5, yes)).status).toBe(503);
-    if (journal) return;
-    scripts = build('airtable');
-    const [fallback] = closedConfigs('airtable', spec);
-    const database = fallback.vars.PRODUCTION_DATABASE;
-    Object.assign(bindings, {
-      PRODUCTION_DATABASE: database,
-      AIRTABLE_BASE_ID: database,
-      AIRTABLE_TOKEN: 'fictional',
-    });
-    Object.assign(common, { d1Databases: {} });
-    await mf.setOptions(config());
-    const fallbackOpen = { ...open, generation: closed.generation, database };
-    expect((await control(fallbackOpen)).ok, 'missing mappings').toBe(false);
-    const properties = 'tblProperties0001',
-      history = 'tblRentChanges001';
-    for (const [propertyId, historyId] of [
-      [properties, TABLES.PAYMENTS],
-      [TABLES.ROOMS, history],
-      [history, history],
-    ] as const) {
-      Object.assign(bindings, { PROPERTIES_TABLE_ID: propertyId, RENT_CHANGES_TABLE_ID: historyId });
+    scripts = build(mode);
+    for (const key of [
+      'AIRTABLE_TOKEN',
+      'AIRTABLE_BASE_ID',
+      'RENT_CHANGES_TABLE_ID',
+      'PROPERTIES_TABLE_ID',
+    ]) {
+      Object.assign(bindings, { [key]: 'fictional' });
       await mf.setOptions(config());
-      const worker = await mf.getWorker(generator);
-      const billing = await worker.fetch(root + '/__maintenance', {
-        headers: { Authorization: 'Bearer ' + key },
-      });
-      expect(billing.ok, 'generator checks its own history mapping').toBe(historyId === history);
-      expect((await control(fallbackOpen)).ok, 'overlapping table IDs').toBe(false);
+      expect((await control()).status, key).toBe(503);
+      expect((await run()).status, key).toBe(503);
+      Reflect.deleteProperty(bindings, key);
     }
-    Object.assign(bindings, { PROPERTIES_TABLE_ID: properties, RENT_CHANGES_TABLE_ID: history });
-    generatorBindings = { RENT_CHANGES_TABLE_ID: 'tblRentChanges002' };
-    await mf.setOptions(config());
-    expect((await control(fallbackOpen)).ok).toBe(false);
-    generatorBindings = {};
-    await mf.setOptions(config());
-    expect((await control(fallbackOpen)).ok).toBe(true);
-    await send(5, yes);
-    expect(replies.at(-1)?.text).toMatch(/expired/i);
   } finally {
     await mf?.dispose();
     rmSync(folder, { recursive: true, force: true });

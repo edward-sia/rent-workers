@@ -8,9 +8,9 @@ import {
   type Staging,
 } from '@rent/database/selection';
 import { z } from 'zod';
-import { guardedBot } from './guarded-bot';
-import type { Env } from './types';
-export { ConfirmLock } from './confirm-lock';
+import { guardedBot } from '../src/guarded-bot';
+import {comparison,type Env} from './airtable';
+export { ConfirmLock } from '../src/confirm-lock';
 export { StagingSelector } from './staging-selector';
 
 type Config = Env & Staging & { RENT_BOT_URL: string; RENT_GENERATOR?: Fetcher };
@@ -137,7 +137,7 @@ export default {
     try {
       if (path === controlPath) return await control(request, env);
 
-      return await guardedBot(request, env, started, env);
+      return await guardedBot(request, comparison(env), started, selector(env));
     } catch {
       return unavailable();
     }

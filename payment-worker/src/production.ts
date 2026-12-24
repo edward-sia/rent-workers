@@ -1,5 +1,4 @@
 import { DurableObject } from 'cloudflare:workers';
-import { portfolioTables } from '@rent/airtable-client';
 import { archiveClient, journalStore, productionStore, type ArchiveConfig } from '@rent/database-d1';
 import {
   maintenance,
@@ -12,7 +11,7 @@ import {
 import { unavailable, type Command } from '@rent/database/selection';
 import { z } from 'zod';
 import { guardedBot } from './guarded-bot';
-import { coordinate } from './staging-selector';
+import { coordinate } from './gate';
 import type { Env } from './types';
 
 type Config = Env &
@@ -134,7 +133,6 @@ async function control(request: Request, env: Config, owner: ReturnType<typeof p
     input.release !== release
   )
     throw Error('Unapproved pair');
-  if (owner.fixed === 'airtable' && !portfolioTables(env)) throw Error('Missing portfolio tables');
   if ((await pendingUpdates(env)) !== 0) throw Error('Pending updates');
   let archive: string | null = null;
   let revision: number | undefined;

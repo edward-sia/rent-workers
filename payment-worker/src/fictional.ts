@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { fixture, fictional, health, type Fictional } from '@rent/database/fictional';
 import { unavailable, type Command } from '@rent/database/selection';
-import { coordinate } from './staging-selector';
+import { coordinate } from './gate';
 import { guardedBot } from './guarded-bot';
 import type { Env } from './types';
 export { ConfirmLock } from './confirm-lock';
@@ -12,7 +12,7 @@ export class FictionalGate extends DurableObject {
       throw Error('Unsupported operation');
     const fixed = { backend: 'd1' as const, version: fixture };
     const storage = this.ctx.storage;
-    if (!coordinate(storage, { action: 'status' }).generation)
+    if (!coordinate(storage, { action: 'status' }, fixed).generation)
       coordinate(
         storage,
         { action: 'resume', generation: 0, release: fixture, dataset: fixture },

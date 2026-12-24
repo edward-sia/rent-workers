@@ -1,7 +1,7 @@
 import { createExecutionContext, createScheduledController, env, waitOnExecutionContext } from 'cloudflare:test';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { TABLES } from '@rent/airtable-client';
-import worker, { type Env } from '../../src/index';
+import worker, { type Env } from '../index';
 
 afterEach(() => {
   vi.useRealTimers();

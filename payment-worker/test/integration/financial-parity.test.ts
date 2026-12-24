@@ -303,11 +303,11 @@ function cases(d1: boolean) {
     expect(t.text()).toContain('Payment status uncertain');
     expect(t.text()).toContain('HTTP 504');
     expect(t.text()).toContain('December rent · $100.00 · Cash · 2026-12-09');
-    expect(t.text()).toContain('Check Airtable');
+    expect(t.text()).toContain('Check the receipts');
     expect(t.text()).toContain('Only retry with /pay');
     expect(t.buttons()).toBe('');
     await t.replay();
-    expect(t.text()).toContain('Check Airtable');
+    expect(t.text()).toContain('Check the receipts');
     expect(t.writeCount()).toBe(1);
   });
 

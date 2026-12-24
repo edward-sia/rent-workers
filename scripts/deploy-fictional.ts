@@ -33,7 +33,7 @@ async function json(url: string, token?: string) {
   return z.record(z.unknown()).parse(await res.json());
 }
 
-async function deploy() {
+export async function deploy() {
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
   assert.equal(process.env.GITHUB_REF, 'refs/heads/main');
   assert.equal(

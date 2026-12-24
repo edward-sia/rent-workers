@@ -1,7 +1,6 @@
-import { lstatSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { setTimeout as delay } from 'node:timers/promises';
 import { z } from 'zod';
 import { check, digest, entities, metadata, names, normalize, recordSchema } from './rental-snapshot';
 import type { Name, Records, Schema } from './rental-snapshot';
@@ -216,38 +215,3 @@ export function reportFailure() {
   console.error('Rental rehearsal failed. No record details published.');
   process.exitCode = 1;
 }
-
-async function exportFile() {
-  const [base, file, action, ...extra] = process.argv.slice(2);
-  const token = process.env.STAGING_RENT_READ_TOKEN;
-  check(
-    base === stagingBase && file && token && !extra.length && (!action || action === '--verify-fresh'),
-    'configuration',
-  );
-  privateDirectory(dirname(file));
-  const read: Reader = async (path) => {
-    await delay(240);
-    const res = await fetch('https://api.airtable.com/v0' + path, {
-      method: 'GET',
-      redirect: 'error',
-      headers: { Authorization: 'Bearer ' + token },
-      signal: AbortSignal.timeout(15000),
-    });
-    check(res.ok, 'source unavailable');
-    return res.json();
-  };
-  if (action === '--verify-fresh') {
-    await verifyFresh(readSnapshot(file), read);
-    console.log(JSON.stringify({ fresh: true }));
-    return;
-  }
-  const snapshot = await capture(base, read);
-  writeFileSync(file, JSON.stringify(snapshot), { flag: 'wx', mode: 0o600 });
-  console.log(
-    JSON.stringify({
-      tables: names.length,
-      rows: names.reduce((sum, n) => sum + snapshot.records[n].length, 0),
-    }),
-  );
-}
-if (mainScript(import.meta.url)) exportFile().catch(reportFailure);

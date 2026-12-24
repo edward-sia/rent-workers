@@ -1,139 +1,92 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { deployStaging } from '../staging-deploy';
+import { deploy } from '../deploy-fictional';
 
 const publish = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', () => ({ execFileSync: publish }));
 vi.mock('node:fs', async (load) => ({ ...(await load<typeof import('node:fs')>()), writeFileSync: vi.fn() }));
+vi.mock('node:crypto', async (load) => ({
+  ...(await load<typeof import('node:crypto')>()),
+  createHash: () => ({
+    update: () => ({ digest: () => '21b95bad685ffac88807b9a741ed02581a7d0dd4cc68b9fb9ba61600334d63e7' }),
+  }),
+}));
 
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
-  vi.restoreAllMocks();
   publish.mockReset();
 });
-
-function rehearsal(
-  mode: 'auto' | 'activate' | 'update',
-  options = { paused: true, pending: 0, interrupt: false },
-) {
+function rehearsal(failure = '') {
   const release = 'a'.repeat(40);
-  const id = '12345678-1234-4123-8123-123456789abc';
-  const bot = 'https://payment-bot-staging.demo.workers.dev';
-  const generator = bot.replace('payment-bot', 'charge-generator');
-  const generation = mode === 'update' ? 2 : 0;
+  const version = '12345678-1234-4123-8123-123456789abc';
+  const bot = 'https://payment-bot-staging.demo.workers.dev/';
   const events: string[] = [];
-  const installed = new Set(mode === 'update' ? ['payment-worker', 'charge-generator'] : []);
-  const vars = {
-    REPLACE_RELEASE: '',
+  for (const [key, value] of Object.entries({
     GITHUB_ACTIONS: 'true',
     GITHUB_REF: 'refs/heads/main',
     GITHUB_SHA: release,
-    GITHUB_EVENT_NAME: mode === 'auto' ? 'push' : 'workflow_dispatch',
-    MODE: mode,
-    CONFIRMATION: 'staging-maintenance',
-    EXPECTED_GENERATION: String(generation),
-    CLOUDFLARE_API_TOKEN: 'demo',
+    CLOUDFLARE_API_TOKEN: 'test',
     CLOUDFLARE_ACCOUNT_ID: 'test',
+    RENT_D1_ID: 'fixture',
     STAGING_PAYMENT_BOT_URL: bot,
-    STAGING_CHARGE_GENERATOR_URL: generator,
+    STAGING_CHARGE_GENERATOR_URL: bot.replace('payment-bot', 'charge-generator'),
     STAGING_TELEGRAM_BOT_TOKEN: 'bot',
-    STAGING_TELEGRAM_WEBHOOK_SECRET: 'webhook',
-    RENT_D1_ID: id,
-    RENT_MANIFEST: 'b'.repeat(64),
-    RENT_CONTROL_TOKEN: 'c'.repeat(40),
-  };
-  for (const [key, value] of Object.entries(vars)) vi.stubEnv(key, value);
-  publish.mockImplementation((command: string, args: string[], config: { cwd: string }) => {
+  }))
+    vi.stubEnv(key, value);
+  publish.mockImplementation((command, args, config) => {
     if (command === 'git') return release;
-    const worker = config.cwd;
-    expect(command).toBe('./node_modules/.bin/wrangler');
-    expect(args[1]).toBe('--env');
-    events.push(worker + ':' + args[2]);
-    if (args[2] === 'staging') {
-      if (options.interrupt && worker === 'charge-generator') throw Error('interrupted');
-      installed.add(worker);
-    }
+    expect(args).toEqual([
+      'deploy',
+      '--env',
+      'fictional',
+      '--name',
+      config.cwd === 'payment-worker' ? 'payment-bot-staging' : 'charge-generator-staging',
+    ]);
+    events.push(config.cwd);
+    if (failure === config.cwd) throw Error('interrupted');
   });
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: string, init: RequestInit) => {
-      const url = new URL(input);
-      const body = init.body ? JSON.parse(String(init.body)) : undefined;
-      const cf = (result: unknown) => Response.json({ success: true, result });
-      if (url.pathname.endsWith('/settings')) {
-        const name = input.includes('payment-bot') ? 'payment-worker' : 'charge-generator';
-        return cf({
-          bindings: [
-            { name: 'AIRTABLE_BASE_ID', text: 'appzRYFa1yW5pQDEW' },
-            ...(installed.has(name) ? [{ name: 'RENT_SELECTOR' }, { name: 'RENT_DB', id }] : []),
-          ],
-        });
-      }
-      if (input.includes('/d1/database/')) return cf({ name: 'rent-staging' });
-      if (input.endsWith('/deployments'))
-        return cf({ deployments: [{ versions: [{ percentage: 100, version_id: id }] }] });
-      if (input.endsWith('/health')) return Response.json({ ok: true });
-      if (input.endsWith('setWebhook')) {
-        expect(body.drop_pending_updates).toBe(false);
-        events.push('webhook');
-        return Response.json({ ok: true });
-      }
-      if (input.endsWith('getWebhookInfo')) {
-        const inMaintenance =
-          events.includes('payment-worker:airtable') && !installed.size && mode === 'activate';
-        return Response.json({
-          ok: true,
-          result: { url: bot, pending_update_count: inMaintenance ? 1 : options.pending },
-        });
-      }
-      if (input.endsWith('/__rental')) {
-        if (body) events.push(body.action);
-        const identity = { selector: 'same', release, version: id };
-        return Response.json({
-          ...identity,
-          identity,
-          paused: options.paused,
-          active: 0,
-          generation,
-          backend: 'airtable',
-        });
-      }
-      throw Error('unexpected transport');
-    }),
-  );
+  vi.stubGlobal('fetch', async (input: string, init: RequestInit) => {
+    expect(init.method ?? 'GET').toBe('GET');
+    const reply = (result: object) => Response.json({ ok: true, result });
+    if (input.endsWith('/getMe')) return reply({ username: failure === 'bot' ? 'other' : 'ChwqueudciBot' });
+    if (input.endsWith('/getWebhookInfo')) {
+      events.push('queue');
+      return reply({ pending_update_count: failure === 'pending' ? 1 : 0, url: bot });
+    }
+    if (input.endsWith('/settings'))
+      return reply({ bindings: [{ name: 'RENT_DB', id: failure === 'wrong' ? 'other' : 'fixture' }] });
+    if (input.endsWith('/deployments'))
+      return reply({ deployments: [{ versions: [{ percentage: 100, version_id: version }] }] });
+    if (input.endsWith('/health')) {
+      const service = input.startsWith(bot) ? 'payment-bot' : 'charge-generator';
+      events.push(service + ' verified');
+      return Response.json({ ok: true, fictional: true, service, backend: 'd1', version });
+    }
+    throw Error('unexpected transport');
+  });
   return events;
 }
-
-it('M07 keeps both ordinary deployments and preserves Telegram updates before activation', async () => {
-  const events = rehearsal('auto');
-  await deployStaging();
-  expect(events).toEqual(['payment-worker:airtable', 'charge-generator:airtable', 'webhook']);
-});
-it('M07 closes legacy traffic before installing the owner and generator, and never resumes', async () => {
-  const events = rehearsal('activate');
-  await deployStaging();
+it('M07 verifies the bot before publishing billing, then rechecks the queue', async () => {
+  const events = rehearsal();
+  await deploy();
   expect(events).toEqual([
-    'charge-generator:airtable',
-    'payment-worker:airtable',
-    'payment-worker:staging',
-    'charge-generator:staging',
-    'init',
+    'queue',
+    'payment-worker',
+    'payment-bot verified',
+    'charge-generator',
+    'charge-generator verified',
+    'queue',
   ]);
 });
-it('M07 refuses a running pair or pending queue before publishing anything', async () => {
-  for (const paused of [false, true]) {
-    const events = rehearsal('update', { paused, pending: paused ? 1 : 0, interrupt: false });
-    await expect(deployStaging()).rejects.toThrow();
-    expect(events).toEqual([]);
-  }
-});
-it('M07 retains the deployment reservation if the generator fails', async () => {
-  const events = rehearsal('update', { paused: true, pending: 0, interrupt: true });
-  await expect(deployStaging()).rejects.toThrow('interrupted');
-  expect(events).toEqual(['reserve', 'payment-worker:staging', 'charge-generator:staging']);
-});
-it('M07 finishes an approved deployment paused after checking both versions', async () => {
-  const events = rehearsal('update');
-  await deployStaging();
-  expect(events).toEqual(['reserve', 'payment-worker:staging', 'charge-generator:staging', 'complete']);
+it.each(['pending', 'bot', 'wrong', 'charge-generator'])('M07 stops safely on %s', async (reason) => {
+  const events = rehearsal(reason);
+  await expect(deploy()).rejects.toThrow();
+  expect(events).toEqual(
+    {
+      pending: ['queue'],
+      bot: [],
+      wrong: ['queue', 'payment-worker'],
+      'charge-generator': ['queue', 'payment-worker', 'payment-bot verified', 'charge-generator'],
+    }[reason],
+  );
 });

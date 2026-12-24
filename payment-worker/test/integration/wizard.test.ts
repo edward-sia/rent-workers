@@ -395,7 +395,7 @@ describe('payment wizard', () => {
     expect(posts).toBe(1);
     const reply = telegram.at(-1);
     expect(reply.text).toContain('Payment status uncertain');
-    expect(reply.text).toContain('Check Airtable');
+    expect(reply.text).toContain('Check the receipts');
     expect(reply.text).toContain('Only retry with /pay');
     expect(reply.reply_markup).toBeUndefined();
     expect(JSON.stringify([telegram, error.mock.calls])).not.toContain('private unreadable body');
