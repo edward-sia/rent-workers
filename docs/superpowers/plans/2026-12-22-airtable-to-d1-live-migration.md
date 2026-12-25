@@ -9,4 +9,4 @@ Sanitized historical extract from December 22. This document records the staged 
 5. Fence traffic, inspect pending messages and install both closed releases. Verify identities before admitting the bot, then approve scheduled billing separately.
 6. Check real receipts and the next billing cycle before retiring old copies. After the first write recover forward from D1 and the journal. Preserve the original archive for deferred values.
 
-See the [production procedure](../../production-cicd.md#manual-d1-cutover) and [recovery checks](../../runbook.md#journal-recovery-for-initial-cutover). Keep identifiers, exception records and operator evidence outside Git.
+See the [production procedure](../../production-cicd.md#manual-d1-cutover) and [recovery checks](../../runbook.md#journal-recovery). Keep identifiers, exception records and operator evidence outside Git.

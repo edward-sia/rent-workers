@@ -34,7 +34,7 @@ Each dispatch requires the reviewed main SHA, both **currently active** version 
 
 | Action | Result and checks |
 |---|---|
-| `fence` | Publishes maintenance builds, bot first. Both reject work and the generator has no cron. Confirm both are closed. While fenced, preserve then remove old Airtable and archive credentials from the Worker bindings. Never delete the original data. Keep Telegram, authorized user, Discord and run secrets. |
+| `fence` | Publishes maintenance builds, bot first. Both reject work and the generator has no cron. Confirm both are closed. `install` stops if either Worker still has a binding that starts with `AIRTABLE_`, `ARCHIVE_` or `RENT_`. Keep Telegram, authorized user, Discord and run secrets. |
 | `install` | Requires both maintenance markers and the [registered backup](#verified-cutover-backup). Installs the journal pair, checks D1 bindings and verifies readiness. The scheduled trigger is configured but the gate blocks all work. Installation cannot open either role. |
 | `verify` | Reads metadata and protected readiness only. Compare private counts, financial totals, journal length and next-month forecast against the signed baseline and current changes. A first opening requires the approved initial revision, zero new journal entries and an empty queue. |
 | `open` | After owner approval, opens bot operations, advances the generation and leaves billing blocked. Verify the first legitimate payment or other operation with the journal. Never send a test payment. |
@@ -43,7 +43,11 @@ Each dispatch requires the reviewed main SHA, both **currently active** version 
 
 Before installation set `PRODUCTION_CUTOVER_CONFIG` to a JSON object containing the exact `account`, `database` UUID, `name` beginning with `rent-production-`, approved `manifest`, encrypted file digest `backup`, original `importRelease` SHA, production bot `username`, `webhook` URL ending in a slash and boolean `portfolio`. Restore the verified webhook with pending updates preserved while the pair is closed. Resolve [pending messages](runbook.md#pending-messages) before opening. The workflow never registers a webhook, sends messages, runs billing or transfers records.
 
-GET `/__maintenance?verify=1` on each Worker with Access and the operator bearer token. The bot returns the seven table counts, billed and paid cents, journal length and queue size. The generator returns next month's UTC period, count, cents and conflicts. Workflow logs omit financial values. Confirm menu, operator identity, role secrets and notification destination independently. Keep the original source frozen after opening. For a later fix, close and drain first, rerun the fenced installation with the new code SHA and keep the original data release, database, manifest and backup identity.
+GET `/__maintenance?verify=1` on each Worker with Access and the operator bearer token. The bot returns the seven table counts, billed and paid cents, journal length and queue size. The generator returns next month's UTC period, count, cents and conflicts. Workflow logs omit financial values. Confirm menu, operator identity, role secrets and notification destination independently. Keep the original source frozen after opening.
+
+For a later release, run `close`, `fence`, `install`, `open` and `enable-billing` in that order with the new main SHA. Confirm active operations have finished after `close`. Keep the original data release, database, manifest and backup identity.
+
+The gate accepts only the two versions it was opened with. Rotating a secret creates a new version. The gate then refuses that Worker until the pair is closed and opened again.
 
 ## Building a production database
 
