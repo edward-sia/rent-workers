@@ -11,9 +11,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function cases(d1: boolean) {
+describe('payments and balances', () => {
   function account() {
-    const t = walkthrough(d1 ? 'd1' : undefined);
+    const t = walkthrough();
     const bills = t.records(CHARGES);
     bills.splice(0, bills.length, {
       id: 'recRent',
@@ -27,7 +27,6 @@ function cases(d1: boolean) {
       },
     });
     t.records(PAYMENTS).length = 0;
-    t.refresh();
     return t;
   }
 
@@ -64,6 +63,7 @@ function cases(d1: boolean) {
 
   it('F01 F02 F10 tracks three separate receipts, including the final settlement', async () => {
     const t = account();
+    await t.sync();
     await verifyBalance(t, 900);
     for (const balance of [600, 300, 0]) {
       await review(t, '300');
@@ -101,7 +101,6 @@ function cases(d1: boolean) {
       },
       { id: 'recOther', fields: { ...rent.fields, Label: 'Other rent', Tenancy: ['recLease2'] } },
     );
-    t.refresh();
     await review(t, '350', 'Bond');
     await t.tap('Confirm', ['POST ' + PAYMENTS]);
     expect(t.records(CHARGES).map((b) => b.fields.Balance)).toEqual([850, 0, 850]);
@@ -194,7 +193,7 @@ function cases(d1: boolean) {
   it('C06 a lost payment response does not cause a second POST on redelivery', async () => {
     const t = account();
     await review(t, '100');
-    t.loseResponseAfterCommit(PAYMENTS);
+    t.loseResponseAfterCommit();
     await t.tap('Confirm', ['POST ' + PAYMENTS]);
     await t.replay();
     expect(t.records(PAYMENTS)).toMatchObject([{ fields: { Charge: ['recRent'], Amount: 100 } }]);
@@ -214,7 +213,6 @@ function cases(d1: boolean) {
         Amount: 900,
       },
     });
-    t.refresh();
     await t.say('/pay');
     await t.tap('EX-R1 Resident 4');
     expect(t.buttons()).not.toContain('December rent');
@@ -253,7 +251,7 @@ function cases(d1: boolean) {
   it.each(['By unit', 'Entire property'])(
     'saves a complete %s rental and reopens the linked space',
     async (mode) => {
-      const t = walkthrough(d1 ? 'd1' : undefined);
+      const t = walkthrough();
       await t.say('/portfolio');
       await t.tap('Add property');
       await t.say('Oak');
@@ -288,24 +286,12 @@ function cases(d1: boolean) {
   it('C06 warns about an uncertain payment or confirms the receipt after a lost response', async () => {
     const t = account();
     await review(t, '100');
-    t.loseResponseAfterCommit(PAYMENTS);
+    t.loseResponseAfterCommit();
     await t.tap('Confirm', ['POST ' + PAYMENTS]);
     expect(t.records(PAYMENTS)).toMatchObject([{ fields: { Charge: ['recRent'], Amount: 100 } }]);
     // Telling an operator the write failed is unsafe when a retry could create a second receipt.
-    if (d1) {
-      expect(t.text()).toContain('Payment recorded');
-      expect(t.text()).toContain('Receipt ' + t.records(PAYMENTS)[0]!.id);
-      await t.replay();
-      expect(t.text()).toContain('Check the receipts');
-      expect(t.writeCount()).toBe(1);
-      return;
-    }
-    expect(t.text()).toContain('Payment status uncertain');
-    expect(t.text()).toContain('HTTP 504');
-    expect(t.text()).toContain('December rent · $100.00 · Cash · 2026-12-09');
-    expect(t.text()).toContain('Check the receipts');
-    expect(t.text()).toContain('Only retry with /pay');
-    expect(t.buttons()).toBe('');
+    expect(t.text()).toContain('Payment recorded');
+    expect(t.text()).toContain('Receipt ' + t.records(PAYMENTS)[0]!.id);
     await t.replay();
     expect(t.text()).toContain('Check the receipts');
     expect(t.writeCount()).toBe(1);
@@ -336,7 +322,4 @@ function cases(d1: boolean) {
     await t.tap('Confirm', ['POST ' + PAYMENTS]);
     expect(t.records(PAYMENTS)[0]!.fields.Amount).toBe(35184372088832.02);
   });
-}
-
-cases(false);
-describe('Local D1', () => cases(true));
+});

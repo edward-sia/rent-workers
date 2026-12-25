@@ -6,7 +6,7 @@ The [manifest](regression-baseline.tsv) preserves one row per original result, i
 
 Run `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:walkthrough` and `npm run build` from the root. For discovery use `npm test -- --reporter=json` locally. Check every original file, suite, title, parameter row and status, then review additions separately. Do not commit raw reports or regenerate the baseline to hide a difference.
 
-For the new Worker cases run `npm test -- billing-race financial-parity history-scale`. The clock is simulated. The walkthrough fixture skips provider spacing and computes linked balances independently. Separate deadline tests simulate request costs and retries. Elapsed Worker, Airtable and Telegram times require authorised staging measurements.
+For the new Worker cases run `npm test -- billing-race financial history-scale`. The clock is simulated. The walkthrough fixture skips session spacing and checks balances independently. Separate deadline tests simulate request costs and retries. Elapsed Worker and Telegram times require authorised staging measurements.
 
 ## Safety checks
 
@@ -18,9 +18,9 @@ For the new Worker cases run `npm test -- billing-race financial-parity history-
 
 C03 was a defect on Airtable. D1 fixes it: overlapping runs issue one bill, and `billing-race` checks this as a regular test. The run that loses still reports an error for that tenancy, so check existing bills before retrying. [Check completion before manual generation](runbook.md#charge-generator-did-not-run-on-the-15th). For F06 the bot displays zero outstanding on a $901 payment against $900 and transmits $901. The simulated subtraction yields −$1. Confirm the live rollup and credit policy separately. Check records before retrying an uncertain write.
 
-## Matched database checks
+## After the move to D1
 
-The [paired tests](rental-parity.md) reuse the original journeys and financial cases with disposable D1 storage. The original evidence below remains the Airtable baseline. Keep HTTP retries, formulas and provider-specific error behavior in their own suites.
+The bot and billing tests now run on disposable D1 storage only. The paired comparisons were removed once D1 held the live records.
 
 ## Forty regression scenarios
 
@@ -28,46 +28,46 @@ New tests carry the IDs below. E numbers refer to unchanged baseline tests. W01�
 
 | ID | Offline evidence | What is verified |
 |---|---|---|
-| F01 | financial-parity | $900 unpaid in the charge, tenancy, reminder and picker. |
-| F02 | financial-parity | Three linked $300 receipts give $600, $300 and zero owing. |
-| F03 | financial-parity | $299.99 paid leaves $600.01. |
-| F04 | financial-parity | Only the selected bill changes on each receipt. |
-| F05 | financial-parity | Separate bond and rent with no double counting. |
-| F06 | financial-parity | Overpayment preserved in full. See policy limitation above. |
-| F07 | financial-parity, E493 | Invalid inputs and comparison of confirmed and posted precision. |
-| F08 | financial-parity, E037, E172 | Existing adjusted amounts and old paid records are preserved. |
-| F09 | financial-parity, W09 | Former debt remains payable after departure. |
-| F10 | financial-parity, W10, E495 | Settlement clears the reminder, updates the active picker and removes a settled former tenant. |
+| F01 | financial | $900 unpaid in the charge, tenancy, reminder and picker. |
+| F02 | financial | Three linked $300 receipts give $600, $300 and zero owing. |
+| F03 | financial | $299.99 paid leaves $600.01. |
+| F04 | financial | Only the selected bill changes on each receipt. |
+| F05 | financial | Separate bond and rent with no double counting. |
+| F06 | financial | Overpayment preserved in full. See policy limitation above. |
+| F07 | financial, E493 | Invalid inputs and comparison of confirmed and posted precision. |
+| F08 | financial, E037, E172 | Existing adjusted amounts and old paid records are preserved. |
+| F09 | financial, W09 | Former debt remains payable after departure. |
+| F10 | financial, W10, E495 | Settlement clears the reminder, updates the active picker and removes a settled former tenant. |
 | B01 | move-in | Leap day included in part-month rent using the existing 365-day divisor. |
 | B02 | billing-race, W12–W14 | December to January year rollover and sequential rerun. |
 | B03 | format, E180, E509 | Melbourne midnight, both DST transitions, overdue versus due today and UTC cutoffs. |
 | B04 | E154–E155, E245 | Same-day conflict review, nine vacant days and prior debt. |
 | B05 | E154, E293 | Future departure leaves the room occupied until applicable. |
-| B06 | financial-parity | One room with former and current leases and equal debts. |
+| B06 | financial | One room with former and current leases and equal debts. |
 | B07 | E032–E034, E159–E171, E324 | Historical bonds, receipts and ambiguous overlap. |
 | B08 | move-in | 16 January start at $1,200 monthly yields $631.23. |
-| D01 | financial-parity, E241, E347–E348 | Same names, distinct IDs and rejection of a relink. |
-| D02 | financial-parity, E114–E116, E509 | Optional type, missing bounds and invalid dates. |
+| D01 | financial, E241, E347–E348 | Same names, distinct IDs and rejection of a relink. |
+| D02 | financial, E114–E116, E509 | Optional type, missing bounds and invalid dates. |
 | D03 | E034, E037, E344 | Broken or ambiguous links block unsafe billing. Import validation belongs to M02. |
 | D04 | E034, E159–E170 | Conflicting rent periods are flagged without deleting source records. |
-| D05 | financial-parity | Unicode, punctuation, currency parsing, escaped text and intact receipt labels. |
+| D05 | financial | Unicode, punctuation, currency parsing, escaped text and intact receipt labels. |
 | D06 | E242–E243, E248, E254–E255, E330 | Maintenance, archived rooms, stale booking and restore. |
 | D07 | E036–E037, E156–E158, E178–E182 | Dated ordering, ties, replacement, cancellation and restore. |
 | D08 | E035, E172–E177 | Cross-month historical exceptions and invalid current coverage. |
 | C01 | E256, E501 | Two taps on one operation record one payment. |
-| C02 | financial-parity | Redeliver the exact Confirm update. One receipt. |
+| C02 | financial | Redeliver the exact Confirm update. One receipt. |
 | C03 | billing-race | Concurrent cron and manual job. One bill on D1. |
-| C04 | financial-parity, E334–E335, E347 | A separate receipt for one cent or a changed linked renter invalidates review. |
+| C04 | financial, E334–E335, E347 | A separate receipt for one cent or a changed linked renter invalidates review. |
 | C05 | handoff, E304–E306 | Refuse each of eight move-in writes. Verify that nothing is saved. |
-| C06 | financial-parity, E353 | Commit, simulate a lost response, verify operator feedback and replay without duplicating the create. |
+| C06 | financial, E353 | Commit, simulate a lost response, verify operator feedback and replay without duplicating the create. |
 | C07 | billing-race, E030 | Discord fails, recorded rent survives and rerun skips it. |
 | C08 | handoff, E303–E306, E500 | Failure at save boundaries, status-only errors and uncertain outcomes. |
-| P01 | history-scale | More than 100 linked charges and payments through paginated Airtable responses. |
+| P01 | history-scale | More than 100 linked charges and payments. |
 | P02 | history-scale | 100 tenancies × 120 monthly bills in memory. Independently check $189,900 outstanding. |
 | P03 | history-scale, E508–E516 | Every row and subtotal in order across messages under the Telegram limit. |
 | P04 | E147, E240, E246, E521–E524 | Maximum move-in, retry budget, refusal before unsafe saves and 50-second deadline with eight seconds reserved. |
 | P05 | history-scale | All 120 dated receipts once on forward navigation, exact pages on return. |
-| P06 | financial-parity | Repeat picker, reminder and payment selection. Only confirmed saves write records. |
+| P06 | financial | Repeat picker, reminder and payment selection. Only confirmed saves write records. |
 
 The manual portfolio checks also retain help and access restrictions, session isolation, handoff, cancellation, private browsing, payment and move-out checks (E245–E255, E310–E354, E362–E505). The new complete whole-property and unit saves supplement W02–W03. The historical $900 → $950 change, $850 override and restoration are exercised separately from generation. Phone rendering, live menus, actual field formulas and hosted performance remain unverified.
 

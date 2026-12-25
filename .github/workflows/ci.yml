@@ -16,8 +16,5 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint --if-present
-      - name: Run regression tests and verify both stores were exercised
-        run: |
-          npm test -- --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/rent-tests.json"
-          node --import tsx scripts/check-parity-suite.ts "$RUNNER_TEMP/rent-tests.json"
+      - run: npm test
       - run: npm run build

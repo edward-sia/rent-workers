@@ -68,6 +68,6 @@ For limits and quotas, retrieve the relevant product `/platform/limits/` page.
 
 Staging uses `src/fictional.ts`. Keep the manual bearer check and disable the scheduler.
 
-The [matched generator scenarios](../payment-worker/test/integration/portfolio-scenarios.ts) compare two January runs per branch, including charge ownership, amounts and Discord summaries. Run `npm run test:parity` from the repository root. See [measurement limits](../docs/rental-parity.md).
+The [matched generator scenarios](../payment-worker/test/integration/portfolio-scenarios.ts) check two January runs per branch, including charge ownership, amounts and Discord summaries. Run `npm run test:walkthrough` from the repository root.
 
 [Guarded production builds](../docs/production-cicd.md#closed-production-builds) use the journal. Preserve the gate, generation, version checks and recovery evidence. Keep [pending messages](../docs/runbook.md#pending-messages) for review without replay.

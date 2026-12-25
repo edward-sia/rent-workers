@@ -73,7 +73,7 @@ The exclusion is specific to each table. For example, tenant and payment notes s
 
 Existing files are not rewritten. Older snapshots can contain deferred values. Their original checksums are verified before those fields are ignored. Keep those files protected and use a fresh filtered snapshot and a fresh rehearsal name for new comparisons. Never retire the original base or remove deferred values as part of this process.
 
-The [historical schema fixture](../scripts/test/check-airtable-schema.ts) uses intercepted metadata only. Keep the frozen base as a private archive.
+Keep the frozen base as a private archive.
 
 Reject ambiguous financial ownership, unsupported charge types, duplicate rental periods and invalid rent history. The formula checks use a common business date and model the tenancy overdue rollup as the maximum overdue days. Confirm live rollup settings, account time boundaries, manual overrides, credits, external reports and automation separately. Investigate differences without editing the original or silently filling missing values. A real staging export, import, recovery, remote target or switch requires a later decision.
 

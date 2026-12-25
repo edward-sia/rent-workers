@@ -6,7 +6,7 @@ This Worker owns the Telegram payment bot.
 
 Keep financial tests on synthetic records. Compare posted amounts with the actual Telegram review and verify linked receipts after replay. See the [regression matrix](../docs/regression-coverage.md).
 
-- The numbered cases in `test/integration/portfolio-lifecycle.test.ts` replay earlier steps from scratch and tap the buttons the webhook actually returns. Keep the fixture independent of the application billing calculations. Check the expected Airtable writes on every update and fail on unsupported requests.
+- The numbered cases in `test/integration/portfolio-lifecycle.test.ts` replay earlier steps from scratch and tap the buttons the webhook actually returns. Keep the fixture independent of the application billing calculations. Check the expected writes on every update and fail on unsupported requests.
 - `/portfolio` uses `portfolio.ts` for private navigation, `portfolio-view.ts` for buttons, `portfolio-data.ts` for reads and property edits and `rent-changes.ts` for rent reviews. Bind each pf button to the stored screen, prompt and sender. The current screen maps to a server-side operation ID for the same claim and saving checks as other flows. Rebuild the review before claiming. Preserve private scope through move-in.
 - During occupancy checks, derive occupancy from dates and preserve Maintenance and Archived. Recheck displayed balances before payment. Keep compatible readers when disabling new portfolio writes. Follow the [runbook](../docs/runbook.md#telegram-portfolio-rollout).
 - `/pay` records tenant payments through the wizard and writes receipts to D1. It lists active tenancies plus ended ones that still owe money. Sort positive balances by earliest outstanding charge and the rest by next scheduled Melbourne rent date. Keep unknown dates last in each group and break ties by label. Read charges again on selection. Accept the full-balance button only for the current charge and displayed amount. A stale tap should leave the current buttons intact.
@@ -34,6 +34,6 @@ Test staging commands addressed to the configured username and to a different bo
 
 The staging bot owns the fictional gate. Keep admission and confirmation scoped to a generation. Inspect uncertain claims before resuming.
 
-The [paired journeys](test/integration/database-parity.test.ts) compare actions, messages, buttons and resulting records. Keep identical inputs in [the shared scenarios](test/integration/portfolio-scenarios.ts). Run `npm run test:parity` from the repository root. See [measurement limits](../docs/rental-parity.md).
+Keep the walkthrough steps in [the shared scenarios](test/integration/portfolio-scenarios.ts). Run `npm run test:walkthrough` from the repository root.
 
 [Guarded production builds](../docs/production-cicd.md#closed-production-builds) use the journal. Preserve the gate, generation, version checks and recovery evidence. Keep [pending messages](../docs/runbook.md#pending-messages) for review without replay.

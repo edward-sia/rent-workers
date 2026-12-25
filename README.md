@@ -36,13 +36,13 @@ The [offline rehearsal](docs/rental-rehearsal.md) tests resumable imports and co
 
 Use Node.js 22. From the repo root, run `npm ci` to install dependencies. Run `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build` to check your changes.
 
-Both Workers use [RentalStore](packages/database/src/store.ts) for rental data. Production and staging use [D1](packages/database-d1/README.md). The [contract tests](packages/database/test/store-contract.test.ts) use the same fictional records as the Telegram walkthrough. Run them with `npm test -- store-contract.test.ts`.
+Both Workers use [RentalStore](packages/database/src/store.ts) for rental data. Production and staging use [D1](packages/database-d1/README.md). The [contract tests](packages/database-d1/test/contract.test.ts) use the same fictional records as the Telegram walkthrough. Run them with `npm test -- packages/database-d1`.
 
-[Local D1 verification](packages/database-d1/README.md) runs on fictional data in Vitest. `npm run test:walkthrough` runs 14 scenarios per backend. The [staging pair](docs/staging-cicd.md) shares a persistent fictional database. No reset runs on deploy.
+[Local D1 verification](packages/database-d1/README.md) runs on fictional data in Vitest. `npm run test:walkthrough` runs 14 scenarios. The [staging pair](docs/staging-cicd.md) shares a persistent fictional database. No reset runs on deploy.
 
 The [offline regression matrix](docs/regression-coverage.md) lists the original 535 cases and the new financial and billing checks.
 
-Run `npm run test:parity` to compare the two stores after each action. `npm run benchmark:local` prints the [offline workload report](docs/rental-parity.md). The [verified read tests](docs/rental-parity.md#verified-reads) check one D1 statement per eligible trial read, including commands addressed to the staging bot, and verification alone for blocked commands. See the [hosted comparison](docs/rental-parity.md#hosted-read-results).
+The [verified read tests](docs/rental-parity.md#verified-reads) check one D1 statement per eligible read, including commands addressed to the staging bot, and verification alone for blocked commands. See the [hosted comparison](docs/rental-parity.md#hosted-read-results).
 
 Run `npm run test:walkthrough` to replay the [11 Telegram walkthroughs and three January billing scenarios](./docs/runbook.md#automated-portfolio-walkthrough) with fictional records. They also run automatically in `npm test`, including the GitHub staging and production workflows.
 
