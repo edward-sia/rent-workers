@@ -76,7 +76,7 @@ describe('/reminder command', () => {
     ]);
     expect(info.mock.calls).toEqual([[{
       event: 'reminder_slow', outcome: 'success', totalMs: 4500,
-      tenanciesMs: expect.any(Number), chargesMs: 4500, telegramMs: 0, tenanciesRetries: 0, chargesRetries: 0,
+      telegramMs: 0,
     }]]);
   });
 
@@ -90,7 +90,7 @@ describe('/reminder command', () => {
     expect(replies[0].text).toContain('Pay now');
     expect(info.mock.calls).toEqual(delay < 4000 ? [] : [[{
       event: 'reminder_slow', outcome: 'success', totalMs: 4000,
-      tenanciesMs: 0, chargesMs: 0, telegramMs: 4000, tenanciesRetries: 0, chargesRetries: 0,
+      telegramMs: 4000,
     }]]);
   });
 
@@ -127,7 +127,7 @@ describe('/reminder command', () => {
     expect(fallback[0].text).toContain('Failed to load reminders');
     expect(info.mock.calls).toEqual([[{
       event: 'reminder_slow', outcome: 'error', totalMs: 5000,
-      tenanciesMs: 0, chargesMs: 0, telegramMs: 5000, tenanciesRetries: 0, chargesRetries: 0,
+      telegramMs: 5000,
     }]]);
   });
 

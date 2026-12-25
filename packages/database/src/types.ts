@@ -22,10 +22,6 @@ export interface Payment {
   Label: string; Charge?: string[]; Amount?: number; 'Paid Date'?: string; Method?: string; Notes?: string;
 }
 
-export interface ReadHooks {
-  onRetry?: () => void;
-  onTimeout?: (details: { page: number; attempt: number; headersReceived: boolean }) => void;
-}
 export interface Portfolio {
   properties(): Promise<Row<Property>[]>;
   rooms(): Promise<Row<Room>[]>;

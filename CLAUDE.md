@@ -11,7 +11,7 @@ Route rental operations through `RentalStore` and `@rent/database-d1`. Preserve 
 - In `/pay`, list positive balances by earliest outstanding charge, then other tenancies by next scheduled rent date. Refresh charges on selection. Keep the outstanding balance shortcut and typed amounts on the same method, date and Confirm path. Reject fractional cents in `/pay`, including old Confirm sessions. Report uncertain creates and ask the operator to check receipts and balances before manually retrying.
 - Keep due-date, charge and tenancy rules in `packages/tenancy`; it stays free of I/O.
 
-- Follow `payment-worker/AGENTS.md` for the fields allowed in reminder timeout warnings and slow-command timing records.
+- Follow `payment-worker/AGENTS.md` for the fields allowed in slow-command timing records.
 - `/movein` and `/moveout` live in `payment-worker/src/movein.ts` and `moveout.ts`.
 - `/movein` records the bond as a Charges record with `Type` = `Bond` and no `Period`, written last. Keep new bonds periodless. Exclude a legacy Bond with a period from rent coverage only when its link is valid and both its period and due month are valid and strictly earlier than the relevant month. Keep its record, balance and receipts intact.
 - A Confirm's writes must fit inside the 50 s webhook timeout. Update `payment-worker/src/budget.ts` when a Confirm gains a database call.

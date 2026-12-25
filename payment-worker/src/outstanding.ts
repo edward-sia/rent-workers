@@ -1,7 +1,6 @@
 import type { Row, Charge, Tenancy, RentalStore } from '@rent/database';
 import { addDaysISO, dueDayFor, nextDueDates, resolveDueDate } from '@rent/tenancy';
 import { melbourneDateISO, parseDate } from './format';
-import { ReminderTiming } from './reminder-timing';
 
 export type ReminderBucket = 'pay_now' | 'due_soon';
 
@@ -42,11 +41,10 @@ export async function fetchReminderBuckets(
   store: RentalStore,
   today = melbourneDateISO(),
   horizonDays = 14,
-  timing = new ReminderTiming(),
 ): Promise<ReminderBuckets> {
   const [tenancies, charges] = await Promise.all([
-    timing.read('Tenancies', hooks => store.reminderLabels(hooks)),
-    timing.read('Charges', hooks => store.listOutstanding({ purpose: 'reminder', today }, hooks)),
+    store.reminderLabels(),
+    store.listOutstanding({ purpose: 'reminder', today }),
   ]);
 
   return bucketOutstandingCharges({ today, horizonDays, tenancies, charges });

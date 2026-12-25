@@ -23,8 +23,7 @@ Keep financial tests on synthetic records. Compare posted amounts with the actua
 - Use `logRentalFailure` with the action and safe summary only. Never log raw responses or customer information.
 - Due-date, charge and tenancy rules live in `packages/tenancy`. Do not copy them into this Worker.
 - `/reminder` is read-only and shows overdue plus next-14-day outstanding charges.
-- Keep `reminder_read_timeout` warnings limited to the fixed event and table names, page and attempt numbers, and whether headers arrived.
-- Keep `reminder_slow` scoped to one command. Log only its outcome, durations and retry counts. Include failed sends and fallback replies in Telegram time. Count the D1’s combined verification and read once as `d1ReadMs`, including on failure. Exclude selector cleanup.
+- Keep `reminder_slow` scoped to one command. Log only its outcome and durations. Include failed sends and fallback replies in Telegram time. Count the D1’s combined verification and read once as `d1ReadMs`, including on failure. Exclude selector cleanup.
 - Route business operations through `@rent/database`. Keep SQL and write sequences in `@rent/database-d1`. The Worker owns review, confirmation, recovery wording and record links.
 - `/reminder` must remain charge-level: a tenant can have multiple overdue months and can appear in both reminder sections.
 - `/reminder` output should stay sorted by due date: tenant groups use their earliest due date, and rows within a tenant are due-date ordered.

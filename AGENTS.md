@@ -24,7 +24,7 @@ Keep due-date, charge and tenancy rules in `packages/tenancy`; it stays free of 
 
 Route rental operations through `RentalStore` and `@rent/database-d1`. Preserve review keys, deadlines and confirmation behavior.
 
-The payment Worker logs timeout warnings and a timing summary for slow `/reminder` commands. Keep the log fields limited to those listed in `payment-worker/AGENTS.md`.
+The payment Worker logs a timing summary for slow `/reminder` commands. Keep the log fields limited to those listed in `payment-worker/AGENTS.md`.
 
 `/movein` and `/moveout` live in `payment-worker/src/movein.ts` and `moveout.ts`. `/movein` also records the bond as a Charges record with `Type` = `Bond` and no `Period`, written last. Keep new bonds periodless. Exclude a legacy Bond with a period from rent coverage only when its link is valid and both its period and due month are valid and strictly earlier than the relevant month. Keep its record, balance and receipts intact.
 
