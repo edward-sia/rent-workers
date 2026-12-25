@@ -40,7 +40,7 @@ Both Workers use [RentalStore](packages/database/src/store.ts) for rental data. 
 
 [Local D1 verification](packages/database-d1/README.md) runs on fictional data in Vitest. `npm run test:walkthrough` runs 14 scenarios per backend. The [staging pair](docs/staging-cicd.md) shares a persistent fictional database. No reset runs on deploy.
 
-The [offline regression matrix](docs/regression-coverage.md) lists the original 535 cases, new financial and billing checks, and the known risk of overlapping billing runs.
+The [offline regression matrix](docs/regression-coverage.md) lists the original 535 cases and the new financial and billing checks.
 
 Run `npm run test:parity` to compare the two stores after each action. `npm run benchmark:local` prints the [offline workload report](docs/rental-parity.md). The [verified read tests](docs/rental-parity.md#verified-reads) check one D1 statement per eligible trial read, including commands addressed to the staging bot, and verification alone for blocked commands. See the [hosted comparison](docs/rental-parity.md#hosted-read-results).
 

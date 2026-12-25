@@ -1,104 +1,124 @@
-import { createExecutionContext, createScheduledController, env, waitOnExecutionContext } from 'cloudflare:test';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { TABLES } from '@rent/airtable-client';
-import worker, { type Env } from '../index';
+import { env } from 'cloudflare:test';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Env } from '../index';
+import { db, insert, migrate, runManually, runScheduled, sql, stored } from './d1-billing';
+
+const NOW = new Date(Date.UTC(2026, 11, 15));
+const GREEN = 0x00c851;
+const YELLOW = 0xffbb33;
+const RED = 0xff4444;
+
+type Embed = { color: number; fields: { name: string; value: string }[] };
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ['Date'], now: NOW });
+  await migrate();
+  await insert('tenancies', { id: 'recLease', label: 'Demo', monthly_cents: 90000 });
+});
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-type Bill = { id: string; fields: { Tenancy: string[]; Period: string; Amount: number } };
-
-function billingFixture(overlap: boolean) {
-  vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 15) });
-  const config = env as Env;
-  const bills: Bill[] = [];
-  const calls: string[] = [];
+function stubDiscord(status: number) {
+  const embeds: Embed[] = [];
   const unexpected: string[] = [];
-  const base = 'https://api.airtable.com/v0/appTEST/';
-  let reads = 0;
-  let release!: () => void;
-  const bothRead = new Promise<void>(resolve => { release = resolve; });
-
   vi.stubGlobal('fetch', async (input: RequestInfo, init?: RequestInit) => {
     const req = new Request(input, init);
-    const url = new URL(req.url);
-    const path = url.origin + url.pathname;
-    if (path === base + TABLES.TENANCIES && req.method === 'GET') {
-      return Response.json({ records: [{ id: 'recLease', fields: { Label: 'Demo', 'Monthly Rent': 900 } }] });
+    if (req.url === (env as Env).DISCORD_WEBHOOK_URL && req.method === 'POST') {
+      embeds.push((await req.json<{ embeds: Embed[] }>()).embeds[0]!);
+      return new Response(null, { status });
     }
-    if (path === base + TABLES.CHARGES && req.method === 'GET') {
-      // Snapshot each read before either caller can commit its January bill.
-      const result = Response.json({ records: bills });
-      calls.push('read');
-      if (++reads === 2) release();
-      if (overlap && reads === 1) {
-        // A future single-writer guard could refuse or serialize the second call before its read.
-        const timer = setTimeout(release, 1000);
-        await bothRead;
-        clearTimeout(timer);
-      }
-      return result;
-    }
-    if (path === base + TABLES.CHARGES && req.method === 'POST') {
-      const { fields } = await req.json<Bill>();
-      const bill = { id: 'recBill' + bills.length, fields };
-      bills.push(bill);
-      calls.push('write');
-      return Response.json(bill);
-    }
-    if (req.url === config.DISCORD_WEBHOOK_URL && req.method === 'POST') {
-      calls.push('notify');
-      return new Response(null, { status: overlap ? 204 : 502 });
-    }
-    unexpected.push(req.method + ' ' + path);
+    unexpected.push(req.method + ' ' + req.url);
     return new Response(null, { status: 400 });
   });
-
-  async function scheduled() {
-    const ctx = createExecutionContext();
-    await worker.scheduled(createScheduledController({ scheduledTime: Date.now() }), config, ctx);
-    await waitOnExecutionContext(ctx);
-  }
-  async function manual() {
-    const request = new Request('https://worker.test/run', { headers: { Authorization: 'Bearer ' + config.RUN_TOKEN } });
-    const response = await worker.fetch(request, config);
-    expect(overlap ? [200, 409] : [200]).toContain(response.status);
-  }
-  return { scheduled, manual, bills, calls, unexpected };
+  return { embeds, unexpected };
 }
 
-const january = { Tenancy: ['recLease'], Period: '2027-01', Amount: 900 };
+function holdSavesUntilBothRunsHaveRead() {
+  const batch = db.batch.bind(db);
+  const billsBeforeSave: number[] = [];
+  let release!: () => void;
+  const bothReady = new Promise<void>((resolve) => { release = resolve; });
+  vi.spyOn(db, 'batch').mockImplementation(async (statements) => {
+    billsBeforeSave.push((await stored('charges')).length);
+    if (billsBeforeSave.length === 2) release();
+    const timer = setTimeout(release, 1000);
+    await bothReady;
+    clearTimeout(timer);
+    return batch(statements);
+  });
+  return billsBeforeSave;
+}
+
+const fieldNames = (embed: Embed | undefined) => embed?.fields.map((field) => field.name);
+
+const january = {
+  tenancy_id: 'recLease',
+  label: 'Demo 2027-01 Rent',
+  kind: 'Rent',
+  period: '2027-01',
+  due_date: '2027-01-01',
+  amount_cents: 90000,
+  paid_cents: 0,
+};
 
 it('C07 B02 keeps one January rent after Discord fails and an operator reruns the job', async () => {
-  const t = billingFixture(false);
-  await t.scheduled();
-  await t.manual();
-  expect(t.unexpected).toEqual([]);
-  expect(t.calls).toEqual(['read', 'write', 'notify', 'read', 'notify']);
-  expect(t.bills).toMatchObject([{ fields: january }]);
+  const discord = stubDiscord(502);
+  const saves = vi.spyOn(db, 'batch');
+
+  await runScheduled(NOW);
+  const issued = await stored('charges');
+  expect(issued).toEqual([expect.objectContaining(january)]);
+
+  expect((await runManually(NOW)).status).toBe(200);
+  expect(await stored('charges')).toEqual(issued);
+  expect(saves).toHaveBeenCalledTimes(1);
+  expect(discord.unexpected).toEqual([]);
+  expect(discord.embeds.map((embed) => embed.color)).toEqual([GREEN, YELLOW]);
+  expect(discord.embeds.map(fieldNames)).toEqual([
+    ['✅ Created (1)', '⏭ Already existed (0)'],
+    ['✅ Created (0)', '⏭ Already existed (1)'],
+  ]);
 });
 
 describe('C03 concurrent cron and manual generation', () => {
-  let trial: ReturnType<typeof billingFixture>;
+  async function overlap() {
+    const discord = stubDiscord(204);
+    const billsBeforeSave = holdSavesUntilBothRunsHaveRead();
+    const [, response] = await Promise.all([runScheduled(NOW), runManually(NOW)]);
+    return { discord, billsBeforeSave, response };
+  }
 
-  beforeAll(async () => {
-    trial = billingFixture(true);
-    await Promise.all([trial.scheduled(), trial.manual()]);
+  it('runs both handlers from the same empty bill list and tells the operator which run lost', async () => {
+    const { discord, billsBeforeSave, response } = await overlap();
+    expect(billsBeforeSave).toEqual([0, 0]);
+    expect(response.status).toBe(200);
+    expect(discord.unexpected).toEqual([]);
+    expect(discord.embeds).toHaveLength(2);
+    const [bill] = await stored('charges');
+    const winner = discord.embeds.find((embed) => embed.color === GREEN);
+    const loser = discord.embeds.find((embed) => embed.color === RED);
+    expect(fieldNames(winner)).toEqual(['✅ Created (1)', '⏭ Already existed (0)']);
+    expect(winner?.fields[0]?.value).toBe(`tenancy recLease → charge ${bill?.id} due 2027-01-01`);
+    expect(fieldNames(loser)).toEqual(['✅ Created (0)', '⏭ Already existed (0)', '❌ Errors (1)']);
+    expect(loser?.fields[2]?.value).toBe('tenancy recLease: Database create failed');
+    expect(JSON.stringify(discord.embeds)).not.toContain('Demo');
   });
 
-  // Keep harness, routing and bill-content failures outside the expected failure.
-  it('runs both handlers and issues valid January rent for the selected tenancy', () => {
-    expect(trial.unexpected).toEqual([]);
-    expect(trial.bills.length).toBeGreaterThan(0);
-    expect(trial.bills.length).toBeLessThanOrEqual(2);
-    for (const bill of trial.bills) expect(bill.fields).toMatchObject(january);
+  it('overlapping runs issue just one bill', async () => {
+    const { billsBeforeSave } = await overlap();
+    expect(billsBeforeSave).toEqual([0, 0]);
+    expect(await stored('charges')).toEqual([expect.objectContaining(january)]);
   });
 
-  // Deferred until the generator coordinates overlapping runs. A fix must remove .fails.
-  it.fails('KNOWN FAILURE: overlapping runs should issue just one bill', () => {
-    console.warn('C03 known failure: simultaneous manual and scheduled runs can duplicate rent.');
-    expect(trial.bills).toHaveLength(1);
+  it('the unique rent period keeps one bill even if the tenancy revision misses the first save', async () => {
+    await sql('DROP TRIGGER charges_insert').run();
+    const { discord, billsBeforeSave } = await overlap();
+    expect(billsBeforeSave).toEqual([0, 0]);
+    expect(await stored('charges')).toEqual([expect.objectContaining(january)]);
+    expect(discord.embeds.map((embed) => embed.color).sort()).toEqual([GREEN, RED].sort());
   });
 });
