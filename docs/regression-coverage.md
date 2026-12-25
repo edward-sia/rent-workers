@@ -20,7 +20,7 @@ C03 was a defect on Airtable. D1 fixes it: overlapping runs issue one bill, and 
 
 ## After the move to D1
 
-The bot and billing tests now run on disposable D1 storage only. The paired comparisons were removed once D1 held the live records.
+The bot and billing tests now run on disposable D1 storage only. The Airtable adapter, the switch and the paired comparisons were removed once D1 held the live records. E039–E106, E031 and E522 checked Airtable transport, schemas, retries and timeouts, so they have no replacement. The manifest keeps their original names.
 
 ## Forty regression scenarios
 

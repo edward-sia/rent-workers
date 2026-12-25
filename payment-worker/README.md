@@ -30,4 +30,4 @@ Keep `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` and `AUTHORIZED_USER_ID` se
 
 After an uncertain save or a lost reply, check the receipt and balance before any manual retry. If the gate is closed, follow the [runbook](../docs/runbook.md#production-recovery-rehearsal). Keep pending updates and confirmation claims intact.
 
-Run `npm test -- payment-worker`, `npm run test:walkthrough` and `npm test -- d1-only fictional.test` at the repository root. The [offline comparison](test/airtable.ts) provides synthetic records and historical link rendering. Never give it live credentials.
+Run `npm test -- payment-worker`, `npm run test:walkthrough` and `npm test -- d1-only fictional.test` at the repository root. The tests use synthetic records. Never give them live credentials.

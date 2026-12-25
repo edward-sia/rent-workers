@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildRentCharge } from '../src/rent-charge';
 
 describe('buildRentCharge', () => {
-  it('builds the Airtable charge fields for a rent charge', () => {
+  it('builds the charge fields for a rent charge', () => {
     expect(
       buildRentCharge({
         tenancyId: 'recT1',

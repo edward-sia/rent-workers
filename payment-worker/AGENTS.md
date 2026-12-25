@@ -1,6 +1,6 @@
 # payment-worker Agent Notes
 
-Production uses the D1 journal. [Continuous staging](../docs/staging-cicd.md) uses the fictional D1 pair in `src/fictional.ts` in each Worker. Keep staging billing manual and staging records fictional. Keep historical adapters in offline comparisons only.
+Production uses the D1 journal. [Continuous staging](../docs/staging-cicd.md) uses the fictional D1 pair in `src/fictional.ts` in each Worker. Keep staging billing manual and staging records fictional.
 
 This Worker owns the Telegram payment bot.
 
@@ -11,7 +11,7 @@ Keep financial tests on synthetic records. Compare posted amounts with the actua
 - During occupancy checks, derive occupancy from dates and preserve Maintenance and Archived. Recheck displayed balances before payment. Keep compatible readers when disabling new portfolio writes. Follow the [runbook](../docs/runbook.md#telegram-portfolio-rollout).
 - `/pay` records tenant payments through the wizard and writes receipts to D1. It lists active tenancies plus ended ones that still owe money. Sort positive balances by earliest outstanding charge and the rest by next scheduled Melbourne rent date. Keep unknown dates last in each group and break ties by label. Read charges again on selection. Accept the full-balance button only for the current charge and displayed amount. A stale tap should leave the current buttons intact.
 - Use `parsePaymentAmount` for typed payments and validate the saved amount before claiming. Never round a fraction of a cent into a receipt or a balance shortcut. A timeout, 5xx or unreadable create response needs a manual receipt and balance check before a fresh `/pay`. Keep Telegram delivery errors separate from create failures.
-- `/movein` (`src/movein.ts`, prompts in `src/movein-view.ts`) creates a Tenant (unless one is reused), a Tenancy, the first rent Charges, sets the Room to Occupied, then creates the Bond charge when there is one. It writes in that order with no rollback. The Bond charge (`buildBondCharge` in `@rent/tenancy`) must not get a `Period`. Keep historical bonds visible in records and payments. Apply the shared historical exception only when checking rent coverage.
+- `/movein` (`src/movein.ts`, prompts in `src/movein-view.ts`) creates a Tenant (unless one is reused), a Tenancy, the first rent Charges, sets the Room to Occupied, then creates the Bond charge when there is one. They save together or not at all. The Bond charge (`buildBondCharge` in `@rent/tenancy`) must not get a `Period`. Keep historical bonds visible in records and payments. Apply the shared historical exception only when checking rent coverage.
 - `/moveout` (`src/moveout.ts`) sets the tenancy `End Date`. It sets the Room to Vacant only when the end date is today (Melbourne) or earlier.
 - Callback data prefixes: `mi:` for move-in, `mo:` for move-out. `/pay` keeps its own unprefixed callbacks.
 - Every confirm screen gets an operation ID from `newOpId()` (`src/confirm.ts`). Store it in the session as `opId` and put it in the Confirm button with `confirmData(prefix, opId)`. Match the button with `confirmPattern(prefix)`, and refuse it when its ID doesn't match the session's.
@@ -25,7 +25,7 @@ Keep financial tests on synthetic records. Compare posted amounts with the actua
 - `/reminder` is read-only and shows overdue plus next-14-day outstanding charges.
 - Keep `reminder_read_timeout` warnings limited to the fixed event and table names, page and attempt numbers, and whether headers arrived.
 - Keep `reminder_slow` scoped to one command. Log only its outcome, durations and retry counts. Include failed sends and fallback replies in Telegram time. Count the D1’s combined verification and read once as `d1ReadMs`, including on failure. Exclude selector cleanup.
-- Route business operations through `@rent/database`. Keep formulas, filters and write sequences in `@rent/database-airtable`. The Worker owns review, confirmation, recovery wording and record links.
+- Route business operations through `@rent/database`. Keep SQL and write sequences in `@rent/database-d1`. The Worker owns review, confirmation, recovery wording and record links.
 - `/reminder` must remain charge-level: a tenant can have multiple overdue months and can appear in both reminder sections.
 - `/reminder` output should stay sorted by due date: tenant groups use their earliest due date, and rows within a tenant are due-date ordered.
 - Update `payment-worker/README.md`, root `README.md`, `docs/runbook.md`, root `AGENTS.md`, and `CLAUDE.md` when bot commands or operational behavior change.

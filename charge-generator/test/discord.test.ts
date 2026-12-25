@@ -31,7 +31,7 @@ describe('notifyDiscord', () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
     vi.stubGlobal('fetch', fetchMock);
 
-    await notifyDiscord('http://x', '2026-05', { ...EMPTY, errors: ['tenancy recA: Airtable create failed'] });
+    await notifyDiscord('http://x', '2026-05', { ...EMPTY, errors: ['tenancy recA: Rent create failed'] });
 
     expect(sentEmbed(fetchMock).color).toBe(0xff4444);
   });

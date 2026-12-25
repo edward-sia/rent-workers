@@ -8,7 +8,6 @@ import { claimSave, confirmData, confirmPattern, newOpId } from './confirm';
 import {
   escapeTelegramMarkdown as esc,
   formatAUD,
-  httpStatusOf,
   logRentalFailure,
   melbourneDateISO,
   parseDate,
@@ -23,9 +22,7 @@ interface ReplyOptions {
 
 const EXPIRED = '⚠️ This move-out was already saved or has expired. Use /moveout to start again.';
 /** Plain text. A Confirm still saving, or one cut off mid-save, leaves the session at `saving`. */
-const saving = (env: Env) => env.rentalStore
-  ? 'This operation has already started. Check your rental records before trying again.'
-  : '⏳ This move-out is already being saved, or the save has finished. Check the rental records before you try again.';
+const SAVING = 'This operation has already started. Check your rental records before trying again.';
 
 /** `action` names the database call, like `update Tenancies`. */
 function logFailure(action: string, error: unknown): void {
@@ -41,14 +38,6 @@ async function respond(ctx: Context, text: string, options: ReplyOptions = {}): 
   }
 }
 
-function link(env: Env, tableId: 'TENANCIES' | 'ROOMS' | 'CHARGES', recordId: string, label: string): string {
-  if (env.rentalStore) {
-    const kind = tableId === 'TENANCIES' ? 'Tenancy' : tableId === 'ROOMS' ? 'Room' : 'Bill';
-    return `${kind} ${esc(recordId)}`;
-  }
-  return env.comparison!.link(tableId, recordId, label);
-}
-
 function dateKeyboard(today: string): InlineKeyboard {
   return new InlineKeyboard()
     .text(`Today (${today})`, 'mo:d:today').row()
@@ -56,21 +45,14 @@ function dateKeyboard(today: string): InlineKeyboard {
     .text('✏️ Enter date', 'mo:d:manual').row();
 }
 
-function roomLine(session: WizardSession, today: string): string {
+function roomLine(session: WizardSession): string {
   const code = esc(String(session.roomCode));
   if (!session.roomId) return `🚪 No room is linked, so no room status changes.`;
   if (session.roomAction === 'preserve') return `🚪 Room ${code} keeps its current status.`;
-  if (session.roomAction) return `🚪 Room ${code} today · *${session.roomAction}*.`;
-  if (String(session.endDate) <= today) return `🚪 Room ${code} will be marked *Vacant*.`;
-  return `🚪 Room ${code} stays *Occupied* until the end date.`;
+  return `🚪 Room ${code} today · *${session.roomAction}*.`;
 }
 
-function confirmText(
-  env: Env,
-  session: WizardSession,
-  charges: Row<Charge>[],
-  today: string,
-): string {
+function confirmText(session: WizardSession, charges: Row<Charge>[]): string {
   const endDate = String(session.endDate);
   const later = chargesAfter(charges, endDate);
   let text =
@@ -79,14 +61,14 @@ function confirmText(
     `🚪 *Room:* ${esc(String(session.roomCode))}\n` +
     `📅 *End date:* ${esc(endDate)}\n` +
     `💰 *Owed through end date:* ${esc(formatAUD(owedThrough(charges, endDate)))}\n` +
-    roomLine(session, today);
+    roomLine(session);
 
   if (later.length > 0) {
     text += `\n\n⚠️ *Charges due after the end date:*\n`;
     for (const charge of later) {
       text +=
         `• ${esc(charge.fields.Label)} — due ${esc(String(charge.fields['Due Date']))} — ` +
-        `${esc(String(charge.fields.Status ?? 'no status'))} — ${link(env, 'CHARGES', charge.id, 'Open')}\n`;
+        `${esc(String(charge.fields.Status ?? 'no status'))} — Bill ${esc(charge.id)}\n`;
     }
     text += 'Check these bills in the tenancy records.';
   }
@@ -136,7 +118,7 @@ async function reviewMoveOut(ctx: Context, env: Env, session: WizardSession, end
     if (sameDay) details += '\n⚠️ Same-day handover. Resolve overlapping rent manually before confirming.';
     snapshot = [room, property, others];
   }
-  const text = confirmText(env, updated, charges, today) + details;
+  const text = confirmText(updated, charges) + details;
   updated.roomReview = JSON.stringify([current, snapshot, charges, text, updated.roomAction]);
   return { updated, text };
 }
@@ -181,92 +163,41 @@ async function showConfirm(
     return;
   }
 
-  if ((env.rentalStore || env.comparison?.properties)) {
-    const review = await freshReview(ctx, env, session, endDate);
-    if (review) await showReview(ctx, env, review.updated, review.text);
-    return;
-  }
-  let charges: Row<Charge>[];
-  try {
-    charges = await storeFor(ctx, env).listMoveOutCharges(endDate, String(session.tenancyId));
-  } catch (e) {
-    logFailure('read Charges', e);
-    await clearSession(ctx.from!.id, env.SESSION_KV);
-    await respond(ctx, 'Failed to load charges. Check Worker logs, then use /moveout to try again.');
-    return;
-  }
-
-  const updated = { ...session, endDate };
-  await showReview(ctx, env, updated, confirmText(env, updated, charges, today));
+  const review = await freshReview(ctx, env, session, endDate);
+  if (review) await showReview(ctx, env, review.updated, review.text);
 }
 
-async function saveMoveOut(ctx: Context, env: Env, session: WizardSession, currentReview?: string): Promise<void> {
+async function saveMoveOut(ctx: Context, env: Env, session: WizardSession, review: string): Promise<void> {
   const userId = ctx.from!.id;
   const tenancyId = String(session.tenancyId);
   const endDate = String(session.endDate);
   const label = esc(String(session.tenancyLabel));
   const code = esc(String(session.roomCode));
 
-  const updateRoom = session.roomId && session.roomAction !== 'preserve'
-    && (session.roomAction || endDate <= melbourneDateISO());
-  const next = session.roomAction === 'Occupied' ? 'Occupied' : 'Vacant';
+  const { roomId, roomAction } = session;
+  const room = roomId && roomAction && roomAction !== 'preserve' ? { id: roomId, status: roomAction } : undefined;
   const result = await storeFor(ctx, env).moveOut({
-    operationId: session.opId!, expected: session.roomReview ?? endDate, current: currentReview ?? endDate,
-    tenancyId, endDate, room: updateRoom ? { id: session.roomId!, status: next } : undefined,
+    operationId: session.opId!, expected: session.roomReview!, current: review,
+    tenancyId, endDate, room,
   });
-  if (result.status !== 'committed' && result.status !== 'partial') {
-    const e = result.error;
-    logFailure('update Tenancies', e);
+  if (result.status !== 'committed') {
+    logFailure('update Tenancies', result.error);
     await clearSession(userId, env.SESSION_KV);
-    if (env.rentalStore) {
-      await ctx.editMessageText(result.status === 'unknown'
-        ? `Move-out status uncertain. Check the end date and room before retrying. Reference ${session.opId}.`
-        : 'Move-out not saved. Review the tenancy again.');
-      return;
-    }
-    const status = httpStatusOf(e);
-    if (/^HTTP 4\d\d$/.test(status)) {
-      await ctx.editMessageText(`❌ Move-out not saved: ${status}. Nothing was changed. Check Worker logs.`);
-      return;
-    }
-    // A timeout, 5xx or unreadable response can come after the database applied the write.
-    const room = session.roomId ? ` and the ${link(env, 'ROOMS', session.roomId, 'room status')}` : '';
-    await ctx.editMessageText(
-      `⚠️ Move-out may have saved: ${esc(status)}. Check the End Date on the ` +
-      `${link(env, 'TENANCIES', tenancyId, 'tenancy in the rental records')}${room}.`,
-      { parse_mode: 'Markdown' },
-    );
+    await ctx.editMessageText(result.status === 'unknown'
+      ? `Move-out status uncertain. Check the end date and room before retrying. Reference ${session.opId}.`
+      : 'Move-out not saved. Review the tenancy again.');
     return;
   }
 
   const lines = [`✅ *Move-out saved*`, '', `👤 ${label}`, `📅 End date: ${esc(endDate)}`];
-  if (session.roomId && session.roomAction === 'preserve') {
-    lines.push(`🚪 Room ${code} status unchanged.`);
-  } else if (updateRoom) {
-    if (result.status === 'committed') {
-      lines.push(`🚪 Room ${code} marked *${next}*.`);
-    } else {
-      const e = result.error;
-      logFailure('update Rooms', e);
-      if ((env.rentalStore || env.comparison?.properties)) {
-        lines[0] = '⚠️ *End date saved. Check the room status in the rental records.*';
-        lines.push(`Room update unconfirmed (${httpStatusOf(e)}). Expected ${next}.`);
-      } else {
-        lines[0] = '⚠️ *End date saved, but the room was not updated*';
-        lines.push(`🚪 Room status update failed: ${httpStatusOf(e)}. Set ${code} to *Vacant* in the rental records.`);
-      }
-    }
-  } else if (session.roomId) {
-    lines.push(env.rentalStore ? `🚪 Room ${code} stays *Occupied* until departure.`
-      : `🚪 Room ${code} stays *Occupied*. Set it to Vacant in the rental records after the tenant leaves.`);
-  } else {
-    lines.push('🚪 No room is linked, so no room status changed.');
-  }
+  if (!roomId) lines.push('🚪 No room is linked, so no room status changed.');
+  else if (room) lines.push(`🚪 Room ${code} marked *${room.status}*.`);
+  else lines.push(`🚪 Room ${code} status unchanged.`);
 
-  lines.push('', `🔗 ${link(env, 'TENANCIES', tenancyId, 'Tenancy in the rental records')}`);
-  if (session.roomId) lines.push(`🔗 ${link(env, 'ROOMS', session.roomId, 'Room in the rental records')}`);
-  const handover = session.roomId && session.handoverAllowed !== false
-    ? new InlineKeyboard().text(`Start new tenant in ${String(session.roomCode)}`, `mi:r:${session.roomId}`)
+  lines.push('', `🔗 Tenancy ${esc(tenancyId)}`);
+  if (roomId) lines.push(`🔗 Room ${esc(roomId)}`);
+  const handover = roomId && session.handoverAllowed !== false
+    ? new InlineKeyboard().text(`Start new tenant in ${String(session.roomCode)}`, `mi:r:${roomId}`)
     : undefined;
 
   await clearSession(userId, env.SESSION_KV);
@@ -281,12 +212,10 @@ export function registerMoveOut(bot: Bot, env: Env): void {
     let tenancies;
     const codes = new Map<string, string>();
     try {
-      if ((env.rentalStore || env.comparison?.properties)) {
-        const data = await boundedRead(ctx, () => readRooms(ctx, env));
-        for (const room of data.rooms) codes.set(room.id, room.fields.Code);
-        const today = melbourneDateISO();
-        tenancies = data.agreements.filter(({ fields }) => !fields['End Date'] || fields['End Date'] > today);
-      } else tenancies = await storeFor(ctx, env).listActiveTenancies(melbourneDateISO());
+      const data = await boundedRead(ctx, () => readRooms(ctx, env));
+      for (const room of data.rooms) codes.set(room.id, room.fields.Code);
+      const today = melbourneDateISO();
+      tenancies = data.agreements.filter(({ fields }) => !fields['End Date'] || fields['End Date'] > today);
     } catch (e) {
       logFailure('read Tenancies', e);
       await ctx.reply('Failed to load tenancies. Check Worker logs.');
@@ -332,7 +261,7 @@ export function registerMoveOut(bot: Bot, env: Env): void {
       tenancyLabel: choice.label,
       startDate: choice.startDate,
       roomId: choice.roomId,
-      roomCode: (env.rentalStore || env.comparison?.properties) ? choice.roomCode ?? 'unlinked' : choice.label.split(' ')[0],
+      roomCode: choice.roomCode ?? 'unlinked',
     }, env.SESSION_KV);
 
     await ctx.editMessageText(
@@ -371,7 +300,7 @@ export function registerMoveOut(bot: Bot, env: Env): void {
     // Confirm can't end a different tenancy.
     const ours = opId !== undefined && session.flow === 'moveout' && session.opId === opId;
     if (ours && session.step === 'saving') {
-      await ctx.editMessageText(saving(env));
+      await ctx.editMessageText(SAVING);
       return;
     }
     if (!opId || !ours || session.step !== 'mo_confirm' || !session.tenancyId || !session.endDate) {
@@ -379,38 +308,30 @@ export function registerMoveOut(bot: Bot, env: Env): void {
       return;
     }
 
-    let currentReview: string | undefined;
-    if (session.roomReview && !(env.rentalStore || env.comparison?.properties)) {
-      await ctx.reply(EXPIRED);
+    const review = await freshReview(ctx, env, session, session.endDate);
+    if (!review) return;
+    if (review.updated.roomReview !== session.roomReview) {
+      await showReview(ctx, env, review.updated, 'The details changed. Review and confirm again.\n\n' + review.text);
       return;
     }
-    if ((env.rentalStore || env.comparison?.properties)) {
-      const review = await freshReview(ctx, env, session, session.endDate);
-      if (!review) return;
-      currentReview = review.updated.roomReview;
-      if (currentReview !== session.roomReview) {
-        await showReview(ctx, env, review.updated, 'The details changed. Review and confirm again.\n\n' + review.text);
-        return;
-      }
-      const patches = session.roomId && session.roomAction !== 'preserve' ? 2 : 1;
-      if (!fitsSave(ctx, 0, patches)) {
-        await ctx.reply('Too little time to save safely. Nothing was written. Tap Confirm again.');
-        return;
-      }
+    const patches = session.roomId && session.roomAction !== 'preserve' ? 2 : 1;
+    if (!fitsSave(ctx, 0, patches)) {
+      await ctx.reply('Too little time to save safely. Nothing was written. Tap Confirm again.');
+      return;
     }
 
     // Only one tap per operation gets past this, even when two arrive at once.
-    if (!(await claimSave(ctx, env, opId, 'moveout', saving(env)))) return;
+    if (!(await claimSave(ctx, env, opId, 'moveout', SAVING))) return;
     // `saving` makes Cancel and typed text say "already saving" while the writes run.
     await setSession(userId, { ...session, step: 'saving' }, env.SESSION_KV);
-    await saveMoveOut(ctx, env, session, currentReview);
+    await saveMoveOut(ctx, env, session, review.updated.roomReview!);
   });
 
   bot.callbackQuery(confirmPattern('mo:cancel'), async (ctx) => {
     await ctx.answerCallbackQuery();
     const session = await getSession(ctx.from.id, env.SESSION_KV);
     if (session.step === 'saving') {
-      await ctx.editMessageText(session.flow === 'moveout' ? saving(env) : EXPIRED);
+      await ctx.editMessageText(session.flow === 'moveout' ? SAVING : EXPIRED);
       return;
     }
     if (session.flow !== 'moveout' || session.step !== 'mo_confirm' ||

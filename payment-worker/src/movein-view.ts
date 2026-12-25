@@ -12,7 +12,6 @@ import {
 import { InlineKeyboard } from 'grammy';
 import { confirmData } from './confirm';
 import { escapeTelegramMarkdown as esc, formatAUD } from './format';
-import type { Env, RentalTable } from './types';
 
 /** Everything Confirm needs, checked present. */
 export interface MoveIn {
@@ -35,10 +34,7 @@ export interface MoveIn {
   bond: number;
 }
 
-export function link(env: Env, tableId: RentalTable, recordId: string | null, label: string): string {
-  if (env.rentalStore) return recordId ? `Reference ${esc(recordId)}` : 'the saved records';
-  return env.comparison!.link(tableId, recordId, label);
-}
+export const reference = (id: string): string => `Reference ${esc(id)}`;
 
 export const isFirstOfMonth = (isoDate: string): boolean => isoDate.endsWith('-01');
 
@@ -49,16 +45,16 @@ export interface Prompt {
   keyboard?: InlineKeyboard;
 }
 
-export function existingTenantPrompt(env: Env, name: string, tenantId: string): Prompt {
+export function existingTenantPrompt(name: string, tenantId: string): Prompt {
   return {
     text:
-      `👤 A tenant named ${esc(name)} is already in the tenant list: ${link(env, 'TENANTS', tenantId, 'Open')}\n\n` +
+      `👤 A tenant named ${esc(name)} is already in the tenant list: ${reference(tenantId)}\n\n` +
       'Use that record, or create a new tenant?',
     keyboard: new InlineKeyboard().text('Use existing', 'mi:tenant:existing').text('Create new', 'mi:tenant:new'),
   };
 }
 
-export function matchingTenantPrompt(env: Env, name: string, ids: string[], page: number): Prompt | undefined {
+export function matchingTenantPrompt(name: string, ids: string[], page: number): Prompt | undefined {
   const size = 8;
   const offset = page * size;
   if (offset < 0 || offset >= ids.length) return;
@@ -66,7 +62,7 @@ export function matchingTenantPrompt(env: Env, name: string, ids: string[], page
   const links = ids.slice(offset, offset + size).map((id, index) => {
     const number = offset + index + 1;
     keyboard.text(`Use tenant ${number}`, `mi:tenant:id:${id}`).row();
-    return env.rentalStore ? `Tenant ${number} · ${esc(id)}` : link(env, 'TENANTS', id, `Open tenant ${number}`);
+    return `Tenant ${number} · ${esc(id)}`;
   });
   if (page > 0) keyboard.text('Previous', `mi:matches:${page - 1}`);
   if (offset + size < ids.length) keyboard.text('Next', `mi:matches:${page + 1}`);
@@ -140,14 +136,8 @@ export function bondPrompt(startDate: string, monthlyRent: number): Prompt {
 }
 
 /** `notice` is Markdown shown above the summary, like why the screen was shown again. */
-export function confirmPrompt(
-  env: Env,
-  moveIn: MoveIn,
-  plan: PlannedCharge[],
-  opId: string,
-  notice?: string,
-): Prompt {
-  const text = confirmText(env, moveIn, plan);
+export function confirmPrompt(moveIn: MoveIn, plan: PlannedCharge[], opId: string, notice?: string): Prompt {
+  const text = confirmText(moveIn, plan);
   return {
     text: notice ? `${notice}\n\n${text}` : text,
     keyboard: new InlineKeyboard()
@@ -156,7 +146,7 @@ export function confirmPrompt(
   };
 }
 
-function confirmText(env: Env, moveIn: MoveIn, plan: PlannedCharge[]): string {
+function confirmText(moveIn: MoveIn, plan: PlannedCharge[]): string {
   const code = esc(moveIn.roomCode);
   const name = esc(moveIn.tenantName);
   const lines = ['📋 *Confirm Move-In*', ''];
@@ -172,7 +162,7 @@ function confirmText(env: Env, moveIn: MoveIn, plan: PlannedCharge[]): string {
 
   lines.push(`🚪 *Room:* ${code}`);
   lines.push(moveIn.tenantId
-    ? `👤 *Tenant:* ${name}, existing tenant ${link(env, 'TENANTS', moveIn.tenantId, 'Open')}`
+    ? `👤 *Tenant:* ${name}, existing tenant ${reference(moveIn.tenantId)}`
     : `👤 *Tenant:* ${name}, new tenant`);
   if (moveIn.tenantNotes) lines.push(`📝 *Notes:* ${esc(moveIn.tenantNotes)}`);
   lines.push(
@@ -198,35 +188,3 @@ function confirmText(env: Env, moveIn: MoveIn, plan: PlannedCharge[]): string {
 }
 
 export const capitalize = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
-
-/**
- * The reply when a Confirm write fails. A 4xx means the failed write did not apply.
- * Anything else (5xx, timeout, unreadable response) may have applied after all.
- */
-export function failureText(input: {
-  status: string;
-  done: string[];
-  wroteSomething: boolean;
-  failed: { todo: string; check: string };
-  rest: string[];
-}): string {
-  const { status, done, wroteSomething, failed, rest } = input;
-  const notApplied = /^HTTP 4\d\d$/.test(status);
-  if (notApplied && !wroteSomething) {
-    return `❌ Move-in not saved: could not ${failed.todo} (${esc(status)}). Nothing was changed. Check Worker logs.`;
-  }
-
-  const lines = ['⚠️ *Move-in not finished*', ''];
-  if (done.length > 0) lines.push('Done:', ...done, '');
-  if (notApplied) {
-    lines.push(`❌ Could not ${failed.todo} (${esc(status)}). It was not saved.`);
-  } else {
-    lines.push(
-      `⚠️ This step may have saved: ${failed.todo} (${esc(status)}). ` +
-      `Check the ${failed.check} before you redo it.`,
-    );
-  }
-  const todo = [notApplied ? failed.todo : `${failed.todo}, if it did not save`, ...rest];
-  lines.push('', 'Still to do:', ...todo.map((item) => `• ${capitalize(item)}`));
-  return lines.join('\n');
-}

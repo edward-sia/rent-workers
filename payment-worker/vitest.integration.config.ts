@@ -23,8 +23,6 @@ export default defineWorkersProject(async () => ({
             MIGRATIONS: await readD1Migrations(fileURLToPath(new URL('../packages/database-d1/migrations/', import.meta.url))),
             TELEGRAM_BOT_TOKEN: 'test:bot:token',
             TELEGRAM_WEBHOOK_SECRET: 'a'.repeat(32),
-            AIRTABLE_TOKEN: 'test-token',
-            AIRTABLE_BASE_ID: 'appTEST',
             AUTHORIZED_USER_ID: '1234',
           },
         },

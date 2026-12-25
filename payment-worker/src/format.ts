@@ -72,22 +72,13 @@ export const melbourneYesterdayISO = (now: Date = new Date()): string =>
   addDaysISO(melbourneDateISO(now), -1);
 
 /**
- * The `HTTP 422`-style status from a database client error, for Telegram replies.
- * The full error message embeds the database response body, so it is never shown or logged.
- */
-export function httpStatusOf(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error);
-  return /\bHTTP\s+\d{3}\b/.exec(message)?.[0] ?? 'request failed';
-}
-
-/**
  * A short, body-free reason for a failed database call, for logs: the HTTP status,
  * `schema mismatch`, `timeout`, or `request failed`.
  */
 export function failureSummary(error: unknown): string {
-  const status = httpStatusOf(error);
-  if (status !== 'request failed') return status;
   const message = error instanceof Error ? error.message : String(error);
+  const status = /\bHTTP\s+\d{3}\b/.exec(message)?.[0];
+  if (status) return status;
   if (message.includes('schema mismatch')) return 'schema mismatch';
   if (/timeout|aborted/i.test(message)) return 'timeout';
   return 'request failed';

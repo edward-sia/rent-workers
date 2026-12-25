@@ -2,7 +2,7 @@
 
 Pure rules for due dates, rent charges and tenancy dates. `charge-generator` and `payment-worker` both use it.
 
-The package does no I/O. It has no Airtable client, no `fetch`, no KV, and no clock. Callers pass today's date in, so every function gives the same answer for the same input and can be tested without mocks.
+The package does no I/O. It has no database client, no `fetch`, no KV, and no clock. Callers pass today's date in, so every function gives the same answer for the same input and can be tested without mocks.
 
 ## What It Holds
 
@@ -33,7 +33,7 @@ The move-in convention identifies part-month first rent by a start after day one
 
 ## Rule For Contributors
 
-Keep due-date, charge and tenancy rules here, and keep this package free of I/O. Code that reads or writes Airtable, Telegram or KV belongs in a worker or in `@rent/airtable-client`.
+Keep due-date, charge and tenancy rules here, and keep this package free of I/O. Code that reads or writes Telegram or KV belongs in a Worker. Database code belongs in `@rent/database-d1`.
 
 ## Usage
 

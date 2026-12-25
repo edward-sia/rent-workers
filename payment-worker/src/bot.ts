@@ -6,7 +6,6 @@ import { claimSave, confirmData, confirmPattern, newOpId } from './confirm';
 import {
   escapeTelegramMarkdown,
   formatAUD,
-  httpStatusOf,
   logRentalFailure,
   isPaymentAmount,
   parsePaymentAmount,
@@ -193,18 +192,13 @@ export function createBot(env: Env, startedAt?: number, reminderTiming?: Reminde
     const store = storeFor(ctx, env);
     const selected = await store.getPaymentTenancy(tenancyId);
     const tenancyLabel = selected?.Label ?? tenancyId;
-    let tenantId: string | undefined;
-    let tenantName: string | undefined;
-    if (env.rentalStore || env.comparison?.rentChanges) {
-      const links = selected?.Tenant;
-      tenantId = links?.length === 1 ? links[0] : undefined;
-      if (tenantId && /^rec[A-Za-z0-9_-]+$/.test(tenantId)) {
-        tenantName = await store.getTenantName(tenantId);
-      }
-      if (!tenantName) {
-        await ctx.reply('Check the linked tenant before using /pay.');
-        return;
-      }
+    const links = selected?.Tenant;
+    const tenantId = links?.length === 1 ? links[0] : undefined;
+    const tenantName = tenantId && /^rec[A-Za-z0-9_-]+$/.test(tenantId)
+      ? await store.getTenantName(tenantId) : undefined;
+    if (!tenantName) {
+      await ctx.reply('Check the linked tenant before using /pay.');
+      return;
     }
 
     const allCharges = await store.listOutstanding({ purpose: 'pay', today: melbourneDateISO(), tenancyId });
@@ -366,50 +360,45 @@ export function createBot(env: Env, startedAt?: number, reminderTiming?: Reminde
     // Keep this check active even when new management actions are switched off.
     const store = storeFor(ctx, env);
     const expected = JSON.stringify([session.chargeId, session.chargeLabel, session.chargeBalance, session.tenancyId]);
-    let current = expected;
+    let current: string;
     let linkedName: string | undefined;
-    if (env.rentalStore || env.comparison?.rentChanges) {
-      try {
-        const chargeId = session.chargeId;
-        const tenancyId = session.tenancyId;
-        if (!tenancyId || !/^rec[a-zA-Z0-9_-]+$/.test(chargeId) || !/^rec[a-zA-Z0-9_-]+$/.test(tenancyId)) {
-          await ctx.editMessageText(PAY_EXPIRED);
-          return;
-        }
-        const { charge, tenancy } = await boundedRead(ctx, () => store.reviewPayment(chargeId, tenancyId));
-        current = JSON.stringify([chargeId, charge?.Label, charge?.Balance, charge?.Tenancy?.[0]]);
-        if (charge?.Tenancy?.length !== 1 || charge.Tenancy[0] !== tenancyId ||
-            charge.Status === 'Paid' || !(charge.Balance && charge.Balance > 0) ||
-            charge.Balance !== session.chargeBalance || charge.Label !== session.chargeLabel) {
-          await clearSession(userId, env.SESSION_KV);
-          await ctx.editMessageText('This bill changed. Nothing was saved. Use /pay to review the current balance.');
-          return;
-        }
-        const links = tenancy?.Tenant;
-        if (links?.length !== 1 || !/^rec[a-zA-Z0-9_-]+$/.test(links[0]!)) throw Error('Invalid tenant link');
-        linkedName = await boundedRead(ctx, () => store.getTenantName(links[0]!));
-        if (links[0] !== session.tenantId || linkedName !== session.tenantName ||
-            tenancy?.Label !== session.tenancyLabel) {
-          await clearSession(userId, env.SESSION_KV);
-          await ctx.editMessageText('The linked renter or agreement changed. Nothing was saved. Review it with /pay.');
-          return;
-        }
-        if (!linkedName || !fitsSave(ctx, 1, 0)) throw Error('Cannot verify payment');
-      } catch (error) {
-        logRentalFailure('pay', 'verify payment', error);
-        await ctx.reply('Could not verify this payment. Nothing was saved. Check the bill and try again.');
+    try {
+      const chargeId = session.chargeId;
+      const tenancyId = session.tenancyId;
+      if (!tenancyId || !/^rec[a-zA-Z0-9_-]+$/.test(chargeId) || !/^rec[a-zA-Z0-9_-]+$/.test(tenancyId)) {
+        await ctx.editMessageText(PAY_EXPIRED);
         return;
       }
+      const { charge, tenancy } = await boundedRead(ctx, () => store.reviewPayment(chargeId, tenancyId));
+      current = JSON.stringify([chargeId, charge?.Label, charge?.Balance, charge?.Tenancy?.[0]]);
+      if (charge?.Tenancy?.length !== 1 || charge.Tenancy[0] !== tenancyId ||
+          charge.Status === 'Paid' || !(charge.Balance && charge.Balance > 0) ||
+          charge.Balance !== session.chargeBalance || charge.Label !== session.chargeLabel) {
+        await clearSession(userId, env.SESSION_KV);
+        await ctx.editMessageText('This bill changed. Nothing was saved. Use /pay to review the current balance.');
+        return;
+      }
+      const links = tenancy?.Tenant;
+      if (links?.length !== 1 || !/^rec[a-zA-Z0-9_-]+$/.test(links[0]!)) throw Error('Invalid tenant link');
+      linkedName = await boundedRead(ctx, () => store.getTenantName(links[0]!));
+      if (links[0] !== session.tenantId || linkedName !== session.tenantName ||
+          tenancy?.Label !== session.tenancyLabel) {
+        await clearSession(userId, env.SESSION_KV);
+        await ctx.editMessageText('The linked renter or agreement changed. Nothing was saved. Review it with /pay.');
+        return;
+      }
+      if (!linkedName || !fitsSave(ctx, 1, 0)) throw Error('Cannot verify payment');
+    } catch (error) {
+      logRentalFailure('pay', 'verify payment', error);
+      await ctx.reply('Could not verify this payment. Nothing was saved. Check the bill and try again.');
+      return;
     }
 
     // Only one tap per operation gets past this, even when two arrive at once.
     if (!(await claimSave(ctx, env, opId, 'pay', paySaving()))) return;
     await setSession(userId, { ...session, step: 'saving' }, env.SESSION_KV);
 
-    const namePart = linkedName ?? session.tenancyLabel?.split(' ').slice(1).join(' ')
-      ?? session.tenancyLabel
-      ?? '';
-    const label = `${namePart} ${session.date} ${formatAUD(session.amount)}`;
+    const label = `${linkedName} ${session.date} ${formatAUD(session.amount)}`;
     // Use the reviewed decimal representation. Multiplication can round up at large magnitudes.
     const amountCents = Number(session.amount.toFixed(2).replace('.', ''));
     const result = await store.recordPayment({
@@ -420,20 +409,9 @@ export function createBot(env: Env, startedAt?: number, reminderTiming?: Reminde
     });
     if (result.status !== 'committed') {
       logRentalFailure('pay', 'create Payments', result.error);
-      const status = httpStatusOf(result.error);
-      if (env.rentalStore) {
-        const message = result.status === 'unknown'
-          ? `Payment status uncertain. Check the receipts before retrying. Reference ${opId}.`
-          : 'The payment could not be applied. Nothing was saved. Review the bill with /pay.';
-        await showPaymentResult(ctx, message);
-        await clearSession(userId, env.SESSION_KV);
-        return;
-      }
-      const message = result.status === 'unchanged'
-        ? `❌ Failed to save payment: ${status}. Check Worker logs.`
-        : `⚠️ Payment status uncertain (${status}). This payment may have been saved.\n\n` +
-          `${session.chargeLabel ?? session.chargeId} · ${formatAUD(session.amount)} · ${session.method} · ${session.date}\n\n` +
-          'Check the receipts. Only retry with /pay if you confirm it is missing.';
+      const message = result.status === 'unknown'
+        ? `Payment status uncertain. Check the receipts before retrying. Reference ${opId}.`
+        : 'The payment could not be applied. Nothing was saved. Review the bill with /pay.';
       await showPaymentResult(ctx, message);
       await clearSession(userId, env.SESSION_KV);
       return;
@@ -448,7 +426,7 @@ export function createBot(env: Env, startedAt?: number, reminderTiming?: Reminde
       `💰 ${escapeTelegramMarkdown(formatAUD(session.amount))} — ${escapeTelegramMarkdown(session.method)}\n` +
       `📅 ${escapeTelegramMarkdown(session.date)}\n` +
       `📊 Charge outstanding after: *${escapeTelegramMarkdown(formatAUD(remaining))}*\n\n` +
-      (env.rentalStore ? `Receipt ${result.ids[0]}` : `🔗 ${env.comparison!.link('PAYMENTS', result.ids[0]!, 'View receipt')}`),
+      `Receipt ${result.ids[0]}`,
       true,
     );
     await clearSession(userId, env.SESSION_KV);

@@ -1,7 +1,7 @@
 import type { RentalStore, Review as ReviewState, Row, Room, SaveResult, Tenancy } from '@rent/database';
 import { occupancy, type RentSnapshot } from '@rent/tenancy';
 import { canStartMoveIn } from './movein';
-import { melbourneDateISO, httpStatusOf, logRentalFailure } from './format';
+import { melbourneDateISO } from './format';
 import { money, requireInput, type PortfolioState } from './portfolio-view';
 
 export const normalized = (s: string) => s.trim().toLowerCase();
@@ -55,7 +55,7 @@ function cents(value: number | undefined): number {
   return Math.round(value * 100);
 }
 
-export function portfolioData(store: RentalStore, local = false) {
+export function portfolioData(store: RentalStore) {
   const today = melbourneDateISO(), utc = new Date().toISOString().slice(0, 10);
   const { properties, rooms, tenancies, renters, charges, changes, payments } = store.readPortfolio(today);
   async function room(s: PortfolioState) {
@@ -116,7 +116,6 @@ export function portfolioData(store: RentalStore, local = false) {
   }
   return {
     store,
-    local,
     today,
     utc,
     properties,
@@ -265,23 +264,11 @@ export async function propertyReview(data: Data, s: PortfolioState): Promise<Rev
   }
 }
 
-export async function writeReviewed(review: Review, state: ReviewState, local: boolean) {
+export async function writeReviewed(review: Review, state: ReviewState) {
   const result = await review.save(state);
-  const done = result.ids;
-  if (result.status === 'committed') return { ok: true as const, done };
-  if (local) {
-    const message = result.status === 'unknown'
-      ? `Save status uncertain. Check the rental records before retrying. Reference ${state.operationId}.`
-      : 'Nothing was saved. Open /portfolio to review the records again.';
-    return { ok: false as const, message };
-  }
-  const step = review.steps[done.length]!;
-  logRentalFailure('portfolio', step.label, result.error);
-  const message = [
-    ...done.map((id, i) => 'Saved ' + review.steps[i]!.label + ' · ' + id),
-    step.label + ' could not be verified (' + httpStatusOf(result.error) + ').',
-    ...review.steps.slice(done.length + 1).map(x => 'Not attempted · ' + x.label),
-    'Check the rental records before retrying. Earlier saves were kept. Open /portfolio to continue.',
-  ].join('\n');
+  if (result.status === 'committed') return { ok: true as const, done: result.ids };
+  const message = result.status === 'unknown'
+    ? `Save status uncertain. Check the rental records before retrying. Reference ${state.operationId}.`
+    : 'Nothing was saved. Open /portfolio to review the records again.';
   return { ok: false as const, message };
 }

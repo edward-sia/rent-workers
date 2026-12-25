@@ -1,7 +1,6 @@
 import { SELF, env, fetchMock } from 'cloudflare:test';
-import type { Env } from '../airtable';
+import type { Env } from '../../src/types';
 
-export const AIRTABLE_ORIGIN = 'https://api.airtable.com';
 export const TELEGRAM_ORIGIN = 'https://api.telegram.org';
 export const SECRET = 'a'.repeat(32);
 export const USER_ID = 1234;
