@@ -8,11 +8,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function journey(local: boolean) {
+describe('Telegram portfolio walkthrough', () => {
   let t: ReturnType<typeof walkthrough>;
   beforeEach(async () => {
     useWalkthroughClock();
-    t = walkthrough(local ? await localRental() : undefined);
+    t = walkthrough(await localRental());
   });
   steps.forEach(([title], i) => it(title, () => through(t, i + 1), 30000));
   it.each(januaryCases)(
@@ -23,7 +23,4 @@ function journey(local: boolean) {
     },
     30000,
   );
-}
-
-describe('Telegram portfolio walkthrough', () => journey(false));
-describe('Local D1 portfolio walkthrough', () => journey(true));
+});

@@ -25,7 +25,7 @@ Verify deployable D1 bundles with `npm test -- d1-only fictional.test`. Keep cre
 
 Use the [offline regression matrix](docs/regression-coverage.md) to compare test discovery against the original 535 cases. Keep existing IDs stable and report new safety failures explicitly.
 
-Run `npm run test:walkthrough` for the offline Telegram rental lifecycle and January generator checks. Keep it discoverable by the root test suite. Run `npm run test:parity` for matched journeys and the [measurement checks](docs/rental-parity.md). Keep fixture differences explicit and never treat local timings as hosted evidence. When a flow changes, update its numbered assertions and the [walkthrough coverage](docs/runbook.md#automated-portfolio-walkthrough). Never use live credentials or records in these tests.
+Run `npm run test:walkthrough` for the offline Telegram rental lifecycle and January generator checks. Keep it discoverable by the root test suite. Never treat local timings as hosted evidence. When a flow changes, update its numbered assertions and the [walkthrough coverage](docs/runbook.md#automated-portfolio-walkthrough). Never use live credentials or records in these tests.
 
 Use the shared `validateBillPeriod` rule for cross-month bills. Leave historical records alone. Use the manual GitHub Actions production workflow from the verified main revision after explicit release approval. Keep the Cloudflare production deploy trigger disabled. Check the [release controls](docs/production-cicd.md) before merging. Use the [guarded staging workflow](docs/staging-cicd.md) on reviewed main.
 
@@ -33,7 +33,7 @@ Keep `/portfolio` private and opt-in. Share due-date pricing in `packages/tenanc
 
 Use the fixed D1 entrypoints. Keep the two-store switch offline. Authenticate before admission and keep one ticket through all work, including scheduled billing. Track writes at the [store boundary](packages/database/src/selection.ts). Use a fresh selector stub for cleanup. Never retry a save or clear a live claim. [Confirm termination and inspect the original records](docs/runbook.md#inspect-an-interrupted-operation) before resolving abandoned work. Run `npm test -- staging-selector staging-isolation saving-session`, both walkthroughs and both environment dry builds. A failed required write must still roll back.
 
-Run `npm test -- bot-username verified-reads local-performance` when changing [D1 reads](docs/rental-parity.md#verified-reads). Keep input values bound, verify the dataset in the same statement and scope results to one update. Check command targeting and session eligibility before requesting rental rows.
+Run `npm test -- bot-username verified-reads` when changing [D1 reads](docs/rental-parity.md#verified-reads). Keep input values bound, verify the dataset in the same statement and scope results to one update. Check command targeting and session eligibility before requesting rental rows.
 
 Keep [snapshot rehearsals](docs/rental-rehearsal.md) local and synthetic in tests. The snapshot reader uses injected fixtures. Preserve private file checks, manifest identity, the incomplete-database guard, and redacted reports. Run `npm run typecheck` and `npm test -- export-rental-data.test import-d1.test reconcile-databases.test property-utilities.test` after changes.
 

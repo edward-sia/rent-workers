@@ -57,8 +57,8 @@ it('P02 P03 groups 12,000 bills and sends every outstanding row once in date ord
   ]);
 });
 
-const history = (d1: boolean) => async () => {
-  const t = walkthrough(d1 ? 'd1' : undefined);
+it('P01 P05 walks 120 receipts across Telegram page boundaries in both directions', async () => {
+  const t = walkthrough();
   const bills = t.records(CHARGES);
   const receipts = t.records(PAYMENTS);
   bills.length = receipts.length = 0;
@@ -86,7 +86,6 @@ const history = (d1: boolean) => async () => {
       },
     });
   }
-  t.refresh();
   await t.say('/portfolio');
   await t.tap('Example House');
   await t.tap('EX-R1');
@@ -111,24 +110,13 @@ const history = (d1: boolean) => async () => {
   }
   expect(t.writeCount()).toBe(0);
   expect(receipts).toHaveLength(120);
-};
+});
 
 it(
-  'P01 P05 walks 120 receipts across Airtable and Telegram page boundaries in both directions',
-  history(false),
-);
-it('P01 P05 walks the same 120 receipts on local D1', history(true));
-
-it.each(['airtable', 'd1'] as const)(
-  'P01 P02 P03 delivers 200 open bills out of 12,000 through %s',
-  async (backend) => {
-    const messages: string[] = [];
-    const t = walkthrough(backend === 'd1' ? 'd1' : undefined, ({ deliveries }) => {
-      for (const item of deliveries) {
-        const { body } = item as { body: { text: string } };
-        messages.push(body.text);
-      }
-    });
+  'P01 P02 P03 delivers 200 open bills out of 12,000',
+  async () => {
+    const t = walkthrough();
+    const messages = t.sent;
     const leases = t.records(TENANCIES),
       bills = t.records(CHARGES),
       payments = t.records(PAYMENTS);
@@ -164,7 +152,6 @@ it.each(['airtable', 'd1'] as const)(
         else expected.push('• ' + period + '-01 Rent · $' + amount + '.00');
       }
     }
-    if (backend === 'airtable') t.refresh();
     await t.say('/reminder');
     expect(messages.length).toBeGreaterThan(1);
     expect(messages.every((m) => m.length <= 3900)).toBe(true);

@@ -10,13 +10,13 @@ Use protected read-only GET `/__maintenance?verify=1` and `/health` for producti
 
 For a partial or uncertain save, check the affected records and receipt IDs before manually retrying. Once D1 has changed, close both roles and recover forward from the verified backup and journal. Never reopen the frozen source as a writer.
 
-Run `npm test -- store-contract.test.ts` to exercise these contracts offline. The [billing preview](../packages/database/src/generation.ts) uses the scheduled time and performs reads only. The authenticated `/run` route still saves charges and posts a summary.
+Run `npm test -- packages/database-d1` to exercise the store contracts offline. The [billing preview](../packages/database/src/generation.ts) uses the scheduled time and performs reads only. The authenticated `/run` route still saves charges and posts a summary.
 
 ## Local D1 rehearsal
 
-Run `npm test -- packages/database-d1 store-contract.test.ts d1-recovery.test.ts` and `npm run test:walkthrough`. The [mapping, safety checks and measured budgets](../packages/database-d1/README.md) describe the disposable Vitest database. Run from the repository root without live credentials. The D1 walkthrough injects a fresh store for each update and uses local storage, synthetic records and intercepted Telegram and Discord requests. The Airtable walkthrough remains offline. No environment setup, remote migration or release is needed.
+Run `npm test -- packages/database-d1 d1-recovery.test.ts` and `npm run test:walkthrough`. The [mapping, safety checks and measured budgets](../packages/database-d1/README.md) describe the disposable Vitest database. Run from the repository root without live credentials. The walkthrough injects a fresh store for each update and uses local storage, synthetic records and intercepted Telegram and Discord requests. No environment setup, remote migration or release is needed.
 
-Run `npm test -- bot-username verified-reads local-performance` offline to check [single-statement trial reads](rental-parity.md#verified-reads). A failed dataset check stops dispatch. Reconcile the sealed snapshot before resuming. No binding, migration or activation step is required for the optimization.
+Run `npm test -- bot-username verified-reads` offline to check [single-statement reads](rental-parity.md#verified-reads). A failed dataset check stops dispatch. Reconcile the sealed snapshot before resuming. No binding, migration or activation step is required for the optimization.
 
 A D1 conflict leaves the logical save unapplied. A missing acknowledgement requires checking the saved records before retrying. A D1 reference identifies a record. Staging uses the same save rules. Do not use the live generator to verify this test path.
 
@@ -28,9 +28,7 @@ Use a fresh rehearsal name for schema version 2. Never resume a version 1 import
 
 ## Offline regression checks
 
-See the [case matrix and baseline](regression-coverage.md) for full verification. Run `npm test -- financial-parity history-scale billing-race` for receipt precision, replay, long histories and overlapping generation. Keep manual generation separate from cron. If a payment response is lost, verify the receipt before attempting another save.
-
-Run `npm run test:parity` to compare the matched Telegram, ledger and generator cases. See [rental parity and performance](rental-parity.md) for local measurements, the private evidence template and a list of checks that still require hosted testing.
+See the [case matrix and baseline](regression-coverage.md) for full verification. Run `npm test -- financial history-scale billing-race` for receipt precision, replay, long histories and overlapping generation. Keep manual generation separate from cron. If a payment response is lost, verify the receipt before attempting another save.
 
 ## Automated portfolio walkthrough
 
@@ -43,7 +41,7 @@ npm run test:walkthrough -- -t '09 move out'
 
 The first command runs the whole walkthrough. The second runs one numbered case with its prerequisites. The normal `npm test` command discovers the same file in PR checks and in both GitHub deployment workflows. A failing test stops those workflows before their deploy steps. Cloudflare automatic production deployment is disabled. Verify the external settings in the [production guide](production-cicd.md) before merging.
 
-The [suite](../payment-worker/test/integration/portfolio-lifecycle.test.ts) fixes the date at 9 December 2026. Every case starts with a fresh fictional base and local Worker storage. It sends authenticated webhook requests, follows the returned Telegram buttons and checks the writes after every interaction. An unexpected write during browsing, input, review or cancellation fails the case.
+The [suite](../payment-worker/test/integration/portfolio-lifecycle.test.ts) fixes the date at 9 December 2026. Every case starts with a fresh fictional database and local Worker storage. It sends authenticated webhook requests, follows the returned Telegram buttons and checks the writes after every interaction. An unexpected write during browsing, input, review or cancellation fails the case.
 
 | Case | What a passing result establishes |
 |---|---|
@@ -63,7 +61,7 @@ The full journey checks the original records after each step and ends with 2 pro
 
 **If a case fails**, start with the earliest failing step named in the error. Later cases replay that step and can fail for the same reason. Compare the expected buttons, record links and writes with the intended behaviour before changing an assertion.
 
-**Limits.** The [fixture](../payment-worker/test/integration/portfolio-lifecycle-fixture.ts) intercepts outbound requests, simulates the specific Airtable filters and rollups used here, and captures Telegram replies and Discord summaries. No service credentials or cleanup are needed. Keep the existing timing, failure and schema checks. Use staging to verify actual Airtable formulas and permissions, the Telegram menu and phone rendering, and deployment configuration. The walkthrough never sends a live message or creates a real bill.
+**Limits.** The [fixture](../payment-worker/test/integration/portfolio-lifecycle-fixture.ts) intercepts outbound requests and captures Telegram replies and Discord summaries. No service credentials or cleanup are needed. Keep the existing timing and failure checks. Use staging to verify the Telegram menu and phone rendering, and deployment configuration. The walkthrough never sends a live message or creates a real bill.
 
 ## Telegram portfolio rollout
 

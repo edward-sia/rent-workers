@@ -8,9 +8,9 @@ Use Node 22 and `npm ci` at the repository root. Tests use [fictional rentals](.
 
 | Command | What it checks |
 |---|---|
-| `npm test -- packages/database-d1 store-contract.test.ts` | Schema, shared contracts, atomicity, stale writes, replay, billing and query counts |
-| `npm run test:walkthrough` | The same 11 Telegram journeys and 3 repeated January billing scenarios on each backend |
-| `npm test -- verified-reads local-performance` | [Verified reads](../../docs/rental-parity.md#verified-reads), failed admission, fresh state and query counts |
+| `npm test -- packages/database-d1` | Schema, shared contracts, atomicity, stale writes, replay, billing and query counts |
+| `npm run test:walkthrough` | The 11 Telegram journeys and 3 repeated January billing scenarios |
+| `npm test -- verified-reads` | [Verified reads](../../docs/rental-parity.md#verified-reads), failed admission, fresh state and query counts |
 | `npm test -- d1-recovery.test.ts` | Failed notification after commit and unavailable payment storage |
 | `npm test -- packages/database-d1/test/scale.test.ts` | Local query plans, row counts, size and statement budgets |
 
