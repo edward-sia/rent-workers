@@ -73,31 +73,30 @@ The manual portfolio checks also retain help and access restrictions, session is
 
 Three temporary fixture mutations independently broke B06 (move the former tenant's receipt to the current $900 bill), F03 (change $299.99 to $299.98) and C07 (add another January bill). The three checks passed again after removing only the mutations.
 
-## Future acceptance matrix
+## Release and migration cases
 
-These are planned failing tests for later PRs. They are excluded from the executable count. Each owner must write the failing case before implementing the corresponding feature. No selection, import or staging infrastructure exists in PR 1.
+The T cases began as checks of the switch between the two stores. They now check the live gate in [payment-worker](../payment-worker/test/integration/gate.test.ts) and [charge-generator](../charge-generator/test/integration/gate.test.ts).
 
 | ID | Owner | Fixture and required outcome |
 |---|---|---|
-| T01 | PR 5 | Initial OFF. Both Workers access Airtable only. |
-| T02 | PR 5 | ON with verified target. Both Workers access D1 only. |
-| T03 | PR 5 | OFF again. Each store keeps its own receipts. |
-| T04 | PR 5 | Invalid, missing or inaccessible configured selector blocks all data access. Test first installation separately. |
-| T05 | PR 5 | D1 unavailable during a save. Zero fallback writes. |
-| T06 | PR 5 | Switch during review. Old payment confirmation rejected. |
-| T07 | PR 5 | Hold a save in flight. Switching waits or refuses. |
-| T08 | PR 5 | Hold scheduled or manual work open. Never split one run across stores. |
-| T09 | PR 5 | Replay entry buttons, handoffs and text after A → B → A. No takeover or write. |
-| T10 | PR 5 | Redeploy either Worker. Preserve selection and block version mismatch. |
-| T11 | PR 5 | Race two switches and new requests. Only one switch wins and no operation spans stores. |
-| T12 | PR 5 | Production configuration rejects D1 and control access offline. |
+| T01 | gate | Closed until an operator opens it. Both Workers then use D1. |
+| T02, T03 | gate | Each reopening starts a new generation. A repeated update is acknowledged once. |
+| T04 | gate | A missing gate or database blocks all data access. |
+| T05 | gate | D1 unavailable. Zero writes. |
+| T06 | gate | Close and reopen during review. The old confirmation is rejected. |
+| T07 | gate | Hold a save in flight. Reopening is refused until it is finished or inspected. |
+| T08 | gate | Hold scheduled or manual work open. A second billing run is refused. |
+| T09 | gate, saving-session | Replay entry buttons, handoffs and text after a reopening. No takeover or write. |
+| T10 | gate, production-cutover | Refuse another release, version or database. |
+| T11 | gate | Race two openings. Only one wins. |
+| T12 | gate, staging-isolation | Staging and production reject each other's bindings. |
 | M01 | PR 3 | Empty, older, repeated and interrupted schemas. Only the verified version may activate. |
 | M02 | PR 4 | Omitted page, altered snapshot, source drift or wrong environment. Reject unsafe import. |
 | M03 | PR 4 | Interrupt each entity group and repeat. Match fresh state without publishing partial data. |
 | M04 | PR 4 | Swap receipts or alter a cent, timestamp, link or formula. Detect each field mismatch. |
 | M05 | PR 4, PR 7 live | Compare settled formulas including Health, blanks, bonds and overrides against independent values. |
 | M06 | PR 3 | Failed statement, stale independent review or zero-row condition leaves no dependent writes. |
-| M07 | PR 5 | Crash or lose selector reply mid-deploy. Keep admissions paused and preserve queued updates. |
+| M07 | gate | Crash or lose the gate's reply. Keep admissions paused and preserve queued updates. |
 | M08 | PR 4, PR 7 rehearsal | Restore a disposable copy and reconcile the same B-only receipt twice. One linked payment. |
 | M09 | PR 3 and PR 5 | Check A links, B references, denied controls and sanitised errors without leaking data. |
 | M10 | PR 7 | Exercise both portfolio modes and all eight commands on an authorised staging phone. Production stays unchanged. |

@@ -1,10 +1,9 @@
 import { env, fetchMock } from 'cloudflare:test';
-import { selector, type Staging } from '@rent/database/selection';
-import staging from '../staging';
-import {tagButton} from '../../src/session';
+import { fixture } from '@rent/database/fictional';
+import staging from '../../src/fictional';
+import { tagButton } from '../../src/session';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  AIRTABLE_ORIGIN,
   OP_ID,
   TELEGRAM_ORIGIN,
   USER_ID,
@@ -15,7 +14,7 @@ import {
   stubTelegram,
   testEnv,
 } from './helpers';
-import { db, insert, migrate, readSession, seedSession, snapshot, telegramUpdate } from './d1-bot';
+import { db, insert, migrate, readSession, seal, seedSession, snapshot, telegramUpdate } from './d1-bot';
 
 // Nothing may move a session out of `saving` except the save itself. A button from an earlier
 // screen that could do so would let a second Confirm write the same operation again.
@@ -144,63 +143,52 @@ describe('a session that is saving', () => {
   });
 });
 
-const airtable = { calls: 0 };
-
-beforeAll(() => {
-  // One set of interceptors for both runs. Each request fails, so a handler that gets
-  // this far can't go on to show a new screen.
-  for (const method of ['GET', 'POST', 'PATCH']) {
-    fetchMock
-      .get(AIRTABLE_ORIGIN)
-      .intercept({ path: /.*/, method })
-      .reply(() => {
-        airtable.calls += 1;
-        return { statusCode: 500, data: {} };
-      })
-      .persist();
-  }
-});
-
-beforeEach(() => {
-  airtable.calls = 0;
-});
-
-it.each(['airtable','d1'])('T09 protects all saving flows and picker entry points on %s',async backend=>{
-  const release='a'.repeat(40);
-  const config={
-    ...testEnv,RENT_SELECTOR:(env as unknown as {TEST_SELECTOR:Staging['RENT_SELECTOR']}).TEST_SELECTOR,
-    RENT_CONTROL_TOKEN:'q'.repeat(36),RENT_RELEASE:release,RENT_D1_ID:'12345678-1234-4123-8123-123456789abc', RENT_MANIFEST:'b'.repeat(64),
-    RENT_BOT_URL:'https://payment-bot-staging.demo.workers.dev',APP_VERSION:{id:'test'},
-    AIRTABLE_BASE_ID:'appzRYFa1yW5pQDEW',
-    RENT_DB:{prepare(sql:string){
-      if(!sql.includes('schema_json') || sql.includes('UNION ALL'))throw Error('unexpected query');
-      return {bind:()=>({all:async()=>({success:true,results:[{part:-1,payload:1}]})})};
-    }} as unknown as D1Database,
+it('T09 protects all saving flows and picker entry points behind the gate', async () => {
+  const config = {
+    ...testEnv,
+    RENT_SELECTOR: (env as unknown as { TEST_FICTIONAL_GATE: DurableObjectNamespace }).TEST_FICTIONAL_GATE,
+    RENT_DB: db,
+    APP_VERSION: { id: 'test' },
   };
-  const owner=selector(config);
-  await owner.command({action:'init',release,generation:0});
-  await owner.command({action:'select',release,generation:1,backend});
-  await owner.command({action:'resume',release,generation:2});
-  let seq=0;
-  const key='session:2:'+USER_ID;
-  const telegram=stubTelegram(500);
-  for(const {session} of SAVING){
-    await config.SESSION_KV.put(key,JSON.stringify(session));
-    const buttons=[...BUTTONS,'tenancy:recT1','mi:r:recR1'];
-    const updates=[...buttons.map(button=>callbackUpdate(++seq,tagButton(2,button))),...TEXTS.map(text=>{
-      const update=messageUpdate(++seq,text) as {message:{date:number}};
-      update.message.date=Math.floor(Date.now()/1000)+1;
-      return update;
-    })];
-    for(const update of updates){
-      const res=await staging.fetch(new Request(config.RENT_BOT_URL,{
-        method:'POST',headers:{'X-Telegram-Bot-Api-Secret-Token':config.TELEGRAM_WEBHOOK_SECRET},
-        body:JSON.stringify(update),
-      }),config);
+  await migrate();
+  await seedRentals();
+  await seal(fixture);
+  const before = await snapshot();
+  const queries = vi.spyOn(db, 'prepare');
+  const batch = vi.spyOn(db, 'batch');
+  let seq = 0;
+  const key = 'session:1:' + USER_ID;
+  const telegram = stubTelegram(500);
+  for (const { session } of SAVING) {
+    await config.SESSION_KV.put(key, JSON.stringify(session));
+    const updates = [
+      ...[...BUTTONS, 'tenancy:recT1', 'mi:r:recR1'].map((button) => callbackUpdate(++seq, tagButton(1, button))),
+      ...TEXTS.map((text) => {
+        const update = messageUpdate(++seq, text) as { message: { date: number } };
+        update.message.date = Math.floor(Date.now() / 1000) + 1;
+        return update;
+      }),
+    ];
+    for (const update of updates) {
+      const res = await staging.fetch(
+        new Request('https://bot.invalid', {
+          method: 'POST',
+          headers: { 'X-Telegram-Bot-Api-Secret-Token': config.TELEGRAM_WEBHOOK_SECRET },
+          body: JSON.stringify(update),
+        }),
+        config,
+      );
       expect(res.status).toBe(200);
       expect(await config.SESSION_KV.get(key)).toBe(JSON.stringify(session));
     }
   }
-  expect(airtable.calls).toBe(0);
+  expect(queries).toHaveBeenCalledTimes(seq);
+  for (const [query] of queries.mock.calls) {
+    expect(query).toContain('schema_json');
+    expect(query).not.toContain('UNION ALL');
+  }
+  expect(batch).not.toHaveBeenCalled();
+  vi.restoreAllMocks();
+  expect(await snapshot()).toEqual(before);
   expect(buttonData(telegram)).toEqual([]);
-},30000);
+}, 30000);

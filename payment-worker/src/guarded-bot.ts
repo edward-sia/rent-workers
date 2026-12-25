@@ -93,8 +93,8 @@ async function dispatch(
   reminder?: ReminderTiming,
   store = createD1Store,
 ) {
-  const { generation, backend, opened } = ticket;
-  const rentalStore = backend === 'd1' ? () => store(env.RENT_DB!, melbourneDateISO(), verified) : undefined;
+  const { generation, opened } = ticket;
+  const rentalStore = () => store(env.RENT_DB!, melbourneDateISO(), verified);
   const bot = createBot(
     { ...env, generation, rentalStore, trackStore, SESSION_KV: sessionsFor(env.SESSION_KV, generation) },
     started,
@@ -148,7 +148,6 @@ export async function guardedBot(
     async (notice) => {
       const api = createBot(env).api;
       const text = {
-        paused: 'Staging is paused. This request was not processed. Start again after maintenance.',
         restart:
           'This request could not be completed. Nothing was saved. Start again when available' +
           (update.message?.text?.startsWith('/pay') ? ' with /pay.' : '.'),

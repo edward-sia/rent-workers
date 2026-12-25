@@ -1,2 +1,3 @@
 export { default, ConfirmLock } from '../index';
-export { StagingSelector } from '../staging-selector';
+export { FictionalGate } from '../../src/fictional';
+export { ProductionGate } from '../../src/production';

@@ -75,9 +75,9 @@ One confirmation claims an operation before saving. Restart after an expired ses
 
 The bot checks its remaining budget before claiming a save. A timeout during reply delivery can occur after a commit. Inspect receipts before trying again.
 
-## Staging database switch
+## Interrupted saves
 
-Staging is fixed to the fictional D1 dataset. The old switch exists only for offline comparisons.
+The gate closes itself after an uncertain save. Staging and production each have their own gate.
 
 ### Inspect an interrupted operation
 

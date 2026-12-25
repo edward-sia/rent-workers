@@ -7,7 +7,7 @@ import { melbourneDateISO } from '../../src/format';
 import type { Env } from '../../src/types';
 import { SECRET, USER_ID, testEnv } from './helpers';
 
-export { db, migrate, sql } from '../../../packages/database-d1/test/local';
+export { db, migrate, seal, sql } from '../../../packages/database-d1/test/local';
 export * from '../../../packages/database-d1/test/rental';
 
 const SESSION_KEY = `session:${USER_ID}`;
