@@ -15,7 +15,7 @@ The [shared steps](../payment-worker/test/integration/portfolio-scenarios.ts) ch
 
 The comparator pairs generated records by table and creation order, rewrites their links consistently and matches callback nonces by first use. It preserves historical IDs, seeded times, notes and dated decisions. Generated database times can vary. Airtable links correspond to D1 record references and the baseline caption differs by provider. A deliberately swapped pair of equal receipts must fail despite identical totals.
 
-A failed room update during move-in has distinct expected results. The Airtable simulation retains the confirmed tenant, tenancy and charge and reports the partial save. D1 rolls all three back. Replaying Confirm must add nothing. Lost payment responses exercise the existing manual Airtable check and D1 operation journal. The [legacy billing race](regression-coverage.md#safety-checks-and-one-deferred-billing-defect) remains an expected failure.
+A failed room update during move-in has distinct expected results. The Airtable simulation retains the confirmed tenant, tenancy and charge and reports the partial save. D1 rolls all three back. Replaying Confirm must add nothing. Lost payment responses exercise the existing manual Airtable check and D1 operation journal. Overlapping billing runs [issue one bill on D1](regression-coverage.md#safety-checks).
 
 CI runs the entire suite once, then [checks the Vitest inventory](../scripts/check-parity-suite.ts) for missing suites, skips and unmatched financial or walkthrough names. Raw test reports stay on the runner.
 
