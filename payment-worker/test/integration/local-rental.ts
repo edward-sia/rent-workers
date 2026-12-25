@@ -1,7 +1,7 @@
 import { expect, vi } from 'vitest';
 import { createD1Store } from '@rent/database-d1';
 import { db, migrate, sql, today } from '../../../packages/database-d1/test/local';
-import { entities as mapping, names, cents } from '../../../scripts/rental-snapshot';
+import { entities as mapping, names, cents } from '../../../scripts/rental-records';
 import { order, startingRecords, CHANGES, tableIds } from '../../../packages/database/test/records';
 import { CHARGES, PAYMENTS } from './helpers';
 

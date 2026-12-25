@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { input, target, release } from './production-fixture';
 import { rehearsal } from './rental-fixtures';
-import { stageProduction } from '../live-migration';
+import { stageProduction } from '../production-database';
 import { readRecovery, saveCheckpoint } from '../recover-live';
 import { confirmBackup } from '../cutover-backup';
 import { closedConfigs } from '../production-release';

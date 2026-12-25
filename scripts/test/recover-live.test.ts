@@ -2,10 +2,10 @@ import { realpathSync, mkdtempSync, rmSync, statSync, readFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { digest } from '../rental-snapshot';
+import { digest } from '../rental-records';
 import { input } from './production-fixture';
 import { rehearsal } from './rental-fixtures';
-import { stageProduction } from '../live-migration';
+import { stageProduction } from '../production-database';
 import {
   saveCheckpoint,
   readRecovery,

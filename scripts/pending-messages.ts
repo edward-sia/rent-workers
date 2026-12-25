@@ -8,8 +8,8 @@ import {
   closeSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { check, digest } from './rental-snapshot';
-import { privateDirectory } from './export-rental-data';
+import { check, digest } from './rental-records';
+import { privateDirectory } from './private-files';
 import { checkpoint, restoreCheckpoint } from './recover-live';
 type Update = { update_id: number };
 function held(path: string, bot: string, key: Buffer, id: number) {

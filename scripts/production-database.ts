@@ -13,10 +13,9 @@ import {
   type Records,
   type Name,
   type Entry,
-} from './rental-snapshot';
-import { stagingBase } from './export-rental-data';
+} from './rental-records';
 import { calculate } from './rental-checks';
-import { loadValidated } from './import-d1';
+import { loadRecords } from './load-records';
 import { rentalSchemaVersion } from '../packages/database-d1/src/schema';
 
 type Identity = { source: string; account: string; database: string; name: string; release: string };
@@ -25,50 +24,30 @@ type Run = Identity & {
   capturedAt: string;
   day: string;
   manifest: string;
-  requestLimit: number;
   schema: number;
 };
-export type FrozenData = {
+export type RentalData = {
   source: string;
   capturedAt: string;
   entries: Entry[];
   inventory: Record<string, string[]>;
   exceptions: string[];
 };
-export type Migration = {
+export type Installation = {
   destination: Pick<Identity, 'name' | 'account' | 'database'> & { bindings: number };
   target: Identity & { publicKey: KeyObject };
-  data: FrozenData;
+  data: RentalData;
   approval: { run: Run; signature: string };
   now: Date;
 };
 
-export function limitedReads<A extends unknown[], T extends { status: number }>(
-  limit: number,
-  send: (...args: A) => Promise<T>,
-) {
-  check(Number.isSafeInteger(limit) && limit >= 0, 'budget');
-  let stopped = false;
-  return async (...args: A) => {
-    check(!stopped && limit > 0, 'read budget exhausted');
-    limit--;
-    try {
-      const result = await send(...args);
-      check(result.status === 200, 'read rejected');
-      return result;
-    } catch (error) {
-      stopped = true;
-      throw error;
-    }
-  };
-}
 const dayOf = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'Australia/Melbourne',
   year: 'numeric',
   month: '2-digit',
   day: '2-digit',
 }).format;
-function validate({ data, target, destination, approval: { run, signature }, now }: Migration) {
+function validate({ data, target, destination, approval: { run, signature }, now }: Installation) {
   const { publicKey, ...identity } = target;
   check(
     destination.bindings === 0 &&
@@ -84,7 +63,7 @@ function validate({ data, target, destination, approval: { run, signature }, now
     'approval',
   );
   check(
-    /^app[a-zA-Z0-9]+$/.test(data.source) && data.source !== stagingBase && data.source === target.source,
+    /^[a-zA-Z0-9-]+$/.test(data.source) && data.source === target.source,
     'source',
   );
   check(
@@ -97,8 +76,6 @@ function validate({ data, target, destination, approval: { run, signature }, now
   );
   check(
     /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(run.runId) &&
-      Number.isSafeInteger(run.requestLimit) &&
-      run.requestLimit >= 0 &&
       digest(run) ===
         digest({
           ...identity,
@@ -107,7 +84,6 @@ function validate({ data, target, destination, approval: { run, signature }, now
           day: dayOf(now),
           manifest: digest(data),
           schema: rentalSchemaVersion,
-          requestLimit: run.requestLimit,
         }),
     'identity',
   );
@@ -192,7 +168,7 @@ function journalTriggers() {
 }
 export async function stageProduction(
   db: D1Database,
-  input: Migration,
+  input: Installation,
   afterBatch?: (cursor: number) => void,
 ) {
   input = structuredClone(input);
@@ -213,7 +189,7 @@ export async function stageProduction(
       .bind(run.account, run.database, run.source, run.release, approval),
   );
   setup.push(...journalTriggers().map((sql) => db.prepare(sql)));
-  const result = await loadValidated(
+  const result = await loadRecords(
     db,
     { bundle, entries, expected },
     { batchSize: 25, afterBatch },

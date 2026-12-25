@@ -134,7 +134,7 @@ export function createBot(env: Env, startedAt?: number, reminderTiming?: Reminde
     const timing = reminderTiming ?? new ReminderTiming();
     let outcome: 'success' | 'error' = 'success';
     try {
-      const buckets = await fetchReminderBuckets(storeFor(ctx, env), undefined, undefined, timing);
+      const buckets = await fetchReminderBuckets(storeFor(ctx, env));
       for (const message of formatReminderMessages(buckets)) {
         await timing.send(() => ctx.reply(message, { parse_mode: 'Markdown' }));
       }

@@ -20,12 +20,6 @@ Run `npm test -- bot-username verified-reads` offline to check [single-statement
 
 A D1 conflict leaves the logical save unapplied. A missing acknowledgement requires checking the saved records before retrying. A D1 reference identifies a record. Staging uses the same save rules. Do not use the live generator to verify this test path.
 
-## Rental snapshot tools
-
-See [Rental snapshot rehearsal](rental-rehearsal.md) for the local commands, quarantine rules and Airtable-only fields. Only the synthetic tests belong in CI. Do not move staging data during a deployment check. A cleared local rehearsal does not enable a Worker or authorise a cutover.
-
-Use a fresh rehearsal name for schema version 2. Never resume a version 1 import. Verify the four utility fields by property ID and check Bond charges and payment links. The [snapshot reader](../scripts/export-rental-data.ts) excludes [13 deferred fields](rental-rehearsal.md#property-utilities-and-deferred-fields), including `Tenancies.Bond`. Keep the original Airtable base accessible. Stop on unknown fields.
-
 ## Offline regression checks
 
 See the [case matrix and baseline](regression-coverage.md) for full verification. Run `npm test -- financial history-scale billing-race` for receipt precision, replay, long histories and overlapping generation. Keep manual generation separate from cron. If a payment response is lost, verify the receipt before attempting another save.
@@ -193,23 +187,23 @@ Do not wait for the final documentation sweep unless the change is purely editor
 
 Keep live writes fenced. Follow the [closed-build checks](production-cicd.md#closed-production-builds). An interrupted claim stays visible while paused. Independently verify the invocation has ended, then use `confirm-termination` with the generation, role, claim token, invocation reference and `terminated: true`. Inspect the original records before `resolve` with generation, token and `inspected: true`. A notification error does not authorize another financial save.
 
-1. Preserve the frozen source and the independently reconciled, [approved D1 baseline](rental-rehearsal.md#production-snapshot-checks). Apply approved corrections only to a disposable source copy. Unexplained source differences stop recovery.
+1. Preserve the frozen source and the independently reconciled, [approved D1 baseline](production-cicd.md#building-a-production-database). Apply approved corrections only to a disposable source copy. Unexplained source differences stop recovery.
 2. [Read the frozen journal](../scripts/recover-live.ts) with `readRecovery`. Business mutations and ordered before/after records commit in the same batch. On a newly sealed target, a missing write context aborts the change even with `OR IGNORE`. Rebuild any earlier disposable target before testing this guard. Use `saveCheckpoint` for the snapshot and subsequent progress in a private directory outside Git. It creates a new encrypted file and refuses overwrite. Keep the 32-byte key separately and verify authenticated restoration.
 3. Use `planRecovery` with the approved baseline, normalized frozen source, current D1 snapshot and expected manifest. Require complete replay and approve the resulting digest independently. `applyRecovery` simulates the reviewed changes on a disposable array. Supply explicit destination IDs for every create, retain the returned rows and mapping ledger together, then resume from that checkpoint. A second complete pass must apply zero effects. Stop on missing links, unexpected state or unclear acknowledgements. Never replay customer messages.
 4. Do not reopen after D1 writes until independent encrypted storage, recovery of the interval after the last checkpoint, a timed full restore and the destination-specific write and verification procedure are proven. If any committed change is unaccounted for, remain closed. The offline helper has no live reverse-write transport.
 
-### Journal recovery for initial cutover
+### Journal recovery
 
 Follow the [manual release steps](production-cicd.md#manual-d1-cutover). Each operation, including a billing batch, writes its business rows and journal entries in the same D1 transaction. The initial release does not wait for a second service. Keep the verified baseline and regular encrypted checkpoints outside D1. Between checkpoints, changes depend on the D1 journal. If both D1 and its recovery history are lost, later changes may be unrecoverable.
 
-Close and drain on a discrepancy. Restore the [verified backup](rental-rehearsal.md#verified-cutover-backup) on a disposable copy and use `reconstruct(baseline, frozen.changes)` with the complete ordered journal. Compare every reconstructed row with the frozen state and inspect the first legitimate operation after each reopening. Prefer fixing forward in D1. If the journal is unavailable or incomplete, stay closed and reconcile independent receipts before proceeding. Never switch to the frozen original after writes without a separate reconciliation and decision.
+Close and drain on a discrepancy. Restore the [verified backup](production-cicd.md#verified-cutover-backup) on a disposable copy and use `reconstruct(baseline, frozen.changes)` with the complete ordered journal. Compare every reconstructed row with the frozen state and inspect the first legitimate operation after each reopening. Prefer fixing forward in D1. If the database itself is lost, [build a new one](production-cicd.md#building-a-production-database) from the reconstructed rows. If the journal is unavailable or incomplete, stay closed and reconcile independent receipts before proceeding. Never switch to the frozen original after writes without a separate reconciliation and decision.
 
 ### Independent recovery archive
 
 Only the separate archive-backed D1 builds use this path. Each business write reserves the next position in a separate encrypted log. D1 returns the ordered changes in the same batch as the write. Both the operation and its changes must be recorded independently before the Worker reports success. The receiver allows one outstanding reservation. Contention or loss of confirmation can pause both Workers. Never retry a financial write automatically.
 
 1. Before a separately approved installation, choose a durable host and backup location outside the D1 account. Keep one receiver per archive. Use a private directory outside Git, restricted to its owner. Generate a dedicated random 32-byte AES key as 64 lowercase hex characters in `ARCHIVE_KEY` and an independent bearer secret of at least 32 characters in `ARCHIVE_TOKEN`. Escrow the key separately from the receiver. Use a fixed HTTPS `ARCHIVE_URL` ending in `/append`.
-2. With the pair closed, call [`initializeArchive`](../scripts/recovery-archive.ts) offline with a new file, the sealed `readRecovery` snapshot, the matching release configuration and the verified importer's baseline row digest. Supply the approved account, database, release and manifest. Rehearse `restoreArchive` against the original before opening. A changed endpoint, release or key requires a separately reconciled archive transition.
+2. With the pair closed, call [`initializeArchive`](../scripts/recovery-archive.ts) offline with a new file, the sealed `readRecovery` snapshot, the matching release configuration and the builder's baseline row digest. Supply the approved account, database, release and manifest. Rehearse `restoreArchive` against the original before opening. A changed endpoint, release or key requires a separately reconciled archive transition.
 3. Transfer only the encrypted file to the receiver, with owner-only permissions. On Node 22.13+ with project dependencies installed, run `node --import tsx scripts/recovery-archive.ts "$ARCHIVE_FILE"` with only the bearer secret and optional `PORT`. The listener binds to loopback on port 8080 by default. Expose only POST `/append` behind authenticated TLS. Disable request logging, protect the host and test its offline backups. Each request has a 4.5-second Worker timeout. Rehearse with representative loads and real network latency before approval.
 4. On failure, close and drain the pair. Verify the original invocation ended. Preserve the receiver file and an independent record of its latest committed sequence. On a restricted offline copy, `restoreArchive` decrypts and verifies the history and reconstructs business rows for `planRecovery`. Match the latest sequence and check for outstanding claims before relying on it. Keep full D1 backups and control records separately. The archive alone cannot detect an entire file replaced with an older valid copy.
 5. A pending reservation blocks restoration and reopening. If D1 is unavailable, stay closed. Once available, freeze it, take a fresh `readRecovery` snapshot, and inspect the operation and row count from `reviewPending`. Compare the affected records, receipts and bills. Only after independent approval, call `resolvePending` offline with that same frozen snapshot and the reviewed digest. It repairs only the archive. Repeat recovery and verify the frozen D1 state before restoring the inspected copy to the stopped receiver. Resolve the Worker claim separately.
@@ -230,4 +224,13 @@ These are separate operator changes. Merging the cleanup does not remove hosted 
 1. Remove D1 privileges from the shared analytics token while keeping its unrelated analytics scopes. Verify access is denied without inspecting records. Keep Worker bindings and the deployment credential intact.
 2. After confirming both active staging versions, remove `AIRTABLE_TOKEN` and `RENT_CHANGES_TABLE_ID` from both staging Workers and `PROPERTIES_TABLE_ID` from the staging bot. Check the resulting versions, both health responses, zero staging cron triggers and the retained webhook queue. Keep Telegram, Discord, run and operator secrets. Check repository and environment secret inventories separately for unused provider entries.
 3. Check the first genuine receipts and the first scheduled billing cycle against balances, the forecast and journal. Keep production, the fictional staging database, independent backups and required recovery keys. Confirm ownership, active bindings and retention requirements before separately approving deletion of any inactive review, candidate or temporary copy.
-4. Retain the frozen original base, attachments and 13 deferred fields. Keep the offline financial regression fixtures. Retire private working files only after restoring the retained backup and accounting for subsequent journal entries.
+4. Retain the frozen original Airtable base until the 13 fields below are exported. They were never copied to D1. Retire private working files only after restoring the retained backup and accounting for subsequent journal entries.
+
+| Table | Fields only in Airtable |
+|---|---|
+| Properties | Council, Max Residents, Status |
+| Tenants | Phone, Emergency Contact, Languages, ID_Documents |
+| Rooms | Notes |
+| Tenancies | Bond, Notes |
+| Charges | Notes |
+| Payments | Receipt, Incoming_Transactions |

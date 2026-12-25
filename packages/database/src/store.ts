@@ -1,5 +1,5 @@
 import type {
-  Arrival, BillingSnapshot, Charge, Departure, Portfolio, Property, PropertyEdit, ReadHooks,
+  Arrival, BillingSnapshot, Charge, Departure, Portfolio, Property, PropertyEdit,
   Receipt, RentBill, RentDecision, Room, RoomEdit, Row, SaveResult, Tenancy,
 } from './types';
 
@@ -9,8 +9,8 @@ export interface RentalStore {
   readRooms(): Promise<{ rooms: Row<Room>[]; agreements: Row<Tenancy>[]; properties: Row<Property>[] }>;
   findTenants(name: string): Promise<string[]>;
   listMoveOutCharges(endDate: string, tenancyId: string): Promise<Row<Charge>[]>;
-  reminderLabels(hooks: ReadHooks): Promise<Row<Tenancy>[]>;
-  listOutstanding(query: { purpose: 'pay' | 'reminder'; tenancyId?: string; today: string }, hooks?: ReadHooks): Promise<Row<Charge>[]>;
+  reminderLabels(): Promise<Row<Tenancy>[]>;
+  listOutstanding(query: { purpose: 'pay' | 'reminder'; tenancyId?: string; today: string }): Promise<Row<Charge>[]>;
   listPaymentTenancies(today: string): Promise<Row<Tenancy>[]>;
   getPaymentTenancy(id: string): Promise<Tenancy | undefined>;
   getTenantName(id: string): Promise<string | undefined>;

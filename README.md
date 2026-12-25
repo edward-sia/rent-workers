@@ -32,7 +32,7 @@ Wait for a reply before trying again. A slow reminder logs database and Telegram
 
 ## Working on the repo
 
-The [offline rehearsal](docs/rental-rehearsal.md) tests resumable imports and compares each record using fictional data. D1 keeps Gas, Electricity, Internet and Water as optional text. The [13 deferred fields](docs/rental-rehearsal.md#property-utilities-and-deferred-fields) stay in the original Airtable base.
+D1 keeps Gas, Electricity, Internet and Water as optional text. [13 fields](docs/runbook.md#retiring-legacy-access-and-copies) were never copied and exist only in the original Airtable base.
 
 Use Node.js 22. From the repo root, run `npm ci` to install dependencies. Run `npm run typecheck`, `npm run lint`, `npm test`, and `npm run build` to check your changes.
 
@@ -53,6 +53,6 @@ Merging to `main` deploys staging. Production requires a separate approval and t
 
 - Deployment and troubleshooting: [Staging](./docs/staging-cicd.md) · [Production](./docs/production-cicd.md) · [Runbook](./docs/runbook.md)
 
-### Production migration safeguards
+### Production safeguards
 
-Production uses the D1 journal. [Offline preparation](docs/rental-rehearsal.md#production-snapshot-checks) tests a separate, closed pair of Workers and [recovery of committed changes](docs/runbook.md#production-recovery-rehearsal) with fictional data. It checks that untracked writes fail and that the journal reconstructs the expected records. The [manual D1 cutover](docs/production-cicd.md#manual-d1-cutover) uses a verified encrypted backup and D1’s transaction journal. It opens the bot first and requires a separate billing approval. The [external archive](docs/runbook.md#independent-recovery-archive) remains available in a separate build. Run `npm test -- live-migration.test production-cutover.test cutover-release.test recover-live.test independent-recovery pending-messages` for the offline restore and queue checks. Follow the [retirement checklist](docs/runbook.md#retiring-legacy-access-and-copies) before removing credentials or copies. Keep the source archive for deferred fields. Recover forward on D1 after any new write.
+Production uses the D1 journal. Offline tests check the [database builder](docs/production-cicd.md#building-a-production-database), a separate, closed pair of Workers and [recovery of committed changes](docs/runbook.md#production-recovery-rehearsal) with fictional data. It checks that untracked writes fail and that the journal reconstructs the expected records. The [manual D1 cutover](docs/production-cicd.md#manual-d1-cutover) uses a verified encrypted backup and D1’s transaction journal. It opens the bot first and requires a separate billing approval. The [external archive](docs/runbook.md#independent-recovery-archive) remains available in a separate build. Run `npm test -- production-database.test production-cutover.test cutover-release.test recover-live.test independent-recovery pending-messages` for the offline restore and queue checks. Follow the [retirement checklist](docs/runbook.md#retiring-legacy-access-and-copies) before removing credentials or copies. Keep the source archive for deferred fields. Recover forward on D1 after any new write.

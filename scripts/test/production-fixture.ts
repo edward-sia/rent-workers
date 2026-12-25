@@ -1,6 +1,5 @@
-import { capture, stagingBase } from '../export-rental-data';
-import { names, digest, normalize } from '../rental-snapshot';
-import { source, stamp } from './rental-fixtures';
+import { names, digest, normalize } from '../rental-records';
+import { day, rentals, stamp } from './rental-fixtures';
 import { generateKeyPairSync, sign } from 'node:crypto';
 
 export const release = 'a'.repeat(40);
@@ -15,11 +14,11 @@ export function approval<T extends object>(run: T) {
   return { run, signature: sign(null, Buffer.from(digest(run)), privateKey).toString('base64') };
 }
 export async function input() {
-  const sourceData = await capture(stagingBase, source().read, stamp);
-  const entries = normalize(sourceData.records, sourceData.day);
-  const inventory = Object.fromEntries(names.map((n) => [n, sourceData.records[n].map((r) => r.id)]));
+  const records = rentals();
+  const entries = normalize(records, day);
+  const inventory = Object.fromEntries(names.map((n) => [n, records[n].map((r) => r.id)]));
   const data = {
-    source: 'appExampleFrozen',
+    source: 'example-records',
     capturedAt: stamp.toISOString(),
     entries,
     inventory,
@@ -28,12 +27,11 @@ export async function input() {
   const run = {
     ...target,
     runId: 'de226616-1234-4123-8123-123456789abc',
-    day: sourceData.day,
+    day,
     capturedAt: data.capturedAt,
     schema: 2,
     source: data.source,
     manifest: digest(data),
-    requestLimit: 10,
   };
   return {
     data,

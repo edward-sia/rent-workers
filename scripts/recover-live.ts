@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { privateDirectory } from './export-rental-data';
+import { privateDirectory } from './private-files';
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import type { D1Database } from '@cloudflare/workers-types';
 import {
@@ -12,9 +12,8 @@ import {
   type DataRow,
   type Entry,
   type Name,
-} from './rental-snapshot';
-import { targetState, validTarget } from './local-rehearsal';
-import { compareTrials, type TrialID } from './reconcile-databases';
+} from './rental-records';
+import { compareTrials, targetState, validTarget, type TrialID } from './verify-records';
 
 type Change = {
   sequence: number;

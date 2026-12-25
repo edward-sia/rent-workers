@@ -91,12 +91,12 @@ The T cases began as checks of the switch between the two stores. They now check
 | T11 | gate | Race two openings. Only one wins. |
 | T12 | gate, staging-isolation | Staging and production reject each other's bindings. |
 | M01 | PR 3 | Empty, older, repeated and interrupted schemas. Only the verified version may activate. |
-| M02 | PR 4 | Omitted page, altered snapshot, source drift or wrong environment. Reject unsafe import. |
-| M03 | PR 4 | Interrupt each entity group and repeat. Match fresh state without publishing partial data. |
-| M04 | PR 4 | Swap receipts or alter a cent, timestamp, link or formula. Detect each field mismatch. |
-| M05 | PR 4, PR 7 live | Compare settled formulas including Health, blanks, bonds and overrides against independent values. |
+| M02 | load-records, production-database | Duplicate IDs, broken links, fractional cents, an occupied database or the wrong destination. Refuse to load. |
+| M03 | load-records | Interrupt each entity group and repeat. Match fresh state without publishing partial data. |
+| M04 | verify-records | Swap receipts or alter a cent, timestamp, link or note. Detect each field mismatch. |
+| M05 | verify-records | Total paid, partial, overdue, credit and bond bills in exact cents. |
 | M06 | PR 3 | Failed statement, stale independent review or zero-row condition leaves no dependent writes. |
 | M07 | gate | Crash or lose the gate's reply. Keep admissions paused and preserve queued updates. |
-| M08 | PR 4, PR 7 rehearsal | Restore a disposable copy and reconcile the same B-only receipt twice. One linked payment. |
+| M08 | production-database, recover-live | Rebuild a lost database from its backup and journal. Every row matches. |
 | M09 | PR 3 and PR 5 | Check A links, B references, denied controls and sanitised errors without leaking data. |
 | M10 | PR 7 | Exercise both portfolio modes and all eight commands on an authorised staging phone. Production stays unchanged. |

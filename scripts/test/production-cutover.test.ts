@@ -11,8 +11,8 @@ import { initializeArchive, archiveRequest, restoreArchive } from '../recovery-a
 import { saveCheckpoint, readRecovery } from '../recover-live';
 import { productionDriver, runCutover } from '../cutover';
 import { confirmBackup } from '../cutover-backup';
-import { stageProduction } from '../live-migration';
-import { digest } from '../rental-snapshot';
+import { stageProduction } from '../production-database';
+import { digest } from '../rental-records';
 import { guardRelease, closedConfigs } from '../production-release';
 import type { D1Database } from '@cloudflare/workers-types';
 

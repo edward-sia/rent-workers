@@ -6,9 +6,8 @@ import type { D1Database } from '@cloudflare/workers-types';
 import { Miniflare, Response as Reply } from 'miniflare';
 import { expect, it } from 'vitest';
 import { fixtureConfig } from '../deploy-fictional';
-import { capture, stagingBase } from '../export-rental-data';
-import { importSnapshot } from '../import-d1';
-import { source, stamp } from './rental-fixtures';
+import { loadRecords } from '../load-records';
+import { checked } from './rental-fixtures';
 
 const manifest = '30e8949d48d29bcf9f99ff3e3e5b5fea16a0f505a627cf5808cd472fb9ee2432';
 const read = (path: string) => readFileSync(path, 'utf8');
@@ -79,7 +78,7 @@ it('both staging bundles reject a different dataset and serve only verified D1, 
       ],
     });
     const db = (await mf.getD1Database('RENT_DB', owner)) as unknown as D1Database;
-    await importSnapshot(db, await capture(stagingBase, source().read, stamp), { now: stamp });
+    await loadRecords(db, await checked());
     const bot = await mf.getWorker(owner),
       billing = await mf.getWorker(peer);
     const health = 'https://fixture.test/health';

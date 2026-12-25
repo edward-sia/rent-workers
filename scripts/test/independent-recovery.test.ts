@@ -13,7 +13,7 @@ import {
   serveArchive,
 } from '../recovery-archive';
 import { readRecovery, planRecovery } from '../recover-live';
-import { stageProduction } from '../live-migration';
+import { stageProduction } from '../production-database';
 import { input, archiveConfig } from './production-fixture';
 import { rehearsal } from './rental-fixtures';
 

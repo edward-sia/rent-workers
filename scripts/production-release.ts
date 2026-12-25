@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { z } from 'zod';
-import { check } from './rental-snapshot';
+import { check } from './rental-records';
 
 type WorkerStatus = { name: string; version: string; closed: boolean; active: number };
 export const names = ['payment-bot', 'charge-generator'] as const;

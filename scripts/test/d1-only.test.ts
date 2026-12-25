@@ -8,7 +8,8 @@ import { target } from './production-fixture';
 
 const read = (path: string) => readFileSync(path, 'utf8');
 it('has no provider deployment, scheduled polling or fallback configuration', () => {
-  expect(read('scripts/export-rental-data.ts')).not.toMatch(/STAGING_RENT_READ_TOKEN|api\.airtable\.com/);
+  for (const file of readdirSync('scripts').filter((name) => name.endsWith('.ts')))
+    expect(read('scripts/' + file)).not.toMatch(/STAGING_RENT_READ_TOKEN|api\.airtable\.com/);
   for (const file of ['deploy-production', 'schema-check'])
     expect(existsSync('.github/workflows/' + file + '.yml')).toBe(false);
   for (const file of ['payment-worker/wrangler.toml', 'charge-generator/wrangler.jsonc', 'package.json']) {

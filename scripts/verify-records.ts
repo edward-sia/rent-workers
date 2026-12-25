@@ -7,11 +7,47 @@ import {
   type ReminderCharge,
 } from '../payment-worker/src/outstanding';
 import type { D1Database } from '@cloudflare/workers-types';
-import { calculate, preflight, type ValidatedSnapshot } from './rental-checks';
-import { check, columnNames, digest, entities, names } from './rental-snapshot';
-import type { DataRow, Entry, Name, Value } from './rental-snapshot';
-import { mainScript, readSnapshot, reportFailure, type Snapshot } from './export-rental-data';
-import { targetState, validTarget, withRehearsal } from './local-rehearsal';
+import { rentalSchemaVersion } from '../packages/database-d1/src/schema';
+import { calculate, type CheckedRecords } from './rental-checks';
+import { check, columnNames, digest, entities, names } from './rental-records';
+import type { DataRow, Entry, Name, Value } from './rental-records';
+
+export const installedSchema = `(SELECT json_group_array(sql) FROM
+  (SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*'
+    AND name NOT GLOB '_cf_*' ORDER BY type,name))`;
+
+type TargetState = {
+  manifest: string;
+  cursor: number;
+  sealed: number;
+  schema_version: number;
+  version: number;
+  revision: number;
+  intact: number;
+  extra: number;
+};
+
+export async function targetState(db: D1Database) {
+  return db
+    .prepare(
+      `SELECT manifest,cursor,sealed,schema_version,version,revision,
+    schema_json=${installedSchema} AS intact,
+    (SELECT count(*) FROM operations)+(SELECT count(*) FROM write_guard) AS extra
+    FROM rehearsal CROSS JOIN rental_meta WHERE rehearsal.singleton=1 AND rental_meta.singleton=1`,
+    )
+    .first<TargetState>();
+}
+
+export function validTarget(state: TargetState, recovery = false) {
+  const loading = state.sealed === 0 && state.version === 0;
+  const ready = state.sealed === 1 && state.version === rentalSchemaVersion;
+  return (
+    state.intact === 1 &&
+    state.schema_version === rentalSchemaVersion &&
+    (loading || ready) &&
+    (recovery || state.extra === 0)
+  );
+}
 
 export type TrialID = { table: Name; source: string; target: string };
 const byId = (entries: Entry[]) => new Map(entries.map((e) => [e.row.id, e]));
@@ -71,43 +107,10 @@ export function compareTrials(original: Entry[], left: Entry[], right: Entry[], 
   return { verified: digest(canonical(left)) === digest(canonical(mapped)), paired: pairs.length };
 }
 
-export async function recoverReceipt(
-  db: D1Database,
-  source: Snapshot,
-  copy: Entry[],
-  id: string,
-  now = new Date(),
-) {
-  const { entries } = await preflight(source, now);
-  check(!entries.some((x) => x.row.id === id), 'existing receipt');
-  const row = await db
-    .prepare(`SELECT ${columnNames('Payments').join(',')} FROM payments WHERE id=?`)
-    .bind(id)
-    .first<DataRow>();
-  check(row && entries.some((x) => x.name === 'Charges' && x.row.id === row.charge_id), 'recovery link');
-  const stable = copy.filter((x) => x.row.id !== id);
-  check(digest(stable) === digest(entries), 'changed original');
-  const recovered: Entry = { name: 'Payments', row };
-  const previous = copy.filter((x) => x.row.id === id);
-  check(
-    previous.length === 0 || (previous.length === 1 && digest(previous[0]) === digest(recovered)),
-    'conflicting receipt',
-  );
-  const next = [...stable, recovered];
-  const expected = await calculate(next, source.day, source.capturedAt);
-  const result = await compareRows(db, { bundle: source, entries: next, expected }, 'recovery');
-  check(result.verified, 'recovery mismatch');
-  return next;
-}
-
-export async function reconcile(db: D1Database, bundle: Snapshot, now = new Date()) {
-  return compareRows(db, await preflight(bundle, now), 'sealed');
-}
-
 export async function compareRows(
   db: D1Database,
-  { bundle, entries, expected }: ValidatedSnapshot,
-  mode: 'sealed' | 'loading' | 'recovery',
+  { bundle, entries, expected }: CheckedRecords,
+  mode: 'sealed' | 'loading',
 ) {
   async function all<T>(sql: string, ...args: Value[]) {
     const { results } = await db.prepare(sql).bind(...args).all<T>();
@@ -118,10 +121,10 @@ export async function compareRows(
   const differences: Record<string, number> = {};
   if (
     !before ||
-    !validTarget(before, mode === 'recovery') ||
+    !validTarget(before) ||
     before.sealed !== completed ||
     before.manifest !== bundle.checksum ||
-    before.cursor !== entries.length - (mode === 'recovery' ? 1 : 0)
+    before.cursor !== entries.length
   )
     differences.destination = 1;
   function mismatch(category: string) {
@@ -141,7 +144,7 @@ export async function compareRows(
       }
       wanted.delete(row.id);
       if (name === 'Charges') {
-        if (row.paid_cents !== expected.derived.get(row.id)!['Amount Paid']) mismatch('paid total');
+        if (row.paid_cents !== expected.paid.get(row.id)) mismatch('paid total');
         delete row.paid_cents;
       }
       for (const key of columns) if (row[key] !== source.row[key]) mismatch(name + '.' + key);
@@ -157,14 +160,8 @@ export async function compareRows(
       ON c.tenancy_id=t.id GROUP BY t.id`,
     );
     for (const lease of leaseTotals) {
-      const f = expected.derived.get(lease.id);
-      if (
-        !f ||
-        f['Total Billed'] !== lease.billed ||
-        f['Total Paid'] !== lease.paid ||
-        f.Balance !== lease.billed - lease.paid
-      )
-        mismatch('lease totals');
+      const total = expected.leases.get(lease.id);
+      if (total?.billed !== lease.billed || total.paid !== lease.paid) mismatch('lease totals');
     }
     const reminders = await all(
       `SELECT id,tenancy_id AS lease,due_date AS due,
@@ -215,8 +212,6 @@ export async function compareRows(
     if (digest({ now: groups(buckets.payNow), soon: groups(buckets.dueSoon) }) !== digest(expected.groups))
       mismatch('reminder order');
     const result = await calculate(actual, bundle.day, bundle.capturedAt);
-    for (const [id, fields] of expected.derived)
-      if (!result.derived.has(id) || digest(result.derived.get(id)) !== digest(fields)) mismatch('derived');
     for (const key of ['reminders', 'summary', 'preview'] as const)
       if (digest(result[key]) !== digest(expected[key])) mismatch(key);
   } catch {
@@ -225,13 +220,3 @@ export async function compareRows(
   if (digest(before) !== digest(await targetState(db))) mismatch('concurrent modification');
   return { verified: Object.keys(differences).length === 0, records: actual.length, differences };
 }
-
-async function main() {
-  const [file, dir, name, ...extra] = process.argv.slice(2);
-  check(file && dir && name && !extra.length, 'usage');
-  const validated = await preflight(readSnapshot(file));
-  const result = await withRehearsal(dir, name, false, (db) => compareRows(db, validated, 'sealed'));
-  console.log(JSON.stringify(result));
-  if (!result.verified) process.exitCode = 1;
-}
-if (mainScript(import.meta.url)) main().catch(reportFailure);
