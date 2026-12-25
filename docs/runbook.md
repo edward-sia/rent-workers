@@ -4,7 +4,7 @@ Operational notes for the productionized Workers.
 
 ## Rental data access
 
-Both Workers use [D1](../packages/database-d1/README.md). Production uses the recovery journal. [Staging](staging-cicd.md) uses persistent fictional records. Keep the archived source, deferred data and verified backup private.
+Both Workers use [D1](../packages/database-d1/README.md). Production uses the recovery journal. [Staging](staging-cicd.md) uses persistent fictional records. Keep the original Airtable base and the verified backup private.
 
 Use protected read-only GET `/__maintenance?verify=1` and `/health` for production. Check the installed pair, D1 identity, generation, billing state, queue, totals and journal progression against the last verified checkpoint. Use existing receipts and independent payment evidence for individual transactions. Record any missing evidence as pending. Never give the monitor database credentials or trigger a billing run as a probe.
 
@@ -87,7 +87,7 @@ Stop at the failed step. Check active versions and bindings for both Workers. Th
 
 ## charge-generator did not run on the 15th
 
-Production is scheduled at 00:00 UTC on the 15th to generate next month's rent. Check invocation logs, billing admission, period, issued bills and Discord delivery separately. Check the protected preview and journal against the expected tenancies, due dates, rent changes and amounts. Confirm one rent bill per eligible tenancy. Preserve bonds and existing bills.
+Production is scheduled at 00:00 UTC on the 15th to generate next month's rent. Check invocation logs, billing admission, period, issued bills and Discord delivery separately. The gate refuses the generator if its version changed after billing was enabled, for example after a [secret rotation](production-cicd.md#manual-d1-cutover). Check the protected preview and journal against the expected tenancies, due dates, rent changes and amounts. Confirm one rent bill per eligible tenancy. Preserve bonds and existing bills.
 
 Do not overlap a manual run with cron. A missing summary does not establish a missing run. Reconcile first and obtain approval before any manual write. Staging has no cron.
 
@@ -222,7 +222,7 @@ Use a separate private directory, encryption key and verified bot identity for e
 These are separate operator changes. Merging the cleanup does not remove hosted credentials or databases.
 
 1. Remove D1 privileges from the shared analytics token while keeping its unrelated analytics scopes. Verify access is denied without inspecting records. Keep Worker bindings and the deployment credential intact.
-2. After confirming both active staging versions, remove `AIRTABLE_TOKEN` and `RENT_CHANGES_TABLE_ID` from both staging Workers and `PROPERTIES_TABLE_ID` from the staging bot. Check the resulting versions, both health responses, zero staging cron triggers and the retained webhook queue. Keep Telegram, Discord, run and operator secrets. Check repository and environment secret inventories separately for unused provider entries.
+2. Revoke every Airtable API token. Nothing in this repository or its Workers uses one. Remove GitHub environment secrets and variables that no workflow reads. Keep Telegram, Discord, run and operator secrets.
 3. Check the first genuine receipts and the first scheduled billing cycle against balances, the forecast and journal. Keep production, the fictional staging database, independent backups and required recovery keys. Confirm ownership, active bindings and retention requirements before separately approving deletion of any inactive review, candidate or temporary copy.
 4. Retain the frozen original Airtable base until the 13 fields below are exported. They were never copied to D1. Retire private working files only after restoring the retained backup and accounting for subsequent journal entries.
 

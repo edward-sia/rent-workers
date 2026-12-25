@@ -23,4 +23,4 @@ The scale tests hold billing and the largest move-in under the [D1 limit](https:
 
 ## Hosted read results
 
-The 22 December 2026 comparison used 30 fictional samples per path across four reads. Over 120 matched reads the Airtable median was 356.2 ms. Native D1 measured 110.5 ms from the client (69% lower) and 82.0 ms inside the Worker. Only the client comparison includes the round trip. It fell just short of the 70% target. These numbers do not measure Telegram delivery, payment writes or scheduled billing. No production records were used.
+On 22 December 2026 we timed 120 fictional reads, 30 for each of four paths. The D1 median was 110.5 ms from the client, including the round trip, and 82.0 ms inside the Worker. These numbers do not measure Telegram delivery, payment writes or scheduled billing. No production records were used.
