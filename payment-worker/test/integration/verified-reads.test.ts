@@ -1,41 +1,34 @@
 import { env } from 'cloudflare:test';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createD1Store, initialReads } from '@rent/database-d1';
-import { selector, verifyDataset, type Staging } from '@rent/database/selection';
-import { db, migrate, sql, today } from '../../../packages/database-d1/test/local';
+import { fictional, fixture } from '@rent/database/fictional';
+import { verifyDataset } from '@rent/database/selection';
+import { db, migrate, seal, sql, today } from '../../../packages/database-d1/test/local';
 import { seed } from '../../../packages/database-d1/test/seed';
 import { tagButton } from '../../src/session';
-import staging from '../staging';
+import staging from '../../src/fictional';
 import { callbackUpdate, messageUpdate, SECRET, testEnv, USER_ID } from './helpers';
 
-const release = 'a'.repeat(40);
 const config = {
   ...testEnv,
-  PORTFOLIO_ENABLED: 'true',
   TELEGRAM_BOT_USERNAME: 'ChwqueudciBot',
-  RENT_BOT_URL: 'https://bot.invalid',
-  AIRTABLE_BASE_ID: 'appzRYFa1yW5pQDEW',
-  RENT_SELECTOR: (env as unknown as { TEST_SELECTOR: Staging['RENT_SELECTOR'] }).TEST_SELECTOR,
+  RENT_SELECTOR: (env as unknown as { TEST_FICTIONAL_GATE: DurableObjectNamespace }).TEST_FICTIONAL_GATE,
   RENT_DB: db,
-  RENT_RELEASE: release,
-  RENT_D1_ID: '12345678-1234-4123-8123-123456789abc',
-  RENT_MANIFEST: 'b'.repeat(64),
-  RENT_CONTROL_TOKEN: 'c'.repeat(40),
   APP_VERSION: { id: 'test' },
 };
-const sessionKey = 'session:2:' + USER_ID;
+const sessionKey = 'session:1:' + USER_ID;
 const replies: string[] = [];
-const owner = selector(config);
+const owner = fictional(config);
 
 async function send(text: string, id = 1, chat = 'private') {
-  const update = text.startsWith('/') ? messageUpdate(id, text) : callbackUpdate(id, tagButton(2, text));
+  const update = text.startsWith('/') ? messageUpdate(id, text) : callbackUpdate(id, tagButton(1, text));
   if ('message' in update) {
     const message = update.message as { date: number; chat: { type: string } };
     message.date = Math.floor(Date.now() / 1000) + 1;
     message.chat.type = chat;
   }
   return staging.fetch(
-    new Request(config.RENT_BOT_URL, {
+    new Request('https://bot.invalid', {
       method: 'POST',
       headers: { 'X-Telegram-Bot-Api-Secret-Token': SECRET },
       body: JSON.stringify(update),
@@ -47,18 +40,7 @@ async function send(text: string, id = 1, chat = 'private') {
 beforeEach(async () => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(today + 'T01:00:00Z') });
   await migrate();
-  await sql(
-    'CREATE TABLE rehearsal(singleton INTEGER,manifest TEXT,sealed INTEGER,schema_version INTEGER,schema_json TEXT)',
-  ).run();
-  await sql(
-    `INSERT INTO rehearsal SELECT 1,?,1,2,json_group_array(sql) FROM
-    (SELECT sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*'
-      AND name NOT GLOB '_cf_*' ORDER BY type,name)`,
-    config.RENT_MANIFEST,
-  ).run();
-  await owner.command({ action: 'init', generation: 0, release });
-  await owner.command({ action: 'select', generation: 1, release, backend: 'd1' });
-  await owner.command({ action: 'resume', generation: 2, release });
+  await seal(fixture);
   replies.length = 0;
   vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
     if (new URL(url).hostname !== 'api.telegram.org') throw Error('Unexpected provider');
@@ -150,7 +132,7 @@ it('does not load portfolio rows in a group', async () => {
 it('uses the verified row once for its exact charge and rejects a stale save', async () => {
   await seed();
   const chargeId = 'recBill1M12';
-  const snapshot = await verifyDataset(config, initialReads.charge(chargeId));
+  const snapshot = await verifyDataset({ RENT_DB: db, RENT_MANIFEST: fixture }, initialReads.charge(chargeId));
   const store = createD1Store(db, today, snapshot);
   expect((await store.getCharge('recBill2M12'))?.Tenancy).toEqual(['recLease2']);
   await sql('UPDATE charges SET amount_cents=50000 WHERE id=?', chargeId).run();

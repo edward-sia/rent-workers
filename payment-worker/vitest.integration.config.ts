@@ -14,7 +14,11 @@ export default defineWorkersProject(async () => ({
           compatibilityFlags: ['nodejs_compat'],
           d1Databases: ['LOCAL_RENT'],
           kvNamespaces: ['SESSION_KV'],
-          durableObjects: { CONFIRM_LOCK: 'ConfirmLock', TEST_SELECTOR: { className: 'StagingSelector', useSQLite: true } },
+          durableObjects: {
+            CONFIRM_LOCK: 'ConfirmLock',
+            TEST_FICTIONAL_GATE: { className: 'FictionalGate', useSQLite: true },
+            TEST_PRODUCTION_GATE: { className: 'ProductionGate', useSQLite: true },
+          },
           bindings: {
             MIGRATIONS: await readD1Migrations(fileURLToPath(new URL('../packages/database-d1/migrations/', import.meta.url))),
             TELEGRAM_BOT_TOKEN: 'test:bot:token',

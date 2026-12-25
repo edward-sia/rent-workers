@@ -1,17 +1,12 @@
 import type { RentalStore } from './store';
 import type { SaveResult } from './types';
 
-export type Backend = 'airtable' | 'd1';
+export type Backend = 'd1';
 export type Role = 'bot' | 'billing';
-export type Notice = 'paused' | 'restart' | 'inspect';
+export type Notice = 'restart' | 'inspect';
 export type Operation = 'payment' | 'move-in' | 'move-out' | 'property' | 'room' | 'rent change' | 'billing';
 export type TrackStore = (store: RentalStore) => RentalStore;
-export type Control = { generation: number; release: string } & (
-  | { action: 'init' | 'pause' | 'resume' | 'complete' }
-  | { action: 'select'; backend: string }
-  | { action: 'reserve'; replace?: string }
-  | { action: 'recover-airtable'; deployment: string; inspected: true }
-);
+export type Control = { action: 'pause' | 'resume'; generation: number; release: string };
 export type Command = (
   | Control
   | { action: 'status' }
@@ -23,7 +18,6 @@ export type Command = (
       update?: number;
       token?: string;
       reference?: string;
-      notifyWhenPaused?: boolean;
     }
   | { action: 'writing'; token: string; operation: Operation }
   | { action: 'finish'; token: string; uncertain?: boolean; notice?: Notice }
@@ -54,7 +48,6 @@ export type RouteState = {
   billingEnabled?: boolean;
   release: string;
   opened: number;
-  deployment?: string;
   dataset?: string;
   history: {
     at: number;
@@ -75,46 +68,6 @@ export type Status = RouteState & {
   notice?: Notice;
   token?: string;
 };
-export interface Staging {
-  AIRTABLE_BASE_ID: string;
-  RENT_SELECTOR: DurableObjectNamespace;
-  RENT_DB: D1Database;
-  RENT_CONTROL_TOKEN: string;
-  RENT_RELEASE: string;
-  RENT_MANIFEST: string;
-  RENT_D1_ID: string;
-  APP_VERSION: { id: string };
-}
-
-export const controlPath = '/__rental';
-export function selector(env: Staging) {
-  if (
-    env.AIRTABLE_BASE_ID !== 'appzRYFa1yW5pQDEW' ||
-    !env.RENT_DB ||
-    !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(env.RENT_D1_ID) ||
-    env.RENT_D1_ID === '00000000-0000-0000-0000-000000000000' ||
-    !env.APP_VERSION?.id ||
-    !/^[a-f0-9]{40}$/.test(env.RENT_RELEASE) ||
-    !/^[a-f0-9]{64}$/.test(env.RENT_MANIFEST) ||
-    !env.RENT_CONTROL_TOKEN ||
-    env.RENT_CONTROL_TOKEN.length < 32
-  )
-    throw Error('Invalid staging configuration');
-  const id = env.RENT_SELECTOR.idFromName('staging-rent');
-  return {
-    release: env.RENT_RELEASE,
-    verify: (reads?: DatasetRead[]) => verifyDataset(env, reads),
-    async command(input: Command) {
-      const owner = env.RENT_SELECTOR.get(id) as unknown as {
-        command(input: Command): Promise<Status | null>;
-      };
-      const result = await owner.command({ ...input, dataset: env.RENT_D1_ID + ':' + env.RENT_MANIFEST });
-      if (!result) throw Error('Admission or control denied');
-      return result;
-    },
-  };
-}
-
 export type DatasetRead = { sql: string; columns: string; argument?: string };
 type ReadPlan = { queries: DatasetRead[]; onComplete?: (success: boolean) => void };
 export type VerifiedReads = {
@@ -129,7 +82,7 @@ const verifiedRevision = `SELECT m.revision FROM rental_meta m CROSS JOIN rehear
       WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' ORDER BY type,name))`;
 
 export async function verifyDataset(
-  env: Pick<Staging, 'RENT_DB' | 'RENT_MANIFEST'>,
+  env: { RENT_DB: D1Database; RENT_MANIFEST: string },
   reads: DatasetRead[] = [],
   production?: { account: string; database: string; release: string; backup?: string },
 ): Promise<VerifiedReads> {
@@ -200,12 +153,9 @@ function monitoredStore(
 export type Admission = {
   command(input: Command): Promise<Status>;
   release: string;
-  fixed?: Backend;
+  fixed: Backend;
   verify(reads?: DatasetRead[]): Promise<VerifiedReads>;
 };
-export function admission<T>(env: Staging | Admission, ...args: AdmissionArgs<T>) {
-  return withAdmission('command' in env ? env : selector(env), ...args);
-}
 
 type AdmissionArgs<T> = [
   role: Role,
@@ -214,6 +164,7 @@ type AdmissionArgs<T> = [
   notify?: (notice: Notice) => Promise<void>,
   reads?: (ticket: Status) => Promise<ReadPlan>,
 ];
+
 export async function withAdmission<T>(
   owner: Admission,
   ...[role, run, update, notify, reads]: AdmissionArgs<T>
@@ -230,7 +181,6 @@ export async function withAdmission<T>(
       update,
       token: requestId,
       reference,
-      notifyWhenPaused: !!notify,
     });
   } catch (error) {
     await owner.command({ action: 'finish', token: requestId, notice: 'restart' }).catch(() => undefined);
@@ -242,15 +192,14 @@ export async function withAdmission<T>(
     return;
   }
   if (ticket.duplicate) return;
-  const { token, backend } = ticket;
+  const { token } = ticket;
   if (
-    !token ||
-    !['airtable', 'd1'].includes(backend) ||
+    token !== requestId ||
+    ticket.backend !== owner.fixed ||
     !Number.isSafeInteger(ticket.generation) ||
     ticket.generation < 1 ||
     ticket.paused ||
-    ticket.release !== owner.release ||
-    (owner.fixed && (backend !== owner.fixed || token !== requestId))
+    ticket.release !== owner.release
   )
     throw Error('Invalid admission');
 
@@ -264,9 +213,7 @@ export async function withAdmission<T>(
       try {
         const result = await save();
         const outcomes: SaveResult[] = Array.isArray(result) ? result : [result];
-        uncertain ||= outcomes.some(
-          (item) => item.status === 'unknown' || (item.status === 'partial' && item.uncertain),
-        );
+        uncertain ||= outcomes.some((item) => item.status === 'unknown');
         return result;
       } catch (error) {
         uncertain = true;
@@ -274,14 +221,12 @@ export async function withAdmission<T>(
       }
     });
   try {
+    const plan = await reads?.(ticket);
     let verified: VerifiedReads | undefined;
-    if (backend === 'd1') {
-      const plan = await reads?.(ticket);
-      try {
-        verified = await owner.verify(plan?.queries);
-      } finally {
-        plan?.onComplete?.(verified !== undefined);
-      }
+    try {
+      verified = await owner.verify(plan?.queries);
+    } finally {
+      plan?.onComplete?.(verified !== undefined);
     }
     return await run(ticket, track, verified);
   } catch (error) {
@@ -293,7 +238,7 @@ export async function withAdmission<T>(
   }
 }
 
-export function authorised(request: Request, env: Pick<Staging, 'RENT_CONTROL_TOKEN'>) {
+export function authorised(request: Request, env: { RENT_CONTROL_TOKEN: string }) {
   const secret = env.RENT_CONTROL_TOKEN;
   const supplied = request.headers.get('Authorization') ?? '';
   if (!secret || secret.length < 32 || supplied.length !== secret.length + 7) return false;
@@ -301,21 +246,6 @@ export function authorised(request: Request, env: Pick<Staging, 'RENT_CONTROL_TO
   let diff = 0;
   for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ supplied.charCodeAt(i);
   return diff === 0;
-}
-
-export async function identity(env: Staging, backend: string) {
-  const state = await selector(env).command({ action: 'status' });
-  if (backend === 'd1') await verifyDataset(env);
-  return {
-    version: env.APP_VERSION.id,
-    release: env.RENT_RELEASE,
-    manifest: env.RENT_MANIFEST,
-    database: env.RENT_D1_ID,
-    selector: env.RENT_SELECTOR.idFromName('staging-rent').toString(),
-    generation: state.generation,
-    backend: state.backend,
-    paused: state.paused,
-  };
 }
 
 export const unavailable = () => new Response('Service unavailable', { status: 503 });

@@ -21,7 +21,7 @@ Route rental operations through `RentalStore` and `@rent/database-d1`. Preserve 
 - Update README and `docs/runbook.md` alongside behavior/config changes.
 - Verify with `npm run typecheck`, `npm run lint`, `npm run test`, `npm run build`, `npm run build:staging`, and `npm run build:production` when the change touches deployment config.
 
-Verify deployable D1 bundles with `npm test -- d1-only fictional.test`. Keep credentials, provider URLs and historical switching out of deployed Workers.
+Verify deployable D1 bundles with `npm test -- d1-only fictional.test`. Keep credentials and provider URLs out of deployed Workers.
 
 Use the [offline regression matrix](docs/regression-coverage.md) to compare test discovery against the original 535 cases. Keep existing IDs stable and report new safety failures explicitly.
 
@@ -31,7 +31,7 @@ Use the shared `validateBillPeriod` rule for cross-month bills. Leave historical
 
 Keep `/portfolio` private and opt-in. Share due-date pricing in `packages/tenancy` between Telegram reviews and generation. Preserve Monthly Rent as the baseline and keep compatible readers active when management is disabled. See [rollout and recovery](docs/runbook.md#telegram-portfolio-rollout).
 
-Use the fixed D1 entrypoints. Keep the two-store switch offline. Authenticate before admission and keep one ticket through all work, including scheduled billing. Track writes at the [store boundary](packages/database/src/selection.ts). Use a fresh selector stub for cleanup. Never retry a save or clear a live claim. [Confirm termination and inspect the original records](docs/runbook.md#inspect-an-interrupted-operation) before resolving abandoned work. Run `npm test -- staging-selector staging-isolation saving-session`, both walkthroughs and both environment dry builds. A failed required write must still roll back.
+Use the fixed D1 entrypoints. Authenticate before admission and keep one ticket through all work, including scheduled billing. Track writes at the [store boundary](packages/database/src/selection.ts). Use a fresh gate stub for cleanup. Never retry a save or clear a live claim. [Confirm termination and inspect the original records](docs/runbook.md#inspect-an-interrupted-operation) before resolving abandoned work. Run `npm test -- integration/gate staging-isolation saving-session`, both walkthroughs and both environment dry builds. A failed required write must still roll back.
 
 Run `npm test -- bot-username verified-reads` when changing [D1 reads](docs/rental-parity.md#verified-reads). Keep input values bound, verify the dataset in the same statement and scope results to one update. Check command targeting and session eligibility before requesting rental rows.
 

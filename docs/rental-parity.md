@@ -15,7 +15,7 @@ The bot reads the revision and requested rows in one SQL statement. Each result 
 
 Run `npm test -- verified-reads`. The bot tests cover the reminder, payment tenant picker, charge tap and private portfolio home. Commands addressed to this bot use the same query as plain commands. An unfinished portfolio edit blocks the payment picker, and an active payment picker blocks opening the portfolio. Both rejections verify the dataset without fetching rental rows or changing the session.
 
-Each of those reads must take one D1 query. Selector, session and message operations are separate. The tests establish no hosted latency claim.
+Each of those reads must take one D1 query. Gate, session and message operations are separate. The tests establish no hosted latency claim.
 
 ## Capacity
 

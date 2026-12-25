@@ -170,7 +170,6 @@ export function paymentWorker(backend: ProductionMode) {
     async fetch(request: Request, env: Config) {
       const started = Date.now();
       const path = new URL(request.url).pathname;
-      if (path === '/__rental') return new Response(null, { status: 404 });
       try {
         const owner = production(env, backend);
         if (path === maintenance) return await control(request, env, owner);

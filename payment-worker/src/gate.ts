@@ -1,4 +1,4 @@
-import type { Command, Control, Notice, Operation, Role, RouteState, Status } from '@rent/database/selection';
+import type { Command, Notice, Operation, Role, RouteState, Status } from '@rent/database/selection';
 
 import type { FixedRelease } from '@rent/database/production-admission';
 const roles = ['bot', 'billing'] as const;
@@ -29,7 +29,7 @@ const empty = (backend: State['backend']): State => ({
 });
 
 function status(state: State): Status {
-  const { generation, backend, release, dataset, deployment, opened, paused, history, claims } = state;
+  const { generation, backend, release, dataset, opened, paused, history, claims } = state;
   const pending: Status['pending'] = [];
   for (const role of roles) {
     const claim = claims[role];
@@ -48,7 +48,6 @@ function status(state: State): Status {
     backend,
     release,
     dataset,
-    deployment,
     opened,
     paused,
     history,
@@ -59,16 +58,11 @@ function status(state: State): Status {
   };
 }
 
-type Switch = {
-  backend: State['backend'];
-  changeRoute(state: State, input: Control & { dataset?: string }): void;
-};
 export function coordinate(
   storage: DurableObjectStorage,
   input: Command,
-  policy: FixedRelease | Switch,
+  policy: FixedRelease,
 ): Status {
-  const fixed = 'version' in policy ? policy : undefined;
   const sql = storage.sql;
   return storage.transactionSync((): Status => {
     sql.exec('CREATE TABLE IF NOT EXISTS selection(id INTEGER PRIMARY KEY, state TEXT NOT NULL)');
@@ -81,14 +75,13 @@ export function coordinate(
     if (action === 'status') return status(state);
     const previous = state.backend;
     if (
-      fixed &&
       action === 'begin' &&
       (state.paused ||
-        (fixed.journal && input.role === 'billing' && !state.billingEnabled) ||
-        state.backend !== fixed.backend ||
+        (policy.journal && input.role === 'billing' && !state.billingEnabled) ||
+        state.backend !== policy.backend ||
         state.release !== input.release ||
         state.dataset !== input.dataset ||
-        state.versions?.[input.role] !== fixed.version)
+        state.versions?.[input.role] !== policy.version)
     )
       throw Error('Closed release');
     if (action === 'notified') {
@@ -96,7 +89,7 @@ export function coordinate(
       return status(state);
     }
     if (action === 'begin') {
-      const { role, update, token, release } = input;
+      const { role, update, token } = input;
       if (role === 'bot') {
         if (update === undefined || !Number.isSafeInteger(update) || update < 0)
           throw Error('Invalid update');
@@ -106,19 +99,7 @@ export function coordinate(
             ? { ...status(state), notice: seen.notice }
             : { ...status(state), duplicate: true };
         if (state.claims.bot?.update === update) throw Error('Still running');
-        if (state.paused && input.notifyWhenPaused) {
-          sql.exec("INSERT INTO updates VALUES(?,'paused')", update);
-          return { ...status(state), notice: 'paused' };
-        }
       }
-      if (
-        !state.generation ||
-        state.paused ||
-        state.release !== release ||
-        state.dataset !== input.dataset ||
-        (role !== 'bot' && role !== 'billing')
-      )
-        throw Error('Closed');
       if (state.claims[role]) throw Error('Busy');
       const ticket = token ?? crypto.randomUUID();
       state.claims[role] = {
@@ -179,20 +160,19 @@ export function coordinate(
     } else {
       if (input.action === 'enable-billing') {
         if (
-          !fixed?.journal ||
+          !policy.journal ||
           state.paused ||
           state.billingEnabled ||
           state.generation !== input.generation ||
           state.release !== input.release ||
           state.dataset !== input.dataset ||
           Object.keys(state.claims).length ||
-          !fixed.versions ||
-          !roles.every((role) => state.versions?.[role] === fixed.versions?.[role])
+          !policy.versions ||
+          !roles.every((role) => state.versions?.[role] === policy.versions?.[role])
         )
           throw Error('Billing blocked');
         state.billingEnabled = true;
-      } else if ('changeRoute' in policy) policy.changeRoute(state, input);
-      else if (input.action === 'pause' && input.generation === state.generation) {
+      } else if (input.action === 'pause' && input.generation === state.generation) {
         if (state.paused && !Object.keys(state.claims).length) state.generation++;
         state.paused = true;
         state.billingEnabled = false;
@@ -200,7 +180,7 @@ export function coordinate(
         input.action === 'resume' &&
         input.dataset &&
         input.release &&
-        fixed?.versions &&
+        policy.versions &&
         state.paused &&
         input.generation === state.generation &&
         !Object.keys(state.claims).length
@@ -208,16 +188,16 @@ export function coordinate(
         state.generation++;
         state.dataset = input.dataset;
         state.release = input.release;
-        state.versions = fixed.versions;
-        state.billingEnabled = !fixed.journal;
-        state.backend = fixed.backend;
+        state.versions = policy.versions;
+        state.billingEnabled = !policy.journal;
+        state.backend = policy.backend;
         state.opened = Math.floor(Date.now() / 1000);
         state.paused = false;
       } else throw Error('Release blocked');
     }
     state.history.push({
       at: Date.now(),
-      operator: fixed ? 'production-operator' : 'staging-operator',
+      operator: 'production-operator',
       action: input.action,
       from: previous,
       to: state.backend,
