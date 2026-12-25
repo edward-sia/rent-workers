@@ -1,8 +1,6 @@
-import { addDaysISO, calendarTime, resolveSchedule, type RentChange } from '@rent/tenancy';
+import { addDaysISO, resolveSchedule, type RentChange } from '@rent/tenancy';
 import { previewGeneration, type BillingSnapshot } from '@rent/database';
-import { cents, check, digest, entities, names } from './rental-snapshot';
-import type { DataRow, Entry, Name } from './rental-snapshot';
-import { validateSnapshot, type Snapshot } from './export-rental-data';
+import { check, type DataRow, type Entry, type Name } from './rental-records';
 
 function group<T>(rows: T[], key: keyof T) {
   const result = new Map<string, T[]>();
@@ -74,20 +72,7 @@ export async function calculate(entries: Entry[], day: string, capturedAt: strin
     leases = rows('Tenancies');
   const byCharge = group(payments, 'charge_id'),
     byLease = group(charges, 'tenancy_id');
-  const derived = new Map<string, Record<string, unknown>>();
-  for (const { name, row } of entries) {
-    const fields: Record<string, unknown> = {};
-    for (const key of entities[name].derived) if (names.includes(key as Name)) fields[key] = [];
-    derived.set(row.id, fields);
-  }
-  for (const { name, row } of entries) {
-    for (const [column, kind] of Object.values(entities[name].fields)) {
-      if (!names.includes(kind as Name) || !row[column]) continue;
-      const links = derived.get(String(row[column]))?.[name];
-      check(Array.isArray(links), 'link');
-      links.push(row.id);
-    }
-  }
+  const paidByBill = new Map<string, number>();
   const reminders: { id: string; lease: string; due: string; cents: number; section: string }[] = [];
   const horizon = addDaysISO(day, 14);
   const totals = new Map<string, number>();
@@ -96,15 +81,7 @@ export async function calculate(entries: Entry[], day: string, capturedAt: strin
     const paid = sum(receipts, 'amount_cents');
     const balance = Number(bill.amount_cents) - paid;
     const due = String(bill.due_date);
-    const status = balance <= 0 ? 'Paid' : due < day ? 'Overdue' : paid > 0 ? 'Partial' : 'Due';
-    const overdue = status === 'Overdue' ? (calendarTime(day) - calendarTime(due)) / 86400000 : 0;
-    Object.assign(derived.get(bill.id)!, {
-      'Amount Paid': paid,
-      Balance: balance,
-      Status: status,
-      'Days Overdue': overdue,
-      Health: status === 'Paid' ? '🟢' : status === 'Overdue' ? '🔴' : '🟡',
-    });
+    paidByBill.set(bill.id, paid);
     if (balance > 0 && due <= horizon) {
       const lease = String(bill.tenancy_id),
         section = due < day ? 'now' : 'soon';
@@ -113,21 +90,12 @@ export async function calculate(entries: Entry[], day: string, capturedAt: strin
       totals.set(key, (totals.get(key) ?? 0) + balance);
     }
   }
+  const leaseTotals = new Map<string, { billed: number; paid: number }>();
   for (const lease of leases) {
     const bills = byLease(lease.id);
-    const billed = sum(bills, 'amount_cents');
-    const paid = bills.reduce((total, b) => total + Number(derived.get(b.id)!['Amount Paid']), 0);
+    const paid = bills.reduce((total, b) => total + paidByBill.get(b.id)!, 0);
     check(Number.isSafeInteger(paid), 'money');
-    const balance = billed - paid;
-    const overdue = bills.reduce((max, b) => Math.max(max, Number(derived.get(b.id)!['Days Overdue'])), 0);
-    Object.assign(derived.get(lease.id)!, {
-      'Total Billed': billed,
-      'Total Paid': paid,
-      Balance: balance,
-      'Days Overdue': overdue,
-      Status: lease.end_date && lease.end_date < day ? 'Ended' : balance > 0 ? 'In Arrears' : 'Current',
-      Health: balance <= 0 ? '🟢' : balance < Number(lease.monthly_cents) ? '🟡' : '🔴',
-    });
+    leaseTotals.set(lease.id, { billed: sum(bills, 'amount_cents'), paid });
   }
   const snapshot = schedule(entries, day);
   const changesByLease = group(snapshot.changes, 'tenancyId');
@@ -180,7 +148,8 @@ export async function calculate(entries: Entry[], day: string, capturedAt: strin
   }
   const preview = await previewGeneration({ readGeneration: async () => snapshot }, new Date(capturedAt));
   return {
-    derived,
+    paid: paidByBill,
+    leases: leaseTotals,
     occupancy,
     groups: { now: reminderGroups('now'), soon: reminderGroups('soon') },
     reminders: reminders.sort(
@@ -195,35 +164,8 @@ export async function calculate(entries: Entry[], day: string, capturedAt: strin
   };
 }
 
-export type ValidatedSnapshot = {
-  bundle: Pick<Snapshot, 'checksum' | 'capturedAt' | 'day'>;
+export type CheckedRecords = {
+  bundle: { checksum: string; capturedAt: string; day: string };
   entries: Entry[];
   expected: Awaited<ReturnType<typeof calculate>>;
 };
-
-export async function preflight(bundle: Snapshot, now = new Date()) {
-  const entries = validateSnapshot(bundle, now);
-  const expected = await calculate(entries, bundle.day, bundle.capturedAt);
-  check(!expected.preview.pending.some((x) => 'conflict' in x), 'billing conflict');
-  for (const name of names) {
-    for (const { id, fields } of bundle.records[name]) {
-      const derived = expected.derived.get(id)!;
-      for (const [key, want] of Object.entries(derived)) {
-        const raw = fields[key];
-        if (raw === undefined) {
-          if (Array.isArray(want) && want.length === 0) continue;
-          if (want === 0 && ['Total Billed', 'Total Paid', 'Amount Paid', 'Days Overdue'].includes(key))
-            continue;
-          throw Error('formula');
-        }
-        const got = Array.isArray(raw)
-          ? [...raw].sort()
-          : ['Total Billed', 'Total Paid', 'Amount Paid', 'Balance'].includes(key)
-            ? cents(raw)
-            : raw;
-        check(digest(got) === digest(Array.isArray(want) ? [...want].sort() : want), 'formula');
-      }
-    }
-  }
-  return { bundle, entries, expected };
-}

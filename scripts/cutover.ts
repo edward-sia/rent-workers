@@ -3,8 +3,8 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { mainScript } from './export-rental-data';
-import { check } from './rental-snapshot';
+import { mainScript } from './private-files';
+import { check } from './rental-records';
 import { closedConfigs, fenceConfigs, journalSpec, names, guardRelease } from './production-release';
 
 const sha = z.string().regex(/^[a-f0-9]{40}$/);

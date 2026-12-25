@@ -3,12 +3,9 @@ import type { D1Database } from '@cloudflare/workers-types';
 import { readD1Migrations } from '@cloudflare/vitest-pool-workers/config';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { check, columnNames, entities, type Entry } from './rental-snapshot';
-import { preflight, type ValidatedSnapshot } from './rental-checks';
-import { compareRows } from './reconcile-databases';
-import { mainScript, readSnapshot, reportFailure, type Snapshot } from './export-rental-data';
-import { installedSchema, targetState, validTarget, withRehearsal } from './local-rehearsal';
-export { localTarget } from './local-rehearsal';
+import { check, columnNames, entities, type Entry } from './rental-records';
+import type { CheckedRecords } from './rental-checks';
+import { compareRows, installedSchema, targetState, validTarget } from './verify-records';
 
 const migrations = join(dirname(fileURLToPath(import.meta.url)), '../packages/database-d1/migrations');
 type Installation = {
@@ -60,16 +57,12 @@ function insert(db: D1Database, { name, row }: Entry) {
     .bind(...columns.map((key) => row[key]));
 }
 
-type ImportOptions = { now?: Date; batchSize?: number; afterBatch?: (position: number) => void };
+type LoadOptions = { batchSize?: number; afterBatch?: (position: number) => void };
 
-export async function importSnapshot(db: D1Database, bundle: Snapshot, options: ImportOptions = {}) {
-  return loadValidated(db, await preflight(bundle, options.now), options);
-}
-
-export async function loadValidated(
+export async function loadRecords(
   db: D1Database,
-  validated: ValidatedSnapshot,
-  options: ImportOptions = {},
+  validated: CheckedRecords,
+  options: LoadOptions = {},
   installation?: Installation,
 ) {
   const { bundle, entries } = validated;
@@ -108,16 +101,3 @@ export async function loadValidated(
   }
   return { ...result, inserted: entries.length - state.cursor };
 }
-
-async function main() {
-  const [mode, file, dir, name, ...extra] = process.argv.slice(2);
-  check(file && !extra.length, 'usage');
-  const validated = await preflight(readSnapshot(file));
-  if (mode === '--validate' && !dir && !name) {
-    console.log(JSON.stringify({ valid: true, records: validated.entries.length }));
-    return;
-  }
-  check(mode === '--local' && dir && name, 'local target required');
-  console.log(JSON.stringify(await withRehearsal(dir, name, true, (db) => loadValidated(db, validated))));
-}
-if (mainScript(import.meta.url)) main().catch(reportFailure);

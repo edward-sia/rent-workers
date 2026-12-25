@@ -16,7 +16,6 @@ type Kind = 'text' | 'utility' | 'date' | 'cents' | 'day' | 'period' | Name;
 type Entity = {
   table: string;
   fields: Record<string, [string, Kind]>;
-  derived: string[];
   required: string[];
 };
 export const entities: Record<Name, Entity> = {
@@ -31,13 +30,11 @@ export const entities: Record<Name, Entity> = {
       Water: ['water', 'utility'],
     },
     required: ['Name', 'Rental Mode'],
-    derived: ['Rooms'],
   },
   Tenants: {
     table: 'tenants',
     fields: { Name: ['name', 'text'], Notes: ['notes', 'text'] },
     required: ['Name'],
-    derived: ['Tenancies'],
   },
   Rooms: {
     table: 'rooms',
@@ -48,7 +45,6 @@ export const entities: Record<Name, Entity> = {
       Status: ['status', 'text'],
     },
     required: ['Code', 'Property'],
-    derived: ['Tenancies'],
   },
   Tenancies: {
     table: 'tenancies',
@@ -63,16 +59,6 @@ export const entities: Record<Name, Entity> = {
       Frequency: ['frequency', 'text'],
     },
     required: ['Label', 'Room', 'Tenant', 'Start Date', 'Monthly Rent'],
-    derived: [
-      'Charges',
-      'Rent Changes',
-      'Total Billed',
-      'Total Paid',
-      'Balance',
-      'Days Overdue',
-      'Status',
-      'Health',
-    ],
   },
   Charges: {
     table: 'charges',
@@ -85,7 +71,6 @@ export const entities: Record<Name, Entity> = {
       Amount: ['amount_cents', 'cents'],
     },
     required: ['Label', 'Tenancy', 'Type', 'Amount', 'Due Date'],
-    derived: ['Payments', 'Rent Changes', 'Amount Paid', 'Balance', 'Days Overdue', 'Status', 'Health'],
   },
   Payments: {
     table: 'payments',
@@ -98,7 +83,6 @@ export const entities: Record<Name, Entity> = {
       Notes: ['notes', 'text'],
     },
     required: ['Label', 'Charge', 'Amount'],
-    derived: [],
   },
   'Rent Changes': {
     table: 'rent_changes',
@@ -112,7 +96,6 @@ export const entities: Record<Name, Entity> = {
       Reason: ['reason', 'text'],
     },
     required: ['Tenancy', 'Type', 'Effective Date', 'Previous Amount', 'New Amount'],
-    derived: [],
   },
 };
 
@@ -131,14 +114,6 @@ export const recordSchema = z
   })
   .strict();
 export type SourceRecord = z.infer<typeof recordSchema>;
-export const metadata = z
-  .object({
-    id: z.string().regex(/^tbl[a-zA-Z0-9]+$/),
-    name: z.string(),
-    fields: z.array(z.object({ name: z.string(), type: z.string() }).passthrough()),
-  })
-  .passthrough();
-export type Schema = z.infer<typeof metadata>[];
 export type Records = Record<Name, SourceRecord[]>;
 export function digest(data: unknown): string {
   const text = JSON.stringify(data, (_key, x) =>

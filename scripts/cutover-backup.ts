@@ -2,10 +2,10 @@ import { createHash } from 'node:crypto';
 import { dirname } from 'node:path';
 import { lstatSync, readFileSync } from 'node:fs';
 import type { D1Database } from '@cloudflare/workers-types';
-import { privateDirectory } from './export-rental-data';
-import type { stageProduction } from './live-migration';
+import { privateDirectory } from './private-files';
+import type { stageProduction } from './production-database';
 import { readRecovery, restoreCheckpoint } from './recover-live';
-import { digest, check } from './rental-snapshot';
+import { digest, check } from './rental-records';
 
 export async function confirmBackup(
   db: D1Database,

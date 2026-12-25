@@ -7,8 +7,8 @@ import type { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { archiveScope, type ArchiveConfig } from '@rent/database-d1';
 import { checkpoint, reconstruct, restoreCheckpoint, type Recovery } from './recover-live';
-import { mainScript, privateDirectory } from './export-rental-data';
-import { check, digest } from './rental-snapshot';
+import { mainScript, privateDirectory } from './private-files';
+import { check, digest } from './rental-records';
 
 const message = z
   .object({

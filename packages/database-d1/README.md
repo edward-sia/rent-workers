@@ -30,7 +30,7 @@ The Workers test pool applies [versioned migrations](https://developers.cloudfla
 
 Store monetary values as integer AUD cents. Keep date-only business values separate from UTC creation time. The caller supplies the Melbourne business date. New IDs are short alphanumeric `rec` references. Existing IDs are text keys. Reverse links are queried from children. Payment inserts maintain a verified paid total on each charge so the outstanding index can skip paid history. Compute balance as amount less receipts and sum each bill once for a tenancy. Local status uses paid, overdue, partial and due in that precedence. Overpayments retain a negative balance. The exact live credit policy remains unverified.
 
-See [field coverage and live import prerequisites](../../docs/rental-rehearsal.md#property-utilities-and-deferred-fields) before using any real data.
+See [building a production database](../../docs/production-cicd.md#building-a-production-database) before using any real data.
 
 ## Save and recovery semantics
 

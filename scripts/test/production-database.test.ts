@@ -1,26 +1,14 @@
-import { expect, it, vi } from 'vitest';
+import { previewGeneration } from '@rent/database';
+import { journalStore } from '@rent/database-d1';
+import { expect, it } from 'vitest';
 import { input, approval } from './production-fixture';
 import { rehearsal } from './rental-fixtures';
-import { stageProduction, limitedReads } from '../live-migration';
-import { digest } from '../rental-snapshot';
-import { stagingBase } from '../export-rental-data';
+import { stageProduction } from '../production-database';
+import { readRecovery, reconstruct } from '../recover-live';
+import { digest, names } from '../rental-records';
 
-it('counts failed attempts and refuses reads beyond the limit or after rate limiting', async () => {
-  const send = vi.fn(async () => ({ status: 200 }));
-  const read = limitedReads(1, send);
-  await read();
-  await expect(read()).rejects.toThrow();
-  expect(send).toHaveBeenCalledTimes(1);
-  const limited = vi.fn(async () => ({ status: 429 }));
-  const request = limitedReads(5, limited);
-  await expect(request()).rejects.toThrow();
-  await expect(request()).rejects.toThrow();
-  expect(limited).toHaveBeenCalledTimes(1);
-  expect(() => limitedReads(-1, send)).toThrow();
-});
 it.each([
   'source',
-  'staging',
   'candidate',
   'account',
   'release',
@@ -34,8 +22,7 @@ it.each([
     const f = await input();
     const charges = f.data.entries.filter((e) => e.name === 'Charges');
     const payments = f.data.entries.filter((e) => e.name === 'Payments');
-    if (issue === 'source') f.target.source = 'appOther';
-    if (issue === 'staging') f.target.source = stagingBase;
+    if (issue === 'source') f.target.source = 'other-records';
     if (issue === 'candidate') f.target.name = 'rent-candidate-test';
     if (issue === 'account') f.target.account = 'c'.repeat(32);
     if (issue === 'release') f.target.release = 'b'.repeat(40);
@@ -164,3 +151,39 @@ it.each([
     expect(await db.prepare('SELECT sealed FROM rehearsal').first('sealed')).toBe(0);
   }),
 );
+
+it('M08 rebuilds a lost database from its backup and journal', async () => {
+  const f = await input();
+  const { backup, frozen } = await rehearsal(async (db) => {
+    await stageProduction(db, f);
+    const backup = await readRecovery(db);
+    const store = () => journalStore(db, f.approval.run.day);
+    const { bills } = await previewGeneration(store(), f.now);
+    const saved = await store().generateRents(bills);
+    expect(saved.map((r) => r.status)).toEqual(['committed', 'committed', 'committed']);
+    const paid = await store().recordPayment({
+      operationId: 'receipt',
+      expected: 'ok',
+      current: 'ok',
+      chargeId: saved[0]!.ids[0]!,
+      expectedBalanceCents: bills[0]!.amountCents,
+      amountCents: 101,
+      paidDate: f.approval.run.day,
+      method: 'Cash',
+      label: 'Demo',
+      notes: '',
+    });
+    expect(paid.status).toBe('committed');
+    return { backup, frozen: await readRecovery(db) };
+  });
+  const { rows } = reconstruct(backup, frozen.changes);
+  const inventory = Object.fromEntries(
+    names.map((n) => [n, rows.filter((e) => e.name === n).map((e) => e.row.id)]),
+  );
+  const data = { ...f.data, entries: rows, inventory };
+  const rebuilt = { ...f, data, approval: approval({ ...f.approval.run, manifest: digest(data) }) };
+  await rehearsal(async (db) => {
+    expect(await stageProduction(db, rebuilt)).toMatchObject({ verified: true, records: 36 });
+    expect((await readRecovery(db)).rows).toEqual(frozen.rows);
+  });
+});
