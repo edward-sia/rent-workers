@@ -55,8 +55,7 @@ interface Effects {
 }
 export type SaveResult = Effects & (
   | { status: 'committed' }
-  | { status: 'unchanged' | 'conflict' | 'unknown'; error: Error }
-  | { status: 'partial'; error: Error; uncertain: boolean }
+  | { status: 'conflict' | 'unknown'; error: Error }
 );
 
 export interface Receipt extends Review {

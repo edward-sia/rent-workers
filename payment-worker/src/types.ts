@@ -5,19 +5,11 @@ import type { PortfolioState } from './portfolio-view';
 import type { ConfirmLock } from './confirm-lock';
 
 // ── Cloudflare Worker env bindings ───────────────────────
-export type RentalTable = 'TENANTS' | 'TENANCIES' | 'ROOMS' | 'CHARGES' | 'PAYMENTS';
-
 export interface Env {
   generation?: number;
   trackStore?: (store: RentalStore) => RentalStore;
   rentalStore?: () => RentalStore;
   PORTFOLIO_ENABLED?: string;
-  comparison?: {
-    store: () => RentalStore;
-    properties: boolean;
-    rentChanges: boolean;
-    link: (table: RentalTable, id: string | null, label: string) => string;
-  };
   TELEGRAM_BOT_USERNAME?: string;
   TELEGRAM_BOT_TOKEN: string;   // from @BotFather
   TELEGRAM_WEBHOOK_SECRET: string;

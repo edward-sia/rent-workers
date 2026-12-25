@@ -118,7 +118,7 @@ export function walkthrough(seeded?: Awaited<ReturnType<typeof localRental>>) {
     );
     expect(response.status).toBe(200);
     await rental.sync(tables, writes);
-    expect(screen.text).not.toMatch(/airtable/i);
+    expect(screen.text).not.toMatch(/https?:/i);
     for (const button of screen.buttons)
       expect(new TextEncoder().encode(button.callback_data).length).toBeLessThanOrEqual(64);
     if (screen.text.includes('Move-out saved')) {

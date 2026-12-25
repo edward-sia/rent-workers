@@ -82,7 +82,7 @@ describe('formatReminderMessages', () => {
     ]);
   });
 
-  it('escapes Markdown values from Airtable', () => {
+  it('escapes Markdown values from the rental records', () => {
     const messages = formatReminderMessages(buckets({
       payNowTotal: 100,
       payNow: [

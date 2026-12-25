@@ -15,8 +15,6 @@ export default defineWorkersProject(async () => ({
           d1Databases: ['LOCAL_RENT'],
           bindings: {
             MIGRATIONS: await readD1Migrations(fileURLToPath(new URL('../packages/database-d1/migrations/', import.meta.url))),
-            AIRTABLE_TOKEN: 'test-token',
-            AIRTABLE_BASE_ID: 'appTEST',
             DISCORD_WEBHOOK_URL: 'https://discord.test/webhook',
             RUN_TOKEN: 'a'.repeat(32),
           },

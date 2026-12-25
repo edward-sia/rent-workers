@@ -18,8 +18,6 @@ it('C07 retains generated charges after Discord fails and a fresh rerun does not
   await migrate();
   await seed();
   const env = {
-    AIRTABLE_TOKEN: 'unused',
-    AIRTABLE_BASE_ID: 'unused',
     DISCORD_WEBHOOK_URL: 'https://discord.invalid/summary',
     rentalStore: () => createD1Store(db, today),
   };
@@ -46,7 +44,7 @@ it('M09 C08 a failed D1 write has no provider link, raw error, automatic retry o
   await journey.tap('Confirm');
   expect(batch).toHaveBeenCalledTimes(1);
   expect(journey.text()).toContain('Payment status uncertain');
-  expect(journey.text()).not.toMatch(/private storage detail|airtable/i);
+  expect(journey.text()).not.toMatch(/private storage detail|https?:/i);
   expect(journey.buttons()).toBe('');
   await journey.replay();
   expect(batch).toHaveBeenCalledTimes(1);
@@ -65,8 +63,6 @@ it.each([true, false])(
       throw Error('private storage detail');
     });
     const env = {
-      AIRTABLE_TOKEN: 'unused',
-      AIRTABLE_BASE_ID: 'unused',
       DISCORD_WEBHOOK_URL: 'https://discord.invalid/summary',
       rentalStore: () => createD1Store(db, today),
     };
@@ -92,9 +88,8 @@ it.each([true, false])(
   },
 );
 
-it('M09 identifies each tenant next to its matching numbered choice', async () => {
-  const t = walkthrough(await localRental());
-  const prompt = matchingTenantPrompt(t.env, 'Demo', ['recOne', 'recTwo'], 0)!;
+it('M09 identifies each tenant next to its matching numbered choice', () => {
+  const prompt = matchingTenantPrompt('Demo', ['recOne', 'recTwo'], 0)!;
   expect(prompt.text).toContain('Tenant 1 · recOne');
   expect(prompt.text).toContain('Tenant 2 · recTwo');
 });
@@ -131,6 +126,6 @@ it.each(['portfolio', 'movein', 'moveout'])(
     await t.tap(flow === 'portfolio' ? 'Save property' : 'Confirm');
     expect(batch).toHaveBeenCalledTimes(1);
     expect(t.text()).toMatch(/status uncertain/i);
-    expect(t.text()).not.toMatch(/Airtable|private storage detail|Earlier saves|Still to do/i);
+    expect(t.text()).not.toMatch(/https?:|private storage detail|Earlier saves|Still to do/i);
   },
 );

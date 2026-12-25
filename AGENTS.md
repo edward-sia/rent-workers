@@ -1,6 +1,6 @@
 # rent-workers Agent Notes
 
-Production uses the D1 journal. [Continuous staging](docs/staging-cicd.md) uses the fictional D1 pair in `src/fictional.ts` in each Worker. Keep staging billing manual and staging records fictional. Keep historical adapters in offline comparisons only.
+Production uses the D1 journal. [Continuous staging](docs/staging-cicd.md) uses the fictional D1 pair in `src/fictional.ts` in each Worker. Keep staging billing manual and staging records fictional.
 
 This is a TypeScript Cloudflare Workers monorepo. Prefer repo-root checks before claiming changes are done:
 

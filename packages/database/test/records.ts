@@ -1,7 +1,10 @@
-import { TABLES } from '@rent/airtable-client';
 import { walkthrough } from './walkthrough';
 
-const { ROOMS, TENANTS, TENANCIES, CHARGES, PAYMENTS } = TABLES;
+const ROOMS = 'tblBrzawaTuwahBQg';
+const TENANTS = 'tblsesIqj1VuokNcP';
+const TENANCIES = 'tblvVmo12VikITRH6';
+const CHARGES = 'tblNCw6ZxspNxiKCu';
+const PAYMENTS = 'tbl8Zl9C9fzBDPllu';
 export const PROPERTIES = 'tblProperties0001';
 export const CHANGES = 'tblRentChanges001';
 export const tableIds = {

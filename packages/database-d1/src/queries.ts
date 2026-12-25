@@ -206,7 +206,6 @@ export function queries({ all }: Pick<Connection, 'all'>, businessDate: string) 
       const [spaces, leases, assets] = await Promise.all([rooms(), agreements(), properties()]);
       return { rooms: spaces, agreements: leases, properties: assets };
     },
-    listRooms: rooms,
     async findTenants(name) {
       // SQLite NOCASE only folds ASCII. Include non-ASCII names for the existing JS comparison.
       const rows = await all<{ id: string; name: string }>(
@@ -214,11 +213,6 @@ export function queries({ all }: Pick<Connection, 'all'>, businessDate: string) 
         name,
       );
       return rows.filter((r) => r.name.toLowerCase() === name.toLowerCase()).map((r) => r.id);
-    },
-    async listActiveTenancies(today) {
-      return (
-        await all<Lease>(leaseQuery + ' WHERE end_date IS NULL OR end_date>? ORDER BY t.rowid', today)
-      ).map(lease);
     },
     async listMoveOutCharges(endDate, tenancyId) {
       const rows = await all<Bill>(

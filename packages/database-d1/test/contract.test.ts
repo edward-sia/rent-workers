@@ -65,7 +65,7 @@ it('refuses a changed review without reading or writing the database', async () 
 
 it('gives callers only a safe message when a read fails', async () => {
   failReads();
-  await expect(store().listRooms()).rejects.toThrow(/^Rental database unavailable$/);
+  await expect(store().readRooms()).rejects.toThrow(/^Rental database unavailable$/);
 });
 
 it('lists every open bill for the tenancy moving out and none from other tenancies', async () => {

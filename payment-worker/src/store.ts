@@ -6,7 +6,7 @@ const stores = new WeakMap<Context, RentalStore>();
 export function storeFor(ctx: Context, env: Env): RentalStore {
   const existing = stores.get(ctx);
   if (existing) return existing;
-  const store = env.rentalStore?.() ?? env.comparison?.store();
+  const store = env.rentalStore?.();
   if (!store) throw Error('Missing rental store');
   const tracked = env.trackStore?.(store) ?? store;
   stores.set(ctx, tracked);

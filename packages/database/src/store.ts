@@ -7,9 +7,7 @@ import type {
 export interface RentalStore {
   readPortfolio(today: string): Portfolio;
   readRooms(): Promise<{ rooms: Row<Room>[]; agreements: Row<Tenancy>[]; properties: Row<Property>[] }>;
-  listRooms(roomId?: string): Promise<Row<Room>[]>;
   findTenants(name: string): Promise<string[]>;
-  listActiveTenancies(today: string): Promise<Row<Tenancy>[]>;
   listMoveOutCharges(endDate: string, tenancyId: string): Promise<Row<Charge>[]>;
   reminderLabels(hooks: ReadHooks): Promise<Row<Tenancy>[]>;
   listOutstanding(query: { purpose: 'pay' | 'reminder'; tenancyId?: string; today: string }, hooks?: ReadHooks): Promise<Row<Charge>[]>;
