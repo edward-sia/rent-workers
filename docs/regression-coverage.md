@@ -58,7 +58,7 @@ New tests carry the IDs below. E numbers refer to unchanged baseline tests. W01�
 | C02 | financial-parity | Redeliver the exact Confirm update. One receipt. |
 | C03 | billing-race | Concurrent cron and manual job. Expected failure above. |
 | C04 | financial-parity, E334–E335, E347 | A separate receipt for one cent or a changed linked renter invalidates review. |
-| C05 | handoff, E304–E306 | Stop at each of eight move-in writes. Verify completed links and remaining work. |
+| C05 | handoff, E304–E306 | Refuse each of eight move-in writes. Verify that nothing is saved. |
 | C06 | financial-parity, E353 | Commit, simulate a lost response, verify operator feedback and replay without duplicating the create. |
 | C07 | billing-race, E030 | Discord fails, recorded rent survives and rerun skips it. |
 | C08 | handoff, E303–E306, E500 | Failure at save boundaries, status-only errors and uncertain outcomes. |

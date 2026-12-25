@@ -25,7 +25,7 @@ CI runs the entire suite once, then [checks the Vitest inventory](../scripts/che
 |---|---|
 | P01, P05 | Follow every Telegram history page forward and back across 120 receipts. |
 | P02, P03 | Load 100 tenancies, 12,000 bills and 11,800 receipts. Both reminder paths must deliver 200 open bills in order, subtotal $189,900. [D1 scale tests](../packages/database-d1/test/scale.test.ts) also inspect query plans. |
-| P04 | Confirm four rents and one bond in a maximum move-in. The original [deadline tests](../payment-worker/test/handoff.test.ts) retain simulated delay and retry costs. Verify the 50-second deadline on hosted Workers before acceptance. |
+| P04 | Confirm four rents and one bond in a maximum move-in. The [deadline tests](../payment-worker/test/integration/handoff.test.ts) simulate slow reads and check that a save is refused when too little time is left. Verify the 50-second deadline on hosted Workers before acceptance. |
 | P06 | Repeat reads with stable results. Use a fresh financial fixture for every payment and billing sample. |
 
 The [local runner](../scripts/test/measure-local.ts) exercises the rental adapters and a local SQLite selector. Airtable requests are intercepted in memory. D1 uses Miniflare. Local delivery is JSON encoding and decoding. Database time includes selector calls, schema checks and application work on the measured path. It excludes seeding, switching and the independent state check. The portfolio path includes the Airtable adapter's existing request spacing. The two transports have different overhead. **Local results cannot establish a hosted speedup.**
