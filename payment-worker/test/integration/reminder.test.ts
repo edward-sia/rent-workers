@@ -1,181 +1,92 @@
-import { SELF, env, fetchMock } from 'cloudflare:test';
+import { fetchMock } from 'cloudflare:test';
+import { addDaysISO } from '@rent/tenancy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Env } from '../../src/types';
-
-const AIRTABLE_ORIGIN = 'https://api.airtable.com';
-const TELEGRAM_ORIGIN = 'https://api.telegram.org';
-const SECRET = 'a'.repeat(32);
-const USER_ID = 1234;
-const TENANCIES = 'tblvVmo12VikITRH6';
-const CHARGES = 'tblNCw6ZxspNxiKCu';
-const testEnv = env as unknown as Env;
-
-interface MockReplyOptions {
-  body?: unknown;
-}
+import { melbourneDateISO } from '../../src/format';
+import {
+  PRIVATE_DETAIL,
+  db,
+  failReads,
+  insert,
+  migrate,
+  readSession,
+  seedSession,
+  telegramUpdate,
+} from './d1-bot';
+import { TELEGRAM_ORIGIN, loggedText, messageUpdate, parseBody, stubTelegram } from './helpers';
 
 beforeEach(async () => {
+  await migrate();
+  await seedRentals();
   fetchMock.activate();
   fetchMock.disableNetConnect();
-  await testEnv.SESSION_KV.delete(`session:${USER_ID}`);
 });
 
 afterEach(() => {
+  fetchMock.assertNoPendingInterceptors();
   fetchMock.deactivate();
   vi.restoreAllMocks();
 });
 
-function telegramUpdate(body: object): Promise<Response> {
-  return SELF.fetch('https://worker.test/', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Telegram-Bot-Api-Secret-Token': SECRET,
-    },
-    body: JSON.stringify(body),
+async function seedRentals(): Promise<void> {
+  const today = melbourneDateISO();
+  const rent = (id: string, label: string, days: number) => ({
+    id, label, tenancy_id: 'recT1', kind: 'Rent', due_date: addDaysISO(today, days), amount_cents: 165_000,
   });
+  await insert('tenancies', { id: 'recT1', label: '6B Sun Peng' });
+  await insert(
+    'charges',
+    rent('recC1', 'March Rent', -74),
+    rent('recC2', 'April Rent', -43),
+    { ...rent('recC3', 'May Rent', -13), amount_cents: 200_000 },
+    rent('recC4', 'June Rent', 2),
+    rent('recPaid', 'Paid Rent', 3),
+  );
+  await insert(
+    'payments',
+    { id: 'recP1', charge_id: 'recC3', label: 'Part', amount_cents: 35_000 },
+    { id: 'recP2', charge_id: 'recPaid', label: 'Full', amount_cents: 165_000 },
+  );
 }
 
-function messageUpdate(updateId: number, text: string, userId = USER_ID): object {
-  const commandLength = text.startsWith('/') ? text.split(/\s/, 1)[0]?.length ?? text.length : 0;
-  return {
-    update_id: updateId,
-    message: {
-      message_id: updateId,
-      date: 0,
-      chat: { id: userId, type: 'private' },
-      from: { id: userId, is_bot: false, first_name: 'Operator' },
-      text,
-      ...(commandLength > 0
-        ? { entities: [{ offset: 0, length: commandLength, type: 'bot_command' }] }
-        : {}),
-    },
-  };
-}
-
-function parseBody(body: unknown): any {
-  if (typeof body === 'string') {
-    try {
-      return JSON.parse(body);
-    } catch {
-      return Object.fromEntries(new URLSearchParams(body));
-    }
-  }
-  if (body instanceof ArrayBuffer) return parseBody(new TextDecoder().decode(body));
-  if (body instanceof Uint8Array) return parseBody(new TextDecoder().decode(body));
-  throw new Error(`Unexpected mock body: ${String(body)}`);
-}
-
-function stubTelegram(times = 10, onSend?: () => void): any[] {
+function telegramAfter(onSend: () => void): any[] {
   const payloads: any[] = [];
-  fetchMock
-    .get(TELEGRAM_ORIGIN)
-    .intercept({ path: /.*/, method: 'POST' })
-    .reply((opts: MockReplyOptions) => {
-      onSend?.();
-      payloads.push(parseBody(opts.body));
-      return { statusCode: 200, data: { ok: true, result: {} } };
-    })
-    .times(times);
+  fetchMock.get(TELEGRAM_ORIGIN).intercept({ path: /.*/, method: 'POST' }).reply((opts) => {
+    onSend();
+    payloads.push(parseBody(opts.body));
+    return { statusCode: 200, data: { ok: true, result: {} } };
+  });
   return payloads;
 }
 
-function mockTenancies(): void {
-  fetchMock
-    .get(AIRTABLE_ORIGIN)
-    .intercept({ path: new RegExp(`/v0/appTEST/${TENANCIES}\\?.*`) })
-    .reply(200, {
-      records: [
-        { id: 'recT1', fields: { Label: '6B Sun Peng' } },
-      ],
-    });
-}
-
-function mockCharges(): void {
-  const today = todayISOInMelbourne();
-  const overdueOne = addDaysISO(today, -74);
-  const overdueTwo = addDaysISO(today, -43);
-  const overdueThree = addDaysISO(today, -13);
-  const dueSoon = addDaysISO(today, 2);
-  const paidDueSoon = addDaysISO(today, 3);
-
-  fetchMock
-    .get(AIRTABLE_ORIGIN)
-    .intercept({ path: new RegExp(`/v0/appTEST/${CHARGES}\\?.*`) })
-    .reply(200, {
-      records: [
-        { id: 'recC1', fields: { Label: 'March Rent', Balance: 1650, Status: 'Overdue', 'Due Date': overdueOne, Tenancy: ['recT1'], Type: 'Rent' } },
-        { id: 'recC2', fields: { Label: 'April Rent', Balance: 1650, Status: 'Unpaid', 'Due Date': overdueTwo, Tenancy: ['recT1'], Type: 'Rent' } },
-        { id: 'recC3', fields: { Label: 'May Rent', Balance: 1650, Status: 'Partial', 'Due Date': overdueThree, Tenancy: ['recT1'], Type: 'Rent' } },
-        { id: 'recC4', fields: { Label: 'June Rent', Balance: 1650, Status: 'Due', 'Due Date': dueSoon, Tenancy: ['recT1'], Type: 'Rent' } },
-        { id: 'recPaid', fields: { Label: 'Paid Rent', Balance: 1650, Status: 'Paid', 'Due Date': paidDueSoon, Tenancy: ['recT1'], Type: 'Rent' } },
-      ],
-    });
-}
-
-function todayISOInMelbourne(): string {
-  const parts = new Intl.DateTimeFormat('en-AU', {
-    timeZone: 'Australia/Melbourne',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(new Date());
-  const year = parts.find((part) => part.type === 'year')?.value;
-  const month = parts.find((part) => part.type === 'month')?.value;
-  const day = parts.find((part) => part.type === 'day')?.value;
-  if (!year || !month || !day) throw new Error('Unable to resolve current rent date');
-  return `${year}-${month}-${day}`;
-}
-
-function addDaysISO(value: string, days: number): string {
-  const date = new Date(`${value}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
-
 describe('/reminder command', () => {
-  it('returns the summary on the same command when the first Airtable read times out', async () => {
-    const telegramPayloads = stubTelegram(1);
-    mockTenancies();
-    mockCharges();
-    // Hold the first fetch until the Worker's own request deadline expires.
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('answers on the same command when the read is slow, and records where the time went', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000);
     const info = vi.spyOn(console, 'info').mockImplementation(() => {});
-    const slowRead = vi.spyOn(globalThis, 'fetch').mockImplementationOnce((_url, init) =>
-      new Promise((_resolve, reject) => {
-        const signal = init!.signal!;
-        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-      }),
-    );
-    try {
-      await telegramUpdate(messageUpdate(4, '/reminder'));
-      expect(telegramPayloads.map((reply) => reply.text)).toEqual([
-        expect.stringContaining('Pay now - subtotal $4,950.00'),
-      ]);
-      expect(warn.mock.calls).toEqual([[{
-        event: 'reminder_read_timeout', table: 'Tenancies', page: 1, attempt: 1, headersReceived: false,
-      }]]);
-      expect(info.mock.calls).toEqual([[{
-        event: 'reminder_slow', outcome: 'success', totalMs: expect.any(Number),
-        tenanciesMs: expect.any(Number), chargesMs: expect.any(Number), telegramMs: expect.any(Number),
-        tenanciesRetries: 1, chargesRetries: 0,
-      }]]);
-      const timing = info.mock.calls[0]![0];
-      expect(timing.tenanciesMs).toBeGreaterThanOrEqual(4000);
-      expect(timing.chargesMs).toBeLessThan(timing.tenanciesMs);
-    } finally {
-      slowRead.mockRestore();
-      warn.mockRestore();
-    }
-  }, 12_000);
+    const telegram = stubTelegram(1);
+    const prepare = db.prepare.bind(db);
+    vi.spyOn(db, 'prepare').mockImplementation((query) => {
+      if (query.includes('FROM charges')) clock.mockReturnValue(104_500);
+      return prepare(query);
+    });
+
+    await telegramUpdate(messageUpdate(4, '/reminder'));
+
+    expect(telegram.map((reply) => reply.text)).toEqual([
+      expect.stringContaining('Pay now - subtotal $4,950.00'),
+    ]);
+    expect(info.mock.calls).toEqual([[{
+      event: 'reminder_slow', outcome: 'success', totalMs: 4500,
+      tenanciesMs: expect.any(Number), chargesMs: 4500, telegramMs: 0, tenanciesRetries: 0, chargesRetries: 0,
+    }]]);
+  });
 
   it.each([3999, 4000])('times the actual Telegram reply and applies the slow threshold at %i ms', async delay => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000);
     const info = vi.spyOn(console, 'info').mockImplementation(() => {});
-    const replies = stubTelegram(1, () => { clock.mockReturnValue(100_000 + delay); });
-    mockTenancies();
-    mockCharges();
+    const replies = telegramAfter(() => { clock.mockReturnValue(100_000 + delay); });
+
     await telegramUpdate(messageUpdate(5, '/reminder'));
+
     expect(replies[0].text).toContain('Pay now');
     expect(info.mock.calls).toEqual(delay < 4000 ? [] : [[{
       event: 'reminder_slow', outcome: 'success', totalMs: 4000,
@@ -184,24 +95,15 @@ describe('/reminder command', () => {
   });
 
   it('lists overdue and due-soon charges without changing the wizard session', async () => {
-    const telegramPayloads = stubTelegram(1);
-    await testEnv.SESSION_KV.put(`session:${USER_ID}`, JSON.stringify({
-      step: 'enter_amount',
-      chargeId: 'recOld',
-    }), {
-      expirationTtl: 3600,
-    });
-    mockTenancies();
-    mockCharges();
+    const telegram = stubTelegram(1);
+    const session = { step: 'enter_amount', chargeId: 'recOld' };
+    await seedSession(session);
 
     const res = await telegramUpdate(messageUpdate(1, '/reminder'));
 
     expect(res.status).toBe(200);
-    expect(JSON.parse((await testEnv.SESSION_KV.get(`session:${USER_ID}`)) ?? '{}')).toEqual({
-      step: 'enter_amount',
-      chargeId: 'recOld',
-    });
-    const text = String(telegramPayloads[0].text);
+    expect(await readSession()).toEqual(session);
+    const text = String(telegram[0].text);
     expect(text).toContain('Pay now - subtotal $4,950.00');
     expect(text).toContain('6B Sun Peng - subtotal $4,950.00');
     expect(text).toContain('Due in next 14 days - subtotal $1,650.00');
@@ -214,14 +116,14 @@ describe('/reminder command', () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000);
     const info = vi.spyOn(console, 'info').mockImplementation(() => {});
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    mockTenancies();
-    mockCharges();
     fetchMock.get(TELEGRAM_ORIGIN).intercept({ path: /.*/, method: 'POST' }).reply(() => {
       clock.mockReturnValue(103_000);
       return { statusCode: 400, data: { ok: false, error_code: 400, description: 'send failed' } };
     });
-    const fallback = stubTelegram(1, () => { clock.mockReturnValue(105_000); });
+    const fallback = telegramAfter(() => { clock.mockReturnValue(105_000); });
+
     await telegramUpdate(messageUpdate(6, '/reminder'));
+
     expect(fallback[0].text).toContain('Failed to load reminders');
     expect(info.mock.calls).toEqual([[{
       event: 'reminder_slow', outcome: 'error', totalMs: 5000,
@@ -229,29 +131,26 @@ describe('/reminder command', () => {
     }]]);
   });
 
-  it('logs only the HTTP status when Airtable fails', async () => {
+  it('keeps the database error out of the reply and the log when a read fails', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const telegramPayloads = stubTelegram(1);
-    fetchMock
-      .get(AIRTABLE_ORIGIN)
-      .intercept({ path: new RegExp(`/v0/appTEST/${TENANCIES}\\?.*`) })
-      .reply(403, { error: 'secret-airtable-detail' });
-    mockCharges();
+    const telegram = stubTelegram(1);
+    failReads();
 
     await telegramUpdate(messageUpdate(3, '/reminder'));
 
-    expect(String(telegramPayloads[0].text)).toContain('Failed to load reminders');
-    expect(error).toHaveBeenCalledWith('[payment-bot] reminder failed: read Tenancies and Charges: HTTP 403');
-    expect(error.mock.calls.flat().map(String).join('\n')).not.toContain('secret-airtable-detail');
-    error.mockRestore();
+    expect(String(telegram[0].text)).toContain('Failed to load reminders');
+    expect(error).toHaveBeenCalledWith('[payment-bot] reminder failed: read Tenancies and Charges: request failed');
+    expect(JSON.stringify(telegram) + loggedText(error)).not.toContain(PRIVATE_DETAIL);
   });
 
-  it('rejects non-authorized users before reading Airtable', async () => {
-    const telegramPayloads = stubTelegram(1);
+  it('rejects non-authorized users before reading the database', async () => {
+    const telegram = stubTelegram(1);
+    const reads = vi.spyOn(db, 'prepare');
 
     const res = await telegramUpdate(messageUpdate(2, '/reminder', 999));
 
     expect(res.status).toBe(200);
-    expect(telegramPayloads.some((payload) => String(payload.text).includes('Unauthorised'))).toBe(true);
+    expect(String(telegram[0].text)).toContain('Unauthorised');
+    expect(reads).not.toHaveBeenCalled();
   });
 });

@@ -71,7 +71,7 @@ it('will not install over active, unknown, or mixed production versions', () => 
 });
 it.each(['d1', 'journal'] as const)('requires paired approval for %s, scopes callbacks and fails closed', async (mode) => {
   const journal = mode === 'journal';
-  const folder = mkdtempSync(join(tmpdir(), 'fixed-production-'));
+  const folder = mkdtempSync(join(realpathSync(tmpdir()), 'fixed-production-'));
   let mf: Miniflare | undefined;
   try {
     const f = await input();

@@ -1,4 +1,4 @@
-import type { AirtableRecord, Charge, Tenancy } from '@rent/airtable-client';
+import type { Charge, Row, Tenancy } from '@rent/database';
 import { describe, expect, it } from 'vitest';
 import {
   bucketOutstandingCharges,
@@ -10,11 +10,11 @@ import {
 function charge(
   id: string,
   fields: Partial<Charge> & Pick<Charge, 'Label'>,
-): AirtableRecord<Charge> {
+): Row<Charge> {
   return { id, fields: fields as Charge };
 }
 
-function tenancy(id: string, label: string): AirtableRecord<Tenancy> {
+function tenancy(id: string, label: string): Row<Tenancy> {
   return { id, fields: { Label: label } };
 }
 
