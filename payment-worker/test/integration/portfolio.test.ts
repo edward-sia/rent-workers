@@ -1,190 +1,235 @@
-import {comparison} from '../airtable';
 import { fetchMock } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Update } from 'grammy/types';
-import { createBot } from '../../src/bot';
-import { melbourneDateISO } from '../../src/format';
+import type { Env } from '../../src/types';
 import {
-  AIRTABLE_ORIGIN,
-  CHARGES,
-  PAYMENTS,
-  ROOMS,
-  TENANCIES,
-  TENANTS,
+  PRIVATE_DETAIL,
+  type Stored,
+  db,
+  insert,
+  loseBatch,
+  migrate,
+  readSession,
+  rejectWrites,
+  seedSession,
+  snapshot,
+  sql,
+  stored,
+  telegramUpdate,
+} from './d1-bot';
+import {
+  TELEGRAM_ORIGIN,
   USER_ID,
   callbackUpdate,
+  loggedText,
   messageUpdate,
   parseBody,
   testEnv,
 } from './helpers';
 
-vi.setConfig({ testTimeout: 60000 });
-const PROPS = 'tblProperties0001';
-const CHANGES = 'tblRentChanges001';
-const enabled = {
-  ...testEnv,
-  PORTFOLIO_ENABLED: 'true',
-  PROPERTIES_TABLE_ID: PROPS,
-  RENT_CHANGES_TABLE_ID: CHANGES,
+const today = '2026-12-09';
+const due = '2027-01-01';
+const group = { id: -12, type: 'group' };
+const lease = {
+  id: 'recL',
+  label: '12E-R1 Alex',
+  room_id: 'recR',
+  tenant_id: 'recA',
+  start_date: today,
+  due_day: 1,
+  monthly_cents: 90_000,
 };
-const key = 'session:' + USER_ID;
-const today = melbourneDateISO();
-const due = new Date(Date.UTC(+today.slice(0, 4), +today.slice(5, 7), 1)).toISOString().slice(0, 10);
-type RecordRow = { id: string; fields: Record<string, unknown>; createdTime?: string };
-let tables: Record<string, RecordRow[]>;
-let writes: string[];
+const bill = {
+  id: 'recC',
+  label: 'January rent',
+  tenancy_id: 'recL',
+  kind: 'Rent',
+  period: '2027-01',
+  due_date: due,
+  amount_cents: 90_000,
+};
+const ongoing = {
+  id: 'recOngoing',
+  tenancy_id: 'recL',
+  kind: 'Ongoing',
+  effective_date: due,
+  previous_cents: 90_000,
+  new_cents: 95_000,
+  created_at: '2026-12-01T00:00:00.000Z',
+};
+const oneOff = {
+  ...ongoing,
+  id: 'recOneOff',
+  charge_id: 'recC',
+  kind: 'One-off',
+  previous_cents: 95_000,
+  new_cents: 85_000,
+  reason: 'Discount',
+};
+
 let updates: any[];
 let seq: number;
-let failTable: string;
-let bot: ReturnType<typeof createBot>;
-function init(config = enabled) {
-  bot = createBot(comparison(config));
-  bot.api.config.use(async (_prev, method, payload) => {
-    updates.push({ method, ...payload, mockId: seq });
-    return { ok: true, result: { message_id: 'message_id' in payload ? payload.message_id : seq } } as never;
-  });
+let settings: Partial<Env>;
+
+function setClock(date: string) {
+  vi.setSystemTime(new Date(`${date}T01:00:00Z`));
 }
+
+function stubClock() {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  setClock(today);
+  const timer = globalThis.setTimeout;
+  vi.stubGlobal('setTimeout', (fn: (...args: unknown[]) => void, ms?: number, ...args: unknown[]) =>
+    timer(fn, ms === 1050 ? 0 : ms, ...args),
+  );
+}
+
+function recordTelegram() {
+  fetchMock
+    .get(TELEGRAM_ORIGIN)
+    .intercept({ path: /.*/, method: 'POST' })
+    .reply<object>((opts) => {
+      const method = String(opts.path).split('/').at(-1);
+      const payload = parseBody(opts.body);
+      if (method === 'answerCallbackQuery') {
+        updates.push({ method, ...payload });
+        return { statusCode: 200, data: { ok: true, result: true } };
+      }
+      const message_id = payload.message_id ?? ++seq;
+      updates.push({ method, ...payload, message_id });
+      return { statusCode: 200, data: { ok: true, result: { message_id } } };
+    })
+    .persist();
+}
+
 async function send(update: object) {
-  await bot.handleUpdate(update as Update);
+  const response = await telegramUpdate(update, settings);
+  expect(response.status).toBe(200);
 }
 const say = (text: string) => send(messageUpdate(++seq, text));
-const last = () => updates.filter(x => x.text && x.method !== 'answerCallbackQuery').at(-1);
-function button(label: string) {
+function sayInGroup(text: string) {
+  const update = messageUpdate(++seq, text) as any;
+  update.message.chat = group;
+  return send(update);
+}
+function press(data: string, messageId: number, chat?: object) {
+  const update = callbackUpdate(++seq, data) as any;
+  update.callback_query.message.message_id = messageId;
+  if (chat) update.callback_query.message.chat = chat;
+  return send(update);
+}
+const last = () => updates.filter((x) => x.text && x.method !== 'answerCallbackQuery').at(-1);
+const labels = (): string[] =>
+  (last()?.reply_markup?.inline_keyboard ?? []).flat().map((x: { text: string }) => x.text);
+function button(label: string): string {
   const rows = last()?.reply_markup?.inline_keyboard ?? [];
   const found = rows.flat().find((x: { text: string }) => x.text.includes(label));
   if (!found) throw Error('Missing ' + label + ' in ' + JSON.stringify(last()));
   expect(new TextEncoder().encode(found.callback_data).length).toBeLessThanOrEqual(64);
-  return found.callback_data as string;
+  return found.callback_data;
 }
-const tap = (label: string) => {
-  const msg = last();
-  const update = callbackUpdate(++seq, button(label)) as any;
-  update.callback_query.message.message_id = msg.message_id ?? msg.mockId;
-  return send(update);
-};
+function hold(label: string) {
+  const data = button(label);
+  const messageId = last().message_id;
+  return () => press(data, messageId);
+}
+const tap = (label: string) => hold(label)();
+async function tapAll(...choices: string[]) {
+  for (const choice of choices) await tap(choice);
+}
+
 async function openAlex() {
   await say('/portfolio');
-  await tap('Example');
-  await tap('12E-R1');
+  await tapAll('Example', '12E-R1');
 }
+async function openVacantRoom() {
+  await say('/portfolio');
+  await tapAll('Example', '12E-R2');
+}
+async function reviewDiscount() {
+  await openAlex();
+  await tapAll('Adjust one bill', '900');
+  await say('850');
+  await say('Discount');
+}
+async function reviewRentFromDue(amount = '950') {
+  await openAlex();
+  await tapAll('Change rent', 'Later date');
+  await say(due);
+  await say(amount);
+  await tap('Skip');
+}
+
+async function records() {
+  const tables = await snapshot();
+  return {
+    ...tables,
+    tenancies: tables.tenancies.map((row: Stored) => ({ ...row, billing_revision: undefined })),
+  };
+}
+const saves = () => sql('SELECT count(*) AS n FROM operations').first<number>('n');
+const relinkToSameName = async () => {
+  await insert('tenants', { id: 'recOther', name: 'Alex' });
+  await sql("UPDATE tenancies SET tenant_id='recOther' WHERE id='recL'").run();
+};
+
 beforeEach(async () => {
-  await testEnv.SESSION_KV.delete(key);
+  stubClock();
   seq = 100;
   updates = [];
-  writes = [];
-  failTable = '';
-  tables = {
-    [PROPS]: [{ id: 'recP', fields: { Name: '12 Example St', 'Rental Mode': 'By room' } }],
-    [ROOMS]: [
-      { id: 'recR', fields: { Code: '12E-R1', Property: ['recP'], Status: 'Occupied', 'Default Rent': 900 } },
-      { id: 'recV', fields: { Code: '12E-R2', Property: ['recP'], Status: 'Vacant', 'Default Rent': 800 } },
-    ],
-    [TENANTS]: [{ id: 'recA', fields: { Name: 'Alex' } }],
-    [TENANCIES]: [
-      {
-        id: 'recL',
-        fields: {
-          Label: '12E-R1 Alex',
-          Room: ['recR'],
-          Tenant: ['recA'],
-          'Start Date': today,
-          'Due Day': 1,
-          'Monthly Rent': 900,
-          Frequency: 'Monthly',
-        },
-      },
-    ],
-    [CHARGES]: [
-      {
-        id: 'recC',
-        fields: {
-          Label: 'February rent',
-          Tenancy: ['recL'],
-          Type: 'Rent',
-          Period: due.slice(0, 7),
-          'Due Date': due,
-          Amount: 900,
-          Balance: 900,
-          Status: 'Due',
-        },
-      },
-    ],
-    [CHANGES]: [],
-    [PAYMENTS]: [],
-  };
+  settings = { PORTFOLIO_ENABLED: 'true' };
+  await migrate();
+  await insert('properties', { id: 'recP', name: '12 Example St', mode: 'By room' });
+  await insert(
+    'rooms',
+    { id: 'recR', code: '12E-R1', property_id: 'recP', status: 'Occupied', default_cents: 90_000 },
+    { id: 'recV', code: '12E-R2', property_id: 'recP', status: 'Vacant', default_cents: 80_000 },
+  );
+  await insert('tenants', { id: 'recA', name: 'Alex' });
+  await insert('tenancies', lease);
+  await insert('charges', bill);
   fetchMock.activate();
   fetchMock.disableNetConnect();
-  for (const method of ['GET', 'POST', 'PATCH']) {
-    fetchMock
-      .get(AIRTABLE_ORIGIN)
-      .intercept({ method, path: /.*/ })
-      .reply<object>(opts => {
-        const url = new URL(opts.path!, AIRTABLE_ORIGIN);
-        const [table, id] = url.pathname.split('/').slice(3);
-        const rows = tables[table!] ?? [];
-        if (method === 'GET') {
-          const target = url.searchParams
-            .get('filterByFormula')
-            ?.match(/RECORD_ID\(\)\s*=\s*["']([^"']+)/)?.[1];
-          return { statusCode: 200, data: { records: rows.filter(r => !target || r.id === target) } };
-        }
-        writes.push(method + ' ' + table);
-        if (failTable === table) return { statusCode: 500, data: { error: 'private failure' } };
-        const fields = parseBody(opts.body).fields;
-        const row: RecordRow =
-          method === 'POST'
-            ? {
-                id: 'recNew' + writes.length,
-                fields: {},
-                createdTime: new Date(1700000000000 + writes.length * 1000).toISOString(),
-              }
-            : rows.find(x => x.id === id)!;
-        Object.assign(row.fields, fields);
-        if (table === CHARGES) row.fields.Balance = row.fields.Amount;
-        if (method === 'POST') rows.push(row);
-        if (failTable === 'after:' + table)
-          return { statusCode: 504, data: { error: 'response lost after create' } };
-        return { statusCode: 200, data: row };
-      })
-      .persist();
-  }
-  init();
+  recordTelegram();
 });
-afterEach(() => fetchMock.deactivate());
-describe('/portfolio', { timeout: 60000 }, () => {
+afterEach(() => {
+  fetchMock.deactivate();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe('/portfolio', () => {
   it('shows a historical bond and its receipt while adjusting only the future rent bill', async () => {
-    tables[TENANCIES]![0]!.fields['Start Date'] = '2020-08-01';
-    const paid = {
-      Tenancy: ['recL'], Period: '2020-08', 'Due Date': '2020-08-01', Balance: 0, Status: 'Paid',
-    };
-    tables[CHARGES]!.push(
-      { id: 'recOld', fields: { ...paid, Label: 'August rent', Type: 'Rent', Amount: 900, Payments: ['recPaid'] } },
-      { id: 'recBond', fields: { ...paid, Label: 'Bond', Type: 'Bond', Amount: 700, Payments: ['recReceipt'] } },
+    await sql("UPDATE tenancies SET start_date='2020-08-01' WHERE id='recL'").run();
+    const past = { ...bill, period: '2020-08', due_date: '2020-08-01' };
+    await insert(
+      'charges',
+      { ...past, id: 'recOld', label: 'August rent' },
+      { ...past, id: 'recBond', label: 'Bond', kind: 'Bond', amount_cents: 70_000 },
     );
-    tables[PAYMENTS]!.push(
-      { id: 'recPaid', fields: { Label: 'Rent paid', Charge: ['recOld'], Amount: 900 } },
-      { id: 'recReceipt', fields: { Label: 'Bond paid', Charge: ['recBond'], Amount: 700 } },
+    await insert(
+      'payments',
+      { id: 'recPaid', label: 'Rent paid', charge_id: 'recOld', amount_cents: 90_000 },
+      { id: 'recReceipt', label: 'Bond paid', charge_id: 'recBond', amount_cents: 70_000 },
     );
-    const oldBills = structuredClone(tables[CHARGES]!.slice(1));
-    const receipts = structuredClone(tables[PAYMENTS]);
+    const before = await records();
     await openAlex();
     await tap('Tenancy records');
     expect(last().text).toContain('2020-08-01 Bond');
     expect(last().text).toContain('Received $700.00');
-    await tap('Back');
-    await tap('Adjust one bill');
-    await tap('$900');
+    await tapAll('Back', 'Adjust one bill', '$900');
     await say('850');
     await say('Discount');
     await tap('Confirm adjustment');
-    expect(writes).toEqual(['POST ' + CHANGES, 'PATCH ' + CHARGES]);
-    expect(tables[CHANGES]![0]!.fields.Charge).toEqual(['recC']);
-    expect(tables[CHARGES]![0]!.fields.Amount).toBe(850);
-    expect(tables[CHARGES]!.slice(1)).toEqual(oldBills);
-    expect(tables[PAYMENTS]).toEqual(receipts);
+    expect(await records()).toEqual({
+      ...before,
+      charges: [{ ...before.charges[0], amount_cents: 85_000 }, ...before.charges.slice(1)],
+      rent_changes: [expect.objectContaining({ charge_id: 'recC', kind: 'One-off', new_cents: 85_000 })],
+    });
   });
 
   it('browses from a private property to the current tenancy without writing', async () => {
+    const before = await snapshot();
     await say('/help');
     expect(last().text).toContain('/portfolio');
     await openAlex();
@@ -193,473 +238,698 @@ describe('/portfolio', { timeout: 60000 }, () => {
     button('Change rent');
     button('Adjust one bill');
     await tap('Tenancy records');
-    expect(last().text).toContain('900');
-    expect(writes).toEqual([]);
+    expect(last().text).toContain('$900.00 left of $900.00');
+    expect(await snapshot()).toEqual(before);
+    expect(await saves()).toBe(0);
   });
+
   it('rejects non-owner, group entry, forwarded buttons and cross-chat text without changing the draft', async () => {
+    const rows = await snapshot();
     await send(messageUpdate(++seq, '/portfolio', 987));
+    expect(last().text).toContain('Unauthorised');
     expect(last().text).not.toContain('Example');
-    const group = { id: -12, type: 'group' };
-    const msg = messageUpdate(++seq, '/portfolio') as any;
-    msg.message.chat = group;
-    await send(msg);
-    expect(last().text).not.toContain('Example');
+    await sayInGroup('/portfolio');
+    expect(last().text).toBe('Open /portfolio in your private chat with the bot.');
     await say('/portfolio');
     const old = button('Add property');
+    const oldMessage = last().message_id;
     await tap('Add property');
-    const before = await testEnv.SESSION_KV.get(key);
-    for (const text of ['Other chat', '/cancel', '/pay']) {
-      const m = messageUpdate(++seq, text) as any;
-      m.message.chat = group;
-      await send(m);
-    }
-    const cb = callbackUpdate(++seq, old) as any;
-    cb.callback_query.message.chat = group;
-    await send(cb);
-    await send(callbackUpdate(++seq, old));
+    const current = button('Cancel');
+    const currentMessage = last().message_id;
+    const before = await readSession();
+    for (const text of ['Other chat', '/cancel', '/pay']) await sayInGroup(text);
+    await press(old, oldMessage, group);
+    await press(current, currentMessage, group);
+    await press(old, oldMessage);
+    await press(current, currentMessage + 1);
+    expect(updates.at(-1)).toMatchObject({
+      method: 'answerCallbackQuery',
+      text: 'This step has expired. Open /portfolio again.',
+    });
     await say('/movein');
-    expect(await testEnv.SESSION_KV.get(key)).toBe(before);
-    expect(writes).toEqual([]);
+    expect(before.portfolio.draft).toEqual({ kind: 'addProperty' });
+    expect(await readSession()).toEqual(before);
+    expect(await snapshot()).toEqual(rows);
   });
+
   it('keeps an existing wizard and hides the command when disabled', async () => {
-    const session = JSON.stringify({ flow: 'pay', step: 'enter_amount' });
-    await testEnv.SESSION_KV.put(key, session);
+    const session = { flow: 'pay', step: 'enter_amount' };
+    await seedSession(session);
     await say('/portfolio');
-    expect(await testEnv.SESSION_KV.get(key)).toBe(session);
-    init({ ...enabled, PORTFOLIO_ENABLED: 'false' });
+    expect(await readSession()).toEqual(session);
+    settings = { PORTFOLIO_ENABLED: 'false' };
     await say('/help');
+    expect(last().text).toContain('/pay');
     expect(last().text).not.toContain('/portfolio');
   });
+
+  it('refuses an open review once management is switched off, while payments and reminders keep reading', async () => {
+    await reviewDiscount();
+    const confirm = hold('Confirm');
+    const before = await snapshot();
+    settings = { PORTFOLIO_ENABLED: 'false' };
+    await confirm();
+    expect(updates.at(-1)).toMatchObject({
+      method: 'answerCallbackQuery',
+      text: 'This step has expired. Open /portfolio again.',
+    });
+    await say('/portfolio');
+    expect(last().text).toBe('Portfolio management is unavailable.');
+    await say('/cancel');
+    await sql("UPDATE charges SET due_date='2026-12-20', period='2026-12' WHERE id='recC'").run();
+    await say('/reminder');
+    expect(last().text).toContain('12E-R1 Alex - subtotal $900.00');
+    await say('/pay');
+    await tap('Alex');
+    expect(labels()).toEqual([expect.stringContaining('January rent — $900.00'), '↩ Back']);
+    expect(await saves()).toBe(0);
+    expect((await stored('charges'))[0]!.amount_cents).toBe(before.charges[0].amount_cents);
+    expect(await stored('rent_changes')).toEqual([]);
+  });
+
   it('saves a property then one room, never replays a stale confirmation and leaves saved rows on cancel', async () => {
+    const before = await snapshot();
     await say('/portfolio');
     await tap('Add property');
     await say('27 Sample Rd');
     await tap('By room');
-    expect(writes).toEqual([]);
-    const old = button('Save property');
+    expect(await snapshot()).toEqual(before);
+    const old = hold('Save property');
     await tap('Save property');
     await tap('Add room');
     await say('27S-R1');
     await say('850');
     await tap('Save room');
-    expect(writes).toEqual(['POST ' + PROPS, 'POST ' + ROOMS]);
-    expect(tables[ROOMS]!.at(-1)!.fields).toMatchObject({
-      Code: '27S-R1',
-      Property: ['recNew1'],
-      'Default Rent': 850,
-      Status: 'Vacant',
+    const after = await snapshot();
+    const property = after.properties.at(-1)!;
+    expect(after).toEqual({
+      ...before,
+      properties: [...before.properties, expect.objectContaining({ name: '27 Sample Rd', mode: 'By room' })],
+      rooms: [
+        ...before.rooms,
+        expect.objectContaining({
+          code: '27S-R1',
+          property_id: property.id,
+          default_cents: 85_000,
+          status: 'Vacant',
+        }),
+      ],
     });
     await tap('Add another');
-    await send(callbackUpdate(++seq, old));
+    await old();
     await say('/cancel');
-    expect(writes).toHaveLength(2);
+    expect(await snapshot()).toEqual(after);
+    expect(await saves()).toBe(2);
   });
-  it('preserves a partially saved entire property and reports an uncertain room create', async () => {
+
+  async function reviewWholeProperty() {
     await say('/portfolio');
     await tap('Add property');
     await say('Flat');
     await tap('Entire property');
     await say('FLAT');
     await say('950');
-    failTable = ROOMS;
+  }
+
+  it('saves neither an entire property nor its space when the space is refused', async () => {
+    await reviewWholeProperty();
+    const before = await snapshot();
+    const old = hold('Save property');
+    await rejectWrites('rooms', 'INSERT');
     await tap('Save property');
-    expect(writes).toHaveLength(2);
-    expect(last().text).toMatch(/check/i);
-    expect(last().text).not.toContain('private failure');
+    expect(last().text).toBe('Nothing was saved. Open /portfolio to review the records again.');
+    expect(JSON.stringify(updates)).not.toContain(PRIVATE_DETAIL);
+    await old();
+    expect(await snapshot()).toEqual(before);
+    expect(await saves()).toBe(0);
   });
+
+  it('reports an entire property as uncertain when the reply is lost before saving, and does not retry', async () => {
+    await reviewWholeProperty();
+    const before = await snapshot();
+    const old = hold('Save property');
+    const batch = loseBatch('before commit');
+    await tap('Save property');
+    expect(last().text).toMatch(
+      /^Save status uncertain\. Check the rental records before retrying\. Reference [0-9a-f]{12}\.$/,
+    );
+    expect(JSON.stringify(updates)).not.toContain(PRIVATE_DETAIL);
+    await old();
+    expect(batch).toHaveBeenCalledTimes(1);
+    expect(await snapshot()).toEqual(before);
+  });
+
   it('archives a vacant space and restores the same record', async () => {
+    const before = await snapshot();
+    await openVacantRoom();
+    await tapAll('Room settings', 'Archive', 'Confirm');
+    expect((await stored('rooms'))[1]).toEqual({ ...before.rooms[1], status: 'Archived' });
     await say('/portfolio');
     await tap('Example');
-    await tap('12E-R2');
-    await tap('Room settings');
-    await tap('Archive');
-    await tap('Confirm');
-    expect(tables[ROOMS]![1]!.fields.Status).toBe('Archived');
-    await say('/portfolio');
-    await tap('Example');
-    await tap('Archived');
-    await tap('12E-R2');
-    await tap('Restore');
-    await tap('Confirm');
-    expect(tables[ROOMS]![1]!.fields.Status).toBe('Vacant');
+    expect(labels().join()).not.toContain('12E-R2');
+    await tapAll('Archived', '12E-R2');
+    expect(labels()).not.toContain('Move tenant in');
+    await tapAll('Restore', 'Confirm');
+    expect(await snapshot()).toEqual(before);
+    expect(await saves()).toBe(2);
   });
+
   it('rejects a stale archive review if someone booked the room', async () => {
-    await say('/portfolio');
-    await tap('Example');
-    await tap('12E-R2');
-    await tap('Room settings');
-    await tap('Archive');
-    tables[TENANCIES]![0]!.fields.Room = ['recV'];
+    await openVacantRoom();
+    await tapAll('Room settings', 'Archive');
+    await sql("UPDATE tenancies SET room_id='recV' WHERE id='recL'").run();
+    const before = await snapshot();
     await tap('Confirm');
-    expect(writes).toEqual([]);
+    expect(last().text).toContain('This space is occupied, reserved or unavailable.');
+    expect(await snapshot()).toEqual(before);
   });
+
+  it('offers no move-in or archive for a room in Maintenance, and refuses an archive reviewed before it', async () => {
+    await openVacantRoom();
+    button('Move tenant in');
+    await tapAll('Room settings', 'Archive');
+    await sql("UPDATE rooms SET status='Maintenance' WHERE id='recV'").run();
+    const before = await snapshot();
+    await tap('Confirm');
+    expect(last().text).toContain('This space is occupied, reserved or unavailable.');
+    await say('/cancel');
+    await openVacantRoom();
+    expect(last().text).toContain('Maintenance');
+    expect(labels()).not.toContain('Move tenant in');
+    await tap('Room settings');
+    expect(labels()).toEqual(['Edit code', 'Edit default rent', '‹ Back']);
+    expect(await snapshot()).toEqual(before);
+  });
+
   it('hands off into the existing private move-in flow for the selected room', async () => {
-    await say('/portfolio');
-    await tap('Example');
-    await tap('12E-R2');
+    const before = await snapshot();
+    await openVacantRoom();
     await tap('Move tenant in');
-    expect(JSON.parse((await testEnv.SESSION_KV.get(key))!)).toMatchObject({
+    expect(await readSession()).toMatchObject({
       flow: 'movein',
       roomId: 'recV',
       privateChatId: USER_ID,
       step: 'mi_enter_name',
     });
-    expect(writes).toEqual([]);
+    expect(await snapshot()).toEqual(before);
   });
+
   it('schedules, adjusts, restores and cancels while preserving the baseline and bill ID', async () => {
-    await openAlex();
-    await tap('Change rent');
-    await tap('Later date');
-    await say(due);
-    await say('950');
-    await tap('Skip');
+    const before = await records();
+    const billWith = (amount_cents: number) => [{ ...before.charges[0], amount_cents }];
+    await reviewRentFromDue();
     await tap('Confirm');
-    expect(tables[CHARGES]![0]!.fields.Amount).toBe(950);
+    expect(await stored('charges')).toEqual(billWith(95_000));
     await openAlex();
-    await tap('Adjust one bill');
-    await tap('950');
+    await tapAll('Adjust one bill', '950');
     await say('850');
     await say('Discount');
     await tap('Confirm');
-    expect(tables[CHARGES]![0]!.fields.Amount).toBe(850);
+    expect(await stored('charges')).toEqual(billWith(85_000));
     await openAlex();
-    await tap('Adjust one bill');
-    await tap('850');
-    await tap('Restore');
+    await tapAll('Adjust one bill', '850', 'Restore');
     await say('Corrected');
     await tap('Confirm');
-    expect(tables[CHARGES]![0]!.fields.Amount).toBe(950);
+    expect(await stored('charges')).toEqual(billWith(95_000));
     await openAlex();
-    await tap('Rent changes');
-    await tap('Ongoing');
-    await tap('Cancel scheduled');
-    await tap('Confirm');
-    expect(tables[CHARGES]![0]!.fields.Amount).toBe(900);
-    expect(tables[TENANCIES]![0]!.fields['Monthly Rent']).toBe(900);
-    expect(tables[CHANGES]!.map(x => x.fields.Type)).toEqual(['Ongoing', 'One-off', 'Restore', 'Cancel']);
-    expect(tables[CHANGES]![1]!.fields).toMatchObject({
-      Charge: ['recC'],
-      Tenancy: ['recL'],
-      'Previous Amount': 950,
-      'New Amount': 850,
-      Reason: 'Discount',
+    await tapAll('Rent changes', 'Ongoing', 'Cancel scheduled', 'Confirm');
+    const decision = { tenancy_id: 'recL', effective_date: due };
+    expect(await records()).toEqual({
+      ...before,
+      rent_changes: [
+        { ...decision, kind: 'Ongoing', charge_id: null, previous_cents: 90_000, new_cents: 95_000, reason: null },
+        {
+          ...decision, kind: 'One-off', charge_id: 'recC', previous_cents: 95_000, new_cents: 85_000,
+          reason: 'Discount',
+        },
+        {
+          ...decision, kind: 'Restore', charge_id: 'recC', previous_cents: 85_000, new_cents: 95_000,
+          reason: 'Corrected',
+        },
+        { ...decision, kind: 'Cancel', charge_id: null, previous_cents: 95_000, new_cents: 90_000, reason: null },
+      ].map((row) => expect.objectContaining(row)),
     });
+    const times = (await stored('rent_changes')).map((row) => String(row.created_at));
+    expect(new Set(times).size).toBe(4);
+    expect(times).toEqual([...times].sort());
   });
+
+  it('uses the newest decision by time, even when an older one was stored after it', async () => {
+    await insert(
+      'rent_changes',
+      { ...ongoing, id: 'recNewer', new_cents: 97_000, created_at: '2026-12-02T00:00:00.000Z' },
+      ongoing,
+    );
+    await sql("UPDATE charges SET amount_cents=97000 WHERE id='recC'").run();
+    await openAlex();
+    expect(last().text).toContain('Current monthly rent · $900.00');
+    expect(last().text).toContain('From 1 Jan 2027 · $970.00');
+  });
+
+  it('refuses to price two decisions for the same date that share a timestamp', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await insert('rent_changes', ongoing, { ...ongoing, id: 'recTie', new_cents: 97_000 });
+    const before = await snapshot();
+    await say('/portfolio');
+    await tap('Example');
+    expect(last().text).toContain('Could not complete this step.');
+    expect(last().text).not.toMatch(/950|970/);
+    expect(loggedText(errors)).toContain('portfolio');
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('accepts a bill decision and a schedule decision at the same moment, and restores before repricing', async () => {
+    await insert('rent_changes', ongoing, oneOff);
+    await sql("UPDATE charges SET amount_cents=85000 WHERE id='recC'").run();
+    const before = await snapshot();
+    await openAlex();
+    expect(last().text).toContain('From 1 Jan 2027 · $950.00');
+    await tap('Change rent');
+    await tap('1 Jan 2027');
+    await say('990');
+    await tap('Skip');
+    expect(last().text).toContain(`Restore the one-off adjustment for ${due} first.`);
+    expect(await snapshot()).toEqual(before);
+  });
+
   it('blocks an adjustment if a payment appeared after review', async () => {
+    await reviewDiscount();
+    await insert('payments', { id: 'recPaid', label: 'Part', charge_id: 'recC', amount_cents: 40_000 });
+    const before = await snapshot();
+    await tap('Confirm');
+    expect(last().text).toContain(`${due} is protected. Only unpaid regular rent can change.`);
+    expect(await snapshot()).toEqual(before);
+    expect(await saves()).toBe(0);
+  });
+
+  it('saves nothing if a payment lands between the final check and the save', async () => {
+    await reviewDiscount();
+    const batch = db.batch.bind(db);
+    vi.spyOn(db, 'batch').mockImplementationOnce(async (statements) => {
+      await insert('payments', { id: 'recPaid', label: 'Part', charge_id: 'recC', amount_cents: 40_000 });
+      return batch(statements);
+    });
+    await tap('Confirm');
+    expect(last().text).toBe('Nothing was saved. Open /portfolio to review the records again.');
+    expect(await stored('rent_changes')).toEqual([]);
+    expect(await stored('charges')).toEqual([
+      expect.objectContaining({ amount_cents: 90_000, paid_cents: 40_000 }),
+    ]);
+    expect(await saves()).toBe(0);
+  });
+
+  it.each([40_000, 90_000])('never offers or reprices a bill with %i cents already paid', async (paid) => {
+    await insert('payments', { id: 'recPaid', label: 'Paid', charge_id: 'recC', amount_cents: paid });
+    const before = await snapshot();
     await openAlex();
     await tap('Adjust one bill');
-    await tap('900');
-    await say('850');
-    await say('Discount');
-    Object.assign(tables[CHARGES]![0]!.fields, { Balance: 500, Payments: ['recPaid'] });
+    expect(last().text).toContain('No eligible unpaid rent bills.');
+    expect(labels()).toEqual(['‹ Back', 'Cancel']);
+    await say('/cancel');
+    await reviewRentFromDue();
+    expect(last().text).toContain(`${due} is protected. Only unpaid regular rent can change.`);
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('saves neither the rent decision nor the new amount when the bill update is refused', async () => {
+    await reviewRentFromDue();
+    const before = await snapshot();
+    await rejectWrites('charges', 'UPDATE');
     await tap('Confirm');
-    expect(writes).toEqual([]);
+    expect(last().text).toBe('Nothing was saved. Open /portfolio to review the records again.');
+    expect(await snapshot()).toEqual(before);
+    expect(await saves()).toBe(0);
+  });
+
+  it('saves once when two Confirm taps reach the lock together', async () => {
+    await say('/portfolio');
+    await tap('Add property');
+    await say('27 Sample Rd');
+    await tap('By room');
+    const lock = testEnv.CONFIRM_LOCK;
+    let arrived = 0;
+    let open = () => {};
+    const both = new Promise<void>((resolve) => { open = resolve; });
+    settings = {
+      ...settings,
+      CONFIRM_LOCK: {
+        idFromName: (name: string) => lock.idFromName(name),
+        get: (id: DurableObjectId) => ({
+          async claim(opId: string) {
+            if (++arrived === 2) open();
+            await both;
+            return lock.get(id).claim(opId);
+          },
+        }),
+      } as unknown as Env['CONFIRM_LOCK'],
+    };
+    const confirm = hold('Save property');
+    const seen = updates.length;
+    await Promise.all([confirm(), confirm()]);
+    const replies = updates.slice(seen).flatMap((x) => (x.text ? [String(x.text)] : []));
+    expect(replies.sort()).toEqual([
+      expect.stringContaining('Saved · Add 27 Sample Rd'),
+      expect.stringContaining('This save is already in progress or finished.'),
+    ]);
+    expect((await stored('properties')).map((row) => row.name)).toEqual(['12 Example St', '27 Sample Rd']);
+    expect(await saves()).toBe(1);
   });
 });
 
 it('does not save a payment when a previously displayed balance changes', async () => {
-  await testEnv.SESSION_KV.put(
-    key,
-    JSON.stringify({
-      flow: 'pay',
-      step: 'confirm',
-      opId: '0123456789ab',
-      chargeId: 'recC',
-      tenancyId: 'recL',
-      chargeLabel: 'February rent',
-      chargeBalance: 950,
-      amount: 950,
-      date: today,
-      method: 'Cash',
-    }),
-  );
+  const before = await snapshot();
+  await seedSession({
+    flow: 'pay',
+    step: 'confirm',
+    opId: '0123456789ab',
+    chargeId: 'recC',
+    tenancyId: 'recL',
+    tenancyLabel: '12E-R1 Alex',
+    tenantId: 'recA',
+    tenantName: 'Alex',
+    chargeLabel: 'January rent',
+    chargeBalance: 950,
+    amount: 950,
+    date: today,
+    method: 'Cash',
+  });
   await send(callbackUpdate(++seq, 'confirm:yes:0123456789ab'));
-  expect(writes).toEqual([]);
-  expect(last().text).toContain('/pay');
+  expect(await snapshot()).toEqual(before);
+  expect(last().text).toBe('This bill changed. Nothing was saved. Use /pay to review the current balance.');
 });
 
 it('preserves the move-out picker even though its step is idle', async () => {
-  const state = JSON.stringify({ flow: 'moveout', step: 'idle', choices: {} });
-  await testEnv.SESSION_KV.put(key, state);
+  const state = { flow: 'moveout', step: 'idle', choices: {} };
+  await seedSession(state);
   await say('/portfolio');
-  expect(await testEnv.SESSION_KV.get(key)).toBe(state);
+  expect(await readSession()).toEqual(state);
 });
+
 it('retains valid amount and reason while editing the same bill and invalidates the old review', async () => {
-  await openAlex();
-  await tap('Adjust one bill');
-  await tap('900');
-  await say('850');
-  await say('Discount');
+  const before = await snapshot();
+  await reviewDiscount();
   const old = button('Confirm');
-  await tap('Edit');
-  await tap('Adjust amount');
-  await tap('850');
-  await tap('Discount');
+  const confirmOld = hold('Confirm');
+  await tapAll('Edit', 'Adjust amount', '850', 'Discount');
   expect(button('Confirm')).not.toBe(old);
-  expect(writes).toEqual([]);
-});
-it('paginates duplicate labels, distinguishes them and refuses expired taps', async () => {
-  for (let i = 0; i < 9; i++)
-    tables[PROPS]!.push({ id: 'recSame' + i, fields: { Name: 'Same', 'Rental Mode': 'By unit' } });
-  await say('/portfolio');
-  await tap('Next');
-  const labels = last()
-    .reply_markup.inline_keyboard.flat()
-    .map((b: { text: string }) => b.text);
-  expect(new Set(labels).size).toBe(labels.length);
-  const old = button('Previous');
-  await testEnv.SESSION_KV.delete(key);
-  await send(callbackUpdate(++seq, old));
+  await confirmOld();
   expect(updates.at(-1).text).toContain('expired');
-  expect(writes).toEqual([]);
+  expect(await snapshot()).toEqual(before);
 });
+
+it('paginates duplicate labels, distinguishes them and refuses expired taps', async () => {
+  for (let i = 0; i < 9; i++) await insert('properties', { id: 'recSame' + i, name: 'Same', mode: 'By unit' });
+  const before = await snapshot();
+  await say('/portfolio');
+  const first = labels();
+  await tap('Next');
+  const second = labels();
+  expect(new Set(second).size).toBe(second.length);
+  const properties = [...first, ...second].filter((label) => /Same|Example/.test(label));
+  expect(properties).toHaveLength(10);
+  expect(new Set(properties).size).toBe(10);
+  const old = hold('Previous');
+  await testEnv.SESSION_KV.delete('session:' + USER_ID);
+  await old();
+  expect(updates.at(-1).text).toContain('expired');
+  expect(await snapshot()).toEqual(before);
+});
+
 it('keeps the private restriction during the move-in handoff including misaddressed commands', async () => {
-  await say('/portfolio');
-  await tap('Example');
-  await tap('12E-R2');
+  await openVacantRoom();
   await tap('Move tenant in');
-  const before = await testEnv.SESSION_KV.get(key);
-  for (const text of ['Alex', '/cancel', '/help@another_bot']) {
-    const m = messageUpdate(++seq, text) as any;
-    m.message.chat = { id: -1, type: 'group' };
-    await send(m);
-  }
+  const before = await readSession();
+  for (const text of ['Alex', '/cancel', '/help@another_bot']) await sayInGroup(text);
   await say('/unknown');
-  expect(await testEnv.SESSION_KV.get(key)).toBe(before);
+  expect(before.flow).toBe('movein');
+  expect(await readSession()).toEqual(before);
 });
+
 it('finishes a missing whole-property space without recreating the property', async () => {
-  tables[PROPS]!.push({ id: 'recFlat', fields: { Name: 'Flat', 'Rental Mode': 'Entire property' } });
+  await insert('properties', { id: 'recFlat', name: 'Flat', mode: 'Entire property' });
+  const before = await snapshot();
   await say('/portfolio');
-  await tap('Flat');
-  await tap('Add space');
-  await tap('Use FLAT');
+  await tapAll('Flat', 'Add space', 'Use FLAT');
   await say('900');
   await tap('Save space');
-  expect(writes).toEqual(['POST ' + ROOMS]);
-  expect(tables[ROOMS]!.at(-1)!.fields.Property).toEqual(['recFlat']);
+  expect(await snapshot()).toEqual({
+    ...before,
+    rooms: [
+      ...before.rooms,
+      expect.objectContaining({ code: 'FLAT', property_id: 'recFlat', default_cents: 90_000, status: 'Vacant' }),
+    ],
+  });
   await tap('Finish');
   button('Edit property');
 });
+
 it('saves edits independently and rejects duplicates including archived codes', async () => {
-  tables[ROOMS]![0]!.fields.Status = 'Archived';
+  await sql("UPDATE rooms SET status='Archived' WHERE id='recR'").run();
+  const before = await snapshot();
   await say('/portfolio');
-  await tap('Example');
-  await tap('Edit property');
+  await tapAll('Example', 'Edit property');
   await say('New label');
-  await tap('Confirm');
-  await tap('Finish');
-  await tap('12E-R2');
-  await tap('Room settings');
-  await tap('Edit code');
+  await tapAll('Confirm', 'Finish', '12E-R2', 'Room settings', 'Edit code');
   await say('12e-r1');
   expect(last().text).toMatch(/in use/);
   await say('NEW2');
-  await tap('Confirm');
-  await tap('Finish');
-  await tap('NEW2');
-  await tap('Room settings');
-  await tap('Edit default');
+  await tapAll('Confirm', 'Finish', 'NEW2', 'Room settings', 'Edit default');
   await say('888.25');
   await tap('Confirm');
-  expect(tables[ROOMS]![1]!.fields).toMatchObject({
-    Code: 'NEW2',
-    'Default Rent': 888.25,
-    Property: ['recP'],
+  expect(await snapshot()).toEqual({
+    ...before,
+    properties: [{ ...before.properties[0], name: 'New label' }],
+    rooms: [before.rooms[0], { ...before.rooms[1], code: 'NEW2', default_cents: 88_825 }],
   });
-  expect(writes).toEqual(['PATCH ' + PROPS, 'PATCH ' + ROOMS, 'PATCH ' + ROOMS]);
+  expect(await saves()).toBe(3);
 });
 
 it('returns to rental mode from a whole-property code and supports units', async () => {
+  const before = await snapshot();
   await say('/portfolio');
   await tap('Add property');
   await say('New');
-  await tap('Entire property');
-  await tap('Back');
-  await tap('By unit');
-  await tap('Save property');
-  await tap('Add unit');
+  await tapAll('Entire property', 'Back', 'By unit', 'Save property', 'Add unit');
   button('Use NEW-U1');
-  expect(writes).toEqual(['POST ' + PROPS]);
+  expect(await snapshot()).toEqual({
+    ...before,
+    properties: [...before.properties, expect.objectContaining({ name: 'New', mode: 'By unit' })],
+  });
 });
 
 it('requires another rent review after a same-name renter relink', async () => {
-  await openAlex();
-  await tap('Adjust one bill');
-  await tap('900');
-  await say('850');
-  await say('Discount');
-  tables[TENANTS]!.push({ id: 'recOther', fields: { Name: 'Alex' } });
-  tables[TENANCIES]![0]!.fields.Tenant = ['recOther'];
+  await reviewDiscount();
+  await relinkToSameName();
+  const before = await snapshot();
   await tap('Confirm');
   expect(last().text).toContain('Review again');
-  expect(writes).toEqual([]);
+  expect(await snapshot()).toEqual(before);
 });
 
-it('refuses to treat an unlinked rent bill as a missing period', async () => {
-  await openAlex();
-  await tap('Change rent');
-  await tap('Later date');
-  await say(due);
-  await say('950');
-  await tap('Skip');
-  delete tables[CHARGES]![0]!.fields.Tenancy;
-  await tap('Confirm');
-  expect(last().text).toMatch(/unlinked/i);
-  expect(writes).toEqual([]);
+it('cannot treat a rent bill as a missing period, because the database refuses to unlink or repeat it', async () => {
+  await insert('tenancies', { ...lease, id: 'recSecond', room_id: 'recV' });
+  const before = await snapshot();
+  await expect(sql("UPDATE charges SET tenancy_id=NULL WHERE id='recC'").run()).rejects.toThrow(/NOT NULL/);
+  await expect(sql("UPDATE charges SET tenancy_id='recSecond' WHERE id='recC'").run()).rejects.toThrow(
+    /immutable bill owner/,
+  );
+  await expect(insert('charges', { ...bill, id: 'recLoose', tenancy_id: null })).rejects.toThrow(/NOT NULL/);
+  await expect(insert('charges', { ...bill, id: 'recBroken', tenancy_id: 'recGone' })).rejects.toThrow(
+    /FOREIGN KEY/,
+  );
+  await expect(insert('charges', { ...bill, id: 'recTwin' })).rejects.toThrow(/UNIQUE/);
+  expect(await snapshot()).toEqual(before);
 });
 
-it.each(['mi', 'mo'])('rejects stale %s cancellation without erasing a newer review', async prefix => {
-  const state = JSON.stringify({
+it.each(['mi', 'mo'])('rejects stale %s cancellation without erasing a newer review', async (prefix) => {
+  const state = {
     flow: prefix === 'mi' ? 'movein' : 'moveout',
     step: prefix + '_confirm',
     opId: '123456789abc',
-  });
-  await testEnv.SESSION_KV.put(key, state);
+  };
+  await seedSession(state);
   await send(callbackUpdate(++seq, prefix + ':cancel'));
   await send(callbackUpdate(++seq, prefix + ':cancel:aaaaaaaaaaaa'));
-  expect(await testEnv.SESSION_KV.get(key)).toBe(state);
-  expect(updates.every(x => x.method !== 'editMessageText')).toBe(true);
+  expect(await readSession()).toEqual(state);
+  expect(updates.length).toBeGreaterThan(0);
+  expect(updates.every((x) => x.method !== 'editMessageText')).toBe(true);
 });
 
 it.each([true, false])(
   'checks linked identity before recording a partial receipt (relinked %s)',
-  async relink => {
+  async (relink) => {
     await say('/pay');
-    await tap('Alex');
-    await tap('February');
+    await tapAll('Alex', 'January');
     await say('300');
-    await tap('Cash');
-    await send(callbackUpdate(++seq, 'date:' + today));
-    if (relink) {
-      tables[TENANTS]!.push({ id: 'recOther', fields: { Name: 'Alex' } });
-      tables[TENANCIES]![0]!.fields.Tenant = ['recOther'];
-    }
+    await tapAll('Cash', 'Today');
+    if (relink) await relinkToSameName();
+    const before = await records();
     await tap('Confirm');
     if (relink) {
-      expect(writes).toEqual([]);
-      expect(last().text).toContain('/pay');
+      expect(await records()).toEqual(before);
+      expect(last().text).toBe('The linked renter or agreement changed. Nothing was saved. Review it with /pay.');
       return;
     }
-    expect(tables[PAYMENTS]![0]!.fields).toMatchObject({
-      Amount: 300,
-      Charge: ['recC'],
-      Label: expect.stringMatching(/^Alex /),
+    expect(await records()).toEqual({
+      ...before,
+      charges: [{ ...before.charges[0], paid_cents: 30_000 }],
+      payments: [
+        expect.objectContaining({
+          amount_cents: 30_000,
+          charge_id: 'recC',
+          label: expect.stringMatching(/^Alex /),
+          method: 'Cash',
+          paid_date: today,
+        }),
+      ],
     });
   },
 );
 
 it('keeps two independent saves, suggests the next code and discards only the unfinished room', async () => {
-  tables[PROPS] = [];
-  tables[ROOMS] = [];
+  const before = await snapshot();
   await say('/portfolio');
   await tap('Add property');
   await say('27 Sample Rd');
-  await tap('By room');
-  await tap('Save property');
-  await tap('Add room');
-  await tap('Use 27S-R1');
+  await tapAll('By room', 'Save property', 'Add room', 'Use 27S-R1');
   await say('850');
-  await tap('Save room');
-  await tap('Add another');
-  await tap('Use 27S-R2');
+  await tapAll('Save room', 'Add another', 'Use 27S-R2');
   await say('860');
-  await tap('Save room');
-  await tap('Add another');
-  await tap('Use 27S-R3');
-  await tap('Cancel');
+  await tapAll('Save room', 'Add another', 'Use 27S-R3', 'Cancel');
   button('27S-R1');
   button('27S-R2');
-  expect(writes).toEqual(['POST ' + PROPS, 'POST ' + ROOMS, 'POST ' + ROOMS]);
+  const after = await snapshot();
+  expect(after.properties.slice(1)).toEqual([expect.objectContaining({ name: '27 Sample Rd' })]);
+  const property_id = after.properties[1].id;
+  expect(after).toEqual({
+    ...before,
+    properties: after.properties,
+    rooms: [
+      ...before.rooms,
+      expect.objectContaining({ code: '27S-R1', default_cents: 85_000, property_id }),
+      expect.objectContaining({ code: '27S-R2', default_cents: 86_000, property_id }),
+    ],
+  });
+  expect(await saves()).toBe(3);
 });
 
 it('shows a former agreement and linked receipt without rent edit actions', async () => {
-  Object.assign(tables[TENANCIES]![0]!.fields, { 'Start Date': '2020-01-01', 'End Date': '2021-01-01' });
-  tables[PAYMENTS]!.push({
-    id: 'recPaid',
-    fields: { Label: 'Receipt', Charge: ['recC'], Amount: 100, 'Paid Date': '2021-01-01' },
+  await sql("UPDATE tenancies SET start_date='2020-01-01', end_date='2021-01-01' WHERE id='recL'").run();
+  await sql("UPDATE charges SET period='2021-01', due_date='2021-01-01' WHERE id='recC'").run();
+  await insert('payments', {
+    id: 'recPaid', label: 'Receipt', charge_id: 'recC', amount_cents: 10_000, paid_date: '2021-01-01',
   });
+  const before = await snapshot();
   await openAlex();
-  await tap('Former tenancies');
-  await tap('Alex');
+  await tapAll('Former tenancies', 'Alex');
   expect(last().text).toContain('Last monthly rent');
-  expect(JSON.stringify(last())).not.toContain('Change rent');
+  expect(JSON.stringify(last())).not.toMatch(/Change rent|Adjust one bill/);
   await tap('Tenancy records');
-  expect(last().text).toContain('Received $100.00');
-  expect(writes).toEqual([]);
+  expect(last().text).toContain('$800.00 left of $900.00');
+  expect(last().text).toContain('Received $100.00 · 2021-01-01');
+  expect(await snapshot()).toEqual(before);
 });
 
-it('creates only the missing rent explicitly reviewed inside the normal horizon', async () => {
-  const day = Number(today.slice(8));
-  const first = day <= 28 ? today : due;
-  Object.assign(tables[TENANCIES]![0]!.fields, {
-    'Start Date': '2020-01-01',
-    'Due Day': day <= 28 ? day : 1,
-    'End Date': first === today ? due : first,
-  });
-  tables[CHARGES] = [];
-  await openAlex();
-  await tap('Change rent');
-  await tap('$900');
-  await say('970');
-  await tap('Skip');
-  const count = last().text.match(/Create missing rent/g)?.length;
-  expect(count).toBeGreaterThan(0);
-  expect(writes).toEqual([]);
-  await tap('Confirm');
-  expect(tables[CHARGES]).toHaveLength(count);
-  expect(tables[CHARGES]![0]!.fields).toMatchObject({ Tenancy: ['recL'], Amount: 970, 'Due Date': first });
-});
-it('refuses an oversized review before appending history', async () => {
-  for (const i of [1, 2]) {
-    const date = new Date(Date.UTC(+due.slice(0, 4), +due.slice(5, 7) - 1 + i, 1)).toISOString().slice(0, 10);
-    tables[CHARGES]!.push({
-      id: 'recExtra' + i,
-      fields: { ...tables[CHARGES]![0]!.fields, Period: date.slice(0, 7), 'Due Date': date },
+it.each([
+  { on: '2026-12-09', dueDay: 9, created: ['2026-12-09'] },
+  { on: '2026-12-15', dueDay: 15, created: ['2026-12-15', '2027-01-15'] },
+])(
+  'creates only the missing rent explicitly reviewed inside the normal horizon (on $on)',
+  async ({ on, dueDay, created }) => {
+    setClock(on);
+    await insert('rooms', { id: 'recEmpty', code: '12E-R3', property_id: 'recP', status: 'Occupied' });
+    await insert('tenants', { id: 'recSam', name: 'Sam' });
+    await insert('tenancies', {
+      ...lease, id: 'recSamLease', label: '12E-R3 Sam', room_id: 'recEmpty', tenant_id: 'recSam',
+      start_date: '2020-01-01', end_date: '2027-02-20', due_day: dueDay,
     });
-  }
-  await openAlex();
-  await tap('Change rent');
-  await tap('Later date');
-  await say(due);
-  await say('950');
-  await tap('Skip');
+    const before = await records();
+    await say('/portfolio');
+    await tapAll('Example', '12E-R3', 'Change rent', '$900');
+    await say('970');
+    await tap('Skip');
+    expect(last().text.match(/Create missing rent/g)).toHaveLength(created.length);
+    expect(await records()).toEqual(before);
+    await tap('Confirm');
+    expect(await records()).toEqual({
+      ...before,
+      charges: [
+        ...before.charges,
+        ...created.map((due_date) =>
+          expect.objectContaining({
+            tenancy_id: 'recSamLease', kind: 'Rent', period: due_date.slice(0, 7), due_date, amount_cents: 97_000,
+          }),
+        ),
+      ],
+      rent_changes: [
+        expect.objectContaining({ tenancy_id: 'recSamLease', kind: 'Ongoing', effective_date: on, new_cents: 97_000 }),
+      ],
+    });
+  },
+);
+
+it('refuses an oversized review before appending history', async () => {
+  await insert(
+    'charges',
+    { ...bill, id: 'recExtra1', period: '2027-02', due_date: '2027-02-01' },
+    { ...bill, id: 'recExtra2', period: '2027-03', due_date: '2027-03-01' },
+  );
+  const before = await snapshot();
+  await reviewRentFromDue();
   await tap('Confirm');
   expect(last().text).toContain('too many writes');
-  expect(writes).toEqual([]);
+  expect(await snapshot()).toEqual(before);
 });
 
-it('does not replay a duplicate-label create when Airtable saved but returned a gateway timeout', async () => {
-  await say('/portfolio');
-  await tap('Add property');
-  await say('12 Example St');
-  await tap('By room');
-  expect(last().text).toContain('already uses');
-  const old = button('Save separate');
-  failTable = 'after:' + PROPS;
-  await tap('Save separate');
-  expect(last().text).toContain('could not be verified');
-  await send(callbackUpdate(++seq, old));
-  expect(tables[PROPS]).toHaveLength(2);
-  expect(writes).toEqual(['POST ' + PROPS]);
-});
+it.each(['after commit', 'before commit'] as const)(
+  'does not replay a duplicate-label create when the database reply is lost %s',
+  async (moment) => {
+    await say('/portfolio');
+    await tap('Add property');
+    await say('12 Example St');
+    await tap('By room');
+    expect(last().text).toContain('already uses');
+    const old = hold('Save separate');
+    const batch = loseBatch(moment);
+    await tap('Save separate');
+    const saved = moment === 'after commit';
+    expect(last().text).toContain(saved ? 'Saved · Add 12 Example St' : 'Save status uncertain.');
+    expect(JSON.stringify(updates)).not.toContain(PRIVATE_DETAIL);
+    await old();
+    expect(updates.at(-1).text).toContain('expired');
+    expect(batch).toHaveBeenCalledTimes(1);
+    expect(await stored('properties')).toHaveLength(saved ? 2 : 1);
+    expect(await saves()).toBe(saved ? 1 : 0);
+  },
+);
 
 it('rejects delayed text and a failed confirmation claim without losing the draft', async () => {
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const before = await snapshot();
   await say('/portfolio');
   await tap('Add property');
-  await send(messageUpdate(seq - 1, 'Delayed name'));
+  const { portfolio } = await readSession();
+  const delayedUpdate = messageUpdate(++seq, 'Delayed name') as any;
+  delayedUpdate.update_id = portfolio.lastUpdate;
+  await send(delayedUpdate);
+  const delayedMessage = messageUpdate(++seq, 'Delayed name') as any;
+  delayedMessage.message.message_id = portfolio.promptId;
+  await send(delayedMessage);
+  expect((await readSession()).portfolio).toEqual(portfolio);
   await say('New place');
   await tap('By room');
-  const stored = await testEnv.SESSION_KV.get(key);
-  init({
-    ...enabled,
+  const session = await readSession();
+  settings = {
+    ...settings,
     CONFIRM_LOCK: {
       idFromName() {
         throw Error('unavailable');
       },
-    } as unknown as typeof enabled.CONFIRM_LOCK,
-  });
+    } as unknown as Env['CONFIRM_LOCK'],
+  };
   await tap('Save property');
   expect(last().text).toContain('Nothing was written');
-  expect(await testEnv.SESSION_KV.get(key)).toBe(stored);
-  expect(writes).toEqual([]);
+  expect(loggedText(errors)).toContain('claim Confirm');
+  expect(await readSession()).toEqual(session);
+  expect(await snapshot()).toEqual(before);
 });
