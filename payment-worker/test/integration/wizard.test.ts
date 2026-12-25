@@ -1,135 +1,90 @@
-import { SELF, env, fetchMock } from 'cloudflare:test';
+import { fetchMock } from 'cloudflare:test';
+import { addDaysISO } from '@rent/tenancy';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Env } from '../../src/types';
-import { OP_ID, buttonData, confirmButton } from './helpers';
-
-const AIRTABLE_ORIGIN = 'https://api.airtable.com';
-const TELEGRAM_ORIGIN = 'https://api.telegram.org';
-const SECRET = 'a'.repeat(32);
-const USER_ID = 1234;
-const TENANCIES = 'tblvVmo12VikITRH6';
-const CHARGES = 'tblNCw6ZxspNxiKCu';
-const PAYMENTS = 'tbl8Zl9C9fzBDPllu';
-const testEnv = env as unknown as Env & { SESSION_KV: KVNamespace };
-
-interface MockReplyOptions {
-  body?: unknown;
-}
+import { melbourneDateISO } from '../../src/format';
+import {
+  PRIVATE_DETAIL,
+  db,
+  failReads,
+  insert,
+  lastReply,
+  loseBatch,
+  migrate,
+  readSession,
+  rejectWrites,
+  seedSession,
+  snapshot,
+  sql,
+  stored,
+  telegramUpdate,
+  texts,
+} from './d1-bot';
+import {
+  OP_ID,
+  TELEGRAM_ORIGIN,
+  buttonData,
+  callbackUpdate,
+  confirmButton,
+  loggedText,
+  messageUpdate,
+  stubTelegram,
+  testEnv,
+} from './helpers';
 
 beforeEach(async () => {
+  await migrate();
   fetchMock.activate();
   fetchMock.disableNetConnect();
-  await testEnv.SESSION_KV.delete(`session:${USER_ID}`);
 });
 
 afterEach(() => {
+  fetchMock.assertNoPendingInterceptors();
   fetchMock.deactivate();
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
-function telegramUpdate(body: object): Promise<Response> {
-  return SELF.fetch('https://worker.test/', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Telegram-Bot-Api-Secret-Token': SECRET,
-    },
-    body: JSON.stringify(body),
+const BILL = {
+  id: 'recC1', tenancy_id: 'recT1', label: '6B Sun Peng 2026-05 Rent', kind: 'Rent',
+  period: '2026-05', due_date: '2026-05-01', amount_cents: 165_000,
+};
+
+async function seedRental({ tenancy = '6B Sun Peng', tenant = 'Sun Peng', bill = {} } = {}): Promise<void> {
+  await insert('properties', { id: 'recH1', name: '6B House', mode: 'By room' });
+  await insert('rooms', { id: 'recR1', property_id: 'recH1', code: '6B-R6', default_cents: 165_000, status: 'Occupied' });
+  await insert('tenants', { id: 'recN1', name: tenant });
+  await insert('tenancies', {
+    id: 'recT1', label: tenancy, room_id: 'recR1', tenant_id: 'recN1',
+    start_date: '2026-01-01', due_day: 1, monthly_cents: 165_000,
   });
+  await insert('charges', { ...BILL, ...bill });
 }
 
-function messageUpdate(updateId: number, text: string, userId = USER_ID): object {
-  const commandLength = text.startsWith('/') ? text.split(/\s/, 1)[0]?.length ?? text.length : 0;
-  return {
-    update_id: updateId,
-    message: {
-      message_id: updateId,
-      date: 0,
-      chat: { id: userId, type: 'private' },
-      from: { id: userId, is_bot: false, first_name: 'Operator' },
-      text,
-      ...(commandLength > 0
-        ? { entities: [{ offset: 0, length: commandLength, type: 'bot_command' }] }
-        : {}),
-    },
-  };
-}
-
-function callbackUpdate(updateId: number, data: string): object {
-  return {
-    update_id: updateId,
-    callback_query: {
-      id: `cq-${updateId}`,
-      chat_instance: 'ci',
-      from: { id: USER_ID, is_bot: false, first_name: 'Operator' },
-      message: {
-        message_id: updateId,
-        date: 0,
-        chat: { id: USER_ID, type: 'private' },
-      },
-      data,
-    },
-  };
-}
-
-function parseBody(body: unknown): any {
-  if (typeof body === 'string') {
-    try {
-      return JSON.parse(body);
-    } catch {
-      return Object.fromEntries(new URLSearchParams(body));
-    }
-  }
-  if (body instanceof ArrayBuffer) return parseBody(new TextDecoder().decode(body));
-  if (body instanceof Uint8Array) return parseBody(new TextDecoder().decode(body));
-  throw new Error(`Unexpected mock body: ${String(body)}`);
-}
-
-function stubTelegram(times = 20): any[] {
-  const payloads: any[] = [];
-  fetchMock
-    .get(TELEGRAM_ORIGIN)
-    .intercept({ path: /.*/, method: 'POST' })
-    .reply((opts: MockReplyOptions) => {
-      payloads.push(parseBody(opts.body));
-      return { statusCode: 200, data: { ok: true, result: {} } };
-    })
-    .times(times);
-  return payloads;
-}
-
-function mockTenancy(label = '6B Sun Peng', balance = 1650, times = 2): void {
-  fetchMock
-    .get(AIRTABLE_ORIGIN)
-    .intercept({ path: new RegExp(`/v0/appTEST/${TENANCIES}\\?.*`) })
-    .reply(200, {
-      records: [{ id: 'recT1', fields: { Label: label, Balance: balance } }],
-    })
-    .times(times);
-}
-
-function mockCharges(records = [{
-  id: 'recC1',
-  fields: {
-    Label: '6B Sun Peng 2026-05 Rent',
-    Balance: 1650,
-    Status: 'Unpaid',
-    'Due Date': '2026-05-01',
-    Tenancy: ['recT1'],
-  },
-}], times = 2): void {
-  fetchMock
-    .get(AIRTABLE_ORIGIN)
-    .intercept({ path: new RegExp(`/v0/appTEST/${CHARGES}\\?.*`) })
-    .reply(200, { records })
-    .times(times);
-}
+const receipt = (id: string, chargeId: string, cents: number) =>
+  ({ id, charge_id: chargeId, label: 'Earlier receipt', amount_cents: cents });
 
 const PAY_CONFIRM_SESSION = {
   flow: 'pay', step: 'confirm', tenancyId: 'recT1', tenancyLabel: '6B Sun Peng',
+  tenantId: 'recN1', tenantName: 'Sun Peng',
   chargeId: 'recC1', chargeLabel: '6B Sun Peng 2026-05 Rent', chargeBalance: 1650,
   amount: 1650, method: 'Cash', date: '2026-05-01', opId: OP_ID,
 };
+
+const SAVED_PAYMENT = {
+  charge_id: 'recC1', amount_cents: 165_000, paid_date: '2026-05-01', method: 'Cash',
+  label: 'Sun Peng 2026-05-01 $1,650.00',
+};
+
+function holdBatch() {
+  const batch = db.batch.bind(db);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const save = vi.spyOn(db, 'batch').mockImplementation(async (statements) => {
+    await held;
+    return batch(statements);
+  });
+  return { save, release };
+}
 
 describe('payment wizard', () => {
   it('replies to non-authorized Telegram users without writing session state', async () => {
@@ -143,33 +98,13 @@ describe('payment wizard', () => {
   });
 
   it.each([
-    { input: 'button', amount: 1520.25 },
-    { input: 'typed', amount: 500 },
-  ])('records the $input amount only after confirmation', async ({ input, amount }) => {
+    { input: 'button', amount: 1520.25, cents: 152_025, shown: '$1,520.25' },
+    { input: 'typed', amount: 500, cents: 50_000, shown: '$500.00' },
+  ])('records the $input amount only after confirmation', async ({ input, amount, cents, shown }) => {
     const telegramPayloads = stubTelegram(input === 'button' ? 13 : 12);
-    mockTenancy();
-    mockCharges([{
-      id: 'recC1',
-      fields: {
-        Label: 'May rent', Balance: 1520.25, Status: 'Partial',
-        'Due Date': '2026-05-01', Tenancy: ['recT1'],
-      },
-    }], 3);
-
-    let createBody: any = null;
-    fetchMock
-      .get(AIRTABLE_ORIGIN)
-      .intercept({ path: `/v0/appTEST/${PAYMENTS}`, method: 'POST' })
-      .reply((opts: MockReplyOptions) => {
-        createBody = parseBody(opts.body);
-        return {
-          statusCode: 200,
-          data: {
-            id: 'recPNew',
-            fields: createBody.fields,
-          },
-        };
-      });
+    await seedRental({ bill: { label: 'May rent', amount_cents: 202_025 } });
+    await insert('payments', receipt('recP0', 'recC1', 50_000));
+    const before = await snapshot();
 
     await telegramUpdate(messageUpdate(1, '/pay'));
     await telegramUpdate(callbackUpdate(2, 'tenancy:recT1'));
@@ -183,46 +118,44 @@ describe('payment wizard', () => {
     await telegramUpdate(input === 'button' ? callbackUpdate(4, full!) : messageUpdate(4, String(amount)));
     expect(buttonData([telegramPayloads.at(-1)])).toEqual(['method:Cash', 'method:Bank Transfer']);
     await telegramUpdate(callbackUpdate(5, 'method:Cash'));
-    const today = new Date().toISOString().slice(0, 10);
+    const today = melbourneDateISO();
     await telegramUpdate(callbackUpdate(6, `date:${today}`));
-    expect(createBody).toBeNull();
+    expect(await snapshot()).toEqual(before);
     expect(telegramPayloads.at(-1).text).toContain(input === 'button' ? '$0.00' : '$1,020.25');
     await telegramUpdate(callbackUpdate(7, confirmButton(telegramPayloads, 'confirm:yes')));
 
-    expect(createBody).not.toBeNull();
-    expect(createBody.fields).toEqual(expect.objectContaining({
-      Charge: ['recC1'],
-      Amount: amount,
-      'Paid Date': today,
-      Method: 'Cash',
-    }));
-    expect(telegramPayloads.some(payload =>
-      String(payload.text).includes(`https://airtable.com/appTEST/${PAYMENTS}/recPNew`),
-    )).toBe(true);
-    expect(await testEnv.SESSION_KV.get(`session:${USER_ID}`)).toBeNull();
+    const payments = await stored('payments');
+    expect(payments).toHaveLength(2);
+    expect(payments[1]).toMatchObject({
+      charge_id: 'recC1',
+      amount_cents: cents,
+      paid_date: today,
+      method: 'Cash',
+      label: `Sun Peng ${today} ${shown}`,
+      notes: expect.stringContaining('Recorded via payment-bot'),
+    });
+    expect(await stored('charges')).toEqual([{ ...before.charges![0], paid_cents: 50_000 + cents }]);
+    expect(telegramPayloads.at(-1).text).toContain('Payment recorded');
+    expect(telegramPayloads.at(-1).text).toContain(`Receipt ${payments[1]!.id}`);
+    expect(await readSession()).toBeNull();
   });
 
   it.each(['full:recOld:1650', 'full:recC1:1500'])('ignores an outdated balance button %s', async (data) => {
     const telegram = stubTelegram(1);
     const session = { flow: 'pay', step: 'enter_amount', chargeId: 'recC1', chargeBalance: 1650 };
-    const key = `session:${USER_ID}`;
-    await testEnv.SESSION_KV.put(key, JSON.stringify(session));
+    await seedSession(session);
 
     await telegramUpdate(callbackUpdate(10, data));
 
     expect(telegram.at(-1).text).toContain('expired');
-    expect(await testEnv.SESSION_KV.get(key, 'json')).toEqual(session);
+    expect(await readSession()).toEqual(session);
   });
 
   it('omits the shortcut if the charge has been paid since it was listed', async () => {
     const telegram = stubTelegram(2);
-    await testEnv.SESSION_KV.put(`session:${USER_ID}`, JSON.stringify({
-      flow: 'pay', step: 'select_charge', tenancyId: 'recT1',
-    }));
-    mockCharges([{
-      id: 'recC1',
-      fields: { Label: 'May rent', Balance: 0, Status: 'Paid', 'Due Date': '2026-05-01', Tenancy: ['recT1'] },
-    }], 1);
+    await seedRental();
+    await seedSession({ flow: 'pay', step: 'select_charge', tenancyId: 'recT1' });
+    await insert('payments', receipt('recP0', 'recC1', 165_000));
 
     await telegramUpdate(callbackUpdate(11, 'charge:recC1'));
 
@@ -241,13 +174,11 @@ describe('payment wizard', () => {
       chargeLabel: '6B Sun Peng 2026-05 Rent',
       chargeBalance: 1650,
     };
-    await testEnv.SESSION_KV.put(`session:${USER_ID}`, JSON.stringify(seeded), {
-      expirationTtl: 3600,
-    });
+    await seedSession(seeded);
 
     await telegramUpdate(messageUpdate(20, 'abc'));
 
-    expect(JSON.parse((await testEnv.SESSION_KV.get(`session:${USER_ID}`)) ?? '{}')).toEqual(seeded);
+    expect(await readSession()).toEqual(seeded);
     expect(telegramPayloads.some(payload => String(payload.text).includes('Invalid amount'))).toBe(true);
   });
 
@@ -264,67 +195,91 @@ describe('payment wizard', () => {
       amount: 1650,
       method: 'Cash',
     };
-    await testEnv.SESSION_KV.put(`session:${USER_ID}`, JSON.stringify(seeded), {
-      expirationTtl: 3600,
-    });
+    await seedSession(seeded);
 
     await telegramUpdate(messageUpdate(30, '2026-13-01'));
 
-    expect(JSON.parse((await testEnv.SESSION_KV.get(`session:${USER_ID}`)) ?? '{}')).toEqual(seeded);
+    expect(await readSession()).toEqual(seeded);
     expect(telegramPayloads.some(payload => String(payload.text).includes('Invalid date'))).toBe(true);
   });
 
   it('/pay orders the actual buttons by balance group and earliest outstanding charge', async () => {
     const replies = stubTelegram(1);
-    fetchMock.get(AIRTABLE_ORIGIN).intercept({ path: path => path.includes(TENANCIES) })
-      .reply(200, { records: [
-        { id: 'recA', fields: { Label: 'Anne', Balance: 0, 'Due Day': 31 } },
-        { id: 'recB', fields: { Label: 'Ben', Balance: 100 } },
-        { id: 'recC', fields: { Label: 'Cal', Balance: 50, 'End Date': '2025-12-31' } },
-      ] });
-    mockCharges([
-      { id: 'rec1', fields: { Label: 'Rent', Balance: 100, Status: 'Due', 'Due Date': '2026-01-01', Tenancy: ['recB'] } },
-      { id: 'rec2', fields: { Label: 'Rent', Balance: 25, Status: 'Due', 'Due Date': '2026-02-01', Tenancy: ['recC'] } },
-      { id: 'rec3', fields: { Label: 'Bond', Balance: 25, Status: 'Partial', 'Due Date': '2025-12-01', Tenancy: ['recC'] } },
-    ], 1);
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-10T00:00:00Z') });
+    await insert(
+      'tenancies',
+      { id: 'recLater', label: 'Abe', start_date: '2026-05-01', due_day: 1 },
+      { id: 'recA', label: 'Anne', start_date: '2026-01-01', due_day: 28 },
+      { id: 'recB', label: 'Ben' },
+      { id: 'recC', label: 'Cal', end_date: '2025-12-31' },
+      { id: 'recSooner', label: 'Zoe', start_date: '2026-01-01', due_day: 12 },
+    );
+    await insert(
+      'charges',
+      { id: 'rec1', tenancy_id: 'recB', label: 'Rent', kind: 'Rent', due_date: '2026-01-01', amount_cents: 10_000 },
+      { id: 'rec2', tenancy_id: 'recC', label: 'Rent', kind: 'Rent', due_date: '2026-02-01', amount_cents: 2_500 },
+      { id: 'rec3', tenancy_id: 'recC', label: 'Bond', kind: 'Bond', due_date: '2025-12-01', amount_cents: 5_000 },
+    );
+    await insert('payments', receipt('recP0', 'rec3', 2_500));
+
     await telegramUpdate(messageUpdate(69, '/pay'));
-    expect(buttonData(replies)).toEqual(['tenancy:recC', 'tenancy:recB', 'tenancy:recA']);
+
+    expect(buttonData(replies)).toEqual([
+      'tenancy:recC', 'tenancy:recB', 'tenancy:recSooner', 'tenancy:recA', 'tenancy:recLater',
+    ]);
     expect(JSON.stringify(replies)).toContain('Cal 🔴 $50.00');
     expect(JSON.stringify(replies)).toContain('Anne ✅');
   });
 
   it('keeps the picker usable when the extra charge read fails', async () => {
     const replies = stubTelegram(1);
-    fetchMock.get(AIRTABLE_ORIGIN).intercept({ path: path => path.includes(TENANCIES) })
-      .reply(200, { records: [
-        { id: 'recA', fields: { Label: 'Anne' } },
-        { id: 'recC', fields: { Label: 'Cal', Balance: 50 } },
-        { id: 'recB', fields: { Label: 'Ben', Balance: 100 } },
-      ] });
-    fetchMock.get(AIRTABLE_ORIGIN).intercept({ path: path => path.includes(CHARGES) }).reply(422, 'private');
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await insert(
+      'tenancies',
+      { id: 'recA', label: 'Anne' },
+      { id: 'recC', label: 'Cal' },
+      { id: 'recB', label: 'Ben' },
+    );
+    await insert(
+      'charges',
+      { id: 'rec1', tenancy_id: 'recC', label: 'Rent', due_date: '2026-01-01', amount_cents: 5_000 },
+      { id: 'rec2', tenancy_id: 'recB', label: 'Rent', due_date: '2026-02-01', amount_cents: 10_000 },
+    );
+    failReads(/^SELECT \* FROM charges WHERE amount_cents/);
+
     await telegramUpdate(messageUpdate(68, '/pay'));
+
     expect(buttonData(replies)).toEqual(['tenancy:recB', 'tenancy:recC', 'tenancy:recA']);
-    expect(JSON.stringify(replies)).not.toContain('private');
+    expect(error).toHaveBeenCalledWith('[payment-bot] pay failed: sort by outstanding charges: request failed');
+    expect(JSON.stringify(replies) + loggedText(error)).not.toContain(PRIVATE_DETAIL);
   });
 
-  it('/pay asks Airtable for active tenancies and ended ones that still owe', async () => {
-    stubTelegram(1);
-    mockCharges([], 1);
-    let requestPath = '';
-    fetchMock
-      .get(AIRTABLE_ORIGIN)
-      .intercept({ path: new RegExp(`/v0/appTEST/${TENANCIES}\\?.*`) })
-      .reply((opts: { path: string }) => {
-        requestPath = opts.path;
-        return { statusCode: 200, data: { records: [] } };
-      });
+  it('/pay lists active tenancies and ended ones that still owe', async () => {
+    const replies = stubTelegram(1);
+    const today = melbourneDateISO();
+    await insert(
+      'tenancies',
+      { id: 'recOpen', label: 'A no end date' },
+      { id: 'recTomorrow', label: 'B ends tomorrow', end_date: addDaysISO(today, 1) },
+      { id: 'recToday', label: 'C ended today', end_date: today },
+      { id: 'recSettled', label: 'D ended and paid', end_date: addDaysISO(today, -30) },
+      { id: 'recTodayOwing', label: 'E ended today owing', end_date: today },
+      { id: 'recOwing', label: 'F ended owing', end_date: addDaysISO(today, -30) },
+    );
+    await insert(
+      'charges',
+      { id: 'rec1', tenancy_id: 'recSettled', label: 'Rent', due_date: '2026-01-01', amount_cents: 10_000 },
+      { id: 'rec2', tenancy_id: 'recTodayOwing', label: 'Rent', due_date: '2026-01-01', amount_cents: 10_000 },
+      { id: 'rec3', tenancy_id: 'recOwing', label: 'Rent', due_date: '2026-02-01', amount_cents: 10_000 },
+    );
+    await insert('payments', receipt('recP0', 'rec1', 10_000), receipt('recP1', 'rec3', 9_999));
 
     await telegramUpdate(messageUpdate(70, '/pay'));
 
-    const params = new URL(requestPath, AIRTABLE_ORIGIN).searchParams;
-    expect(params.getAll('fields[]')).toEqual(expect.arrayContaining(['Label', 'Balance', 'Start Date', 'End Date', 'Due Day']));
-    const formula = params.get('filterByFormula');
-    expect(formula).toBe('OR({End Date} = BLANK(), IS_AFTER({End Date}, TODAY()), {Balance} > 0)');
+    expect(buttonData(replies)).toEqual([
+      'tenancy:recTodayOwing', 'tenancy:recOwing', 'tenancy:recOpen', 'tenancy:recTomorrow',
+    ]);
+    expect(JSON.stringify(replies)).toContain('F ended owing 🔴 $0.01');
   });
 
   it('/cancel lists all commands', async () => {
@@ -339,179 +294,203 @@ describe('payment wizard', () => {
 
   it('clears the session on /cancel', async () => {
     const telegramPayloads = stubTelegram(1);
-    await testEnv.SESSION_KV.put(`session:${USER_ID}`, JSON.stringify({ step: 'confirm' }), {
-      expirationTtl: 3600,
-    });
+    await seedSession({ step: 'confirm' });
 
     await telegramUpdate(messageUpdate(40, '/cancel'));
 
-    expect(await testEnv.SESSION_KV.get(`session:${USER_ID}`)).toBeNull();
+    expect(await readSession()).toBeNull();
     expect(telegramPayloads.some(payload => String(payload.text).includes('Cancelled'))).toBe(true);
   });
 
-  it('shows only the HTTP status when saving the payment fails', async () => {
+  it('says nothing was saved, without the database error, when the payment is refused', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const telegramPayloads = stubTelegram(2);
-    await testEnv.SESSION_KV.put(`session:${USER_ID}`, JSON.stringify({
-      flow: 'pay', step: 'confirm', tenancyId: 'recT1', tenancyLabel: '6B Sun Peng',
-      chargeId: 'recC1', chargeLabel: '6B Sun Peng 2026-05 Rent', chargeBalance: 1650,
-      amount: 1650, method: 'Cash', date: '2026-05-01', opId: OP_ID,
-    }), { expirationTtl: 3600 });
-    fetchMock
-      .get(AIRTABLE_ORIGIN)
-      .intercept({ path: `/v0/appTEST/${PAYMENTS}`, method: 'POST' })
-      .reply(422, { error: { type: 'INVALID_VALUE', message: 'secret-airtable-detail' } });
+    await seedRental();
+    await seedSession(PAY_CONFIRM_SESSION);
+    await rejectWrites('payments', 'INSERT');
+    const before = await snapshot();
 
     await telegramUpdate(callbackUpdate(45, `confirm:yes:${OP_ID}`));
 
-    const text = String(telegramPayloads.filter((payload) => payload.text !== undefined).at(-1).text);
-    expect(text).toContain('Failed to save payment');
-    expect(text).toContain('HTTP 422');
-    expect(text).not.toContain('secret-airtable-detail');
-    expect(error).toHaveBeenCalledWith('[payment-bot] pay failed: create Payments: HTTP 422');
-    expect(error.mock.calls.flat().map(String).join('\n')).not.toContain('secret-airtable-detail');
-    expect(await testEnv.SESSION_KV.get(`session:${USER_ID}`)).toBeNull();
+    expect(lastReply(telegramPayloads).text)
+      .toBe('The payment could not be applied. Nothing was saved. Review the bill with /pay.');
+    expect(error.mock.calls).toEqual([['[payment-bot] pay failed: create Payments: request failed']]);
+    expect(JSON.stringify(telegramPayloads) + loggedText(error)).not.toContain(PRIVATE_DETAIL);
+    expect(await snapshot()).toEqual(before);
+    expect((await sql('SELECT * FROM operations').all()).results).toEqual([]);
+    expect(await readSession()).toBeNull();
   });
 
   it('rejects an old Confirm with fractional cents before submitting any payment', async () => {
     const telegram = stubTelegram(2);
-    await testEnv.SESSION_KV.put(`session:${USER_ID}`, JSON.stringify({ ...PAY_CONFIRM_SESSION, amount: 1.005 }));
+    await seedRental();
+    await seedSession({ ...PAY_CONFIRM_SESSION, amount: 1.005 });
+    const before = await snapshot();
+    const batch = vi.spyOn(db, 'batch');
+
     await telegramUpdate(callbackUpdate(51, `confirm:yes:${OP_ID}`));
+
     expect(telegram.at(-1).text).toContain('Session expired. Use /pay');
-    expect(await testEnv.SESSION_KV.get(`session:${USER_ID}`)).toBeNull();
+    expect(batch).not.toHaveBeenCalled();
+    expect(await snapshot()).toEqual(before);
+    expect(await readSession()).toBeNull();
   });
 
-  it.each([408, 503, 200])('requires a manual check after an ambiguous HTTP %i response', async status => {
-    const telegram = stubTelegram(2);
+  it.each([
+    { moment: 'before commit', saved: 0 },
+    { moment: 'after commit', saved: 1 },
+  ] as const)('requires a manual check when the reply is lost $moment and the outcome cannot be read', async ({ moment, saved }) => {
+    const telegram = stubTelegram(4);
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await testEnv.SESSION_KV.put(`session:${USER_ID}`, JSON.stringify(PAY_CONFIRM_SESSION));
-    let posts = 0;
-    fetchMock.get(AIRTABLE_ORIGIN).intercept({ path: `/v0/appTEST/${PAYMENTS}`, method: 'POST' })
-      .reply(() => {
-        posts++;
-        return { statusCode: status, data: 'private unreadable body' };
-      });
+    await seedRental();
+    await seedSession(PAY_CONFIRM_SESSION);
+    const batch = loseBatch(moment);
+    const reads = failReads(/FROM operations/);
+
     await telegramUpdate(callbackUpdate(52, `confirm:yes:${OP_ID}`));
-    expect(posts).toBe(1);
+
     const reply = telegram.at(-1);
-    expect(reply.text).toContain('Payment status uncertain');
-    expect(reply.text).toContain('Check the receipts');
-    expect(reply.text).toContain('Only retry with /pay');
+    expect(reply.text).toBe(`Payment status uncertain. Check the receipts before retrying. Reference ${OP_ID}.`);
     expect(reply.reply_markup).toBeUndefined();
-    expect(JSON.stringify([telegram, error.mock.calls])).not.toContain('private unreadable body');
-    expect(await testEnv.SESSION_KV.get(`session:${USER_ID}`)).toBeNull();
+    expect(JSON.stringify(telegram) + loggedText(error)).not.toContain(PRIVATE_DETAIL);
+    expect(await readSession()).toBeNull();
+    await telegramUpdate(callbackUpdate(53, `confirm:yes:${OP_ID}`));
+    expect(telegram.at(-1).text).toContain('Session expired. Check the receipts');
+    expect(batch).toHaveBeenCalledTimes(1);
+    reads.mockRestore();
+    expect(await stored('payments')).toHaveLength(saved);
+    expect((await stored('charges'))[0]!.paid_cents).toBe(saved * 165_000);
   });
 
-  it('leaves a network failure for manual verification without exposing the error', async () => {
+  it('leaves a payment lost before it was saved for manual verification without exposing the error', async () => {
     const telegram = stubTelegram(2);
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await testEnv.SESSION_KV.put(`session:${USER_ID}`, JSON.stringify(PAY_CONFIRM_SESSION));
-    fetchMock.get(AIRTABLE_ORIGIN).intercept({ path: `/v0/appTEST/${PAYMENTS}`, method: 'POST' })
-      .replyWithError(new TypeError('private network detail'));
+    await seedRental();
+    await seedSession(PAY_CONFIRM_SESSION);
+    const before = await snapshot();
+    const batch = loseBatch('before commit');
+
     await telegramUpdate(callbackUpdate(54, `confirm:yes:${OP_ID}`));
+
     expect(telegram.at(-1).text).toContain('Payment status uncertain');
-    expect(telegram.at(-1).text).toContain('Only retry with /pay');
-    expect(JSON.stringify([telegram, error.mock.calls])).not.toContain('private network detail');
-    expect(await testEnv.SESSION_KV.get(`session:${USER_ID}`)).toBeNull();
+    expect(telegram.at(-1).text).toContain('Check the receipts before retrying');
+    expect(JSON.stringify(telegram) + loggedText(error)).not.toContain(PRIVATE_DETAIL);
+    expect(batch).toHaveBeenCalledTimes(1);
+    expect(await snapshot()).toEqual(before);
+    expect(await readSession()).toBeNull();
+  });
+
+  it('reports one saved payment when only the reply to the save is lost', async () => {
+    const telegram = stubTelegram(2);
+    await seedRental();
+    await seedSession(PAY_CONFIRM_SESSION);
+    const batch = loseBatch('after commit');
+
+    await telegramUpdate(callbackUpdate(55, `confirm:yes:${OP_ID}`));
+
+    const payments = await stored('payments');
+    expect(payments).toEqual([expect.objectContaining(SAVED_PAYMENT)]);
+    expect(telegram.at(-1).text).toContain('Payment recorded');
+    expect(telegram.at(-1).text).toContain(`Receipt ${payments[0]!.id}`);
+    expect(batch).toHaveBeenCalledTimes(1);
+    expect(await readSession()).toBeNull();
   });
 
   it('does not report a failed payment when Telegram cannot edit the saved receipt', async () => {
-    await testEnv.SESSION_KV.put(`session:${USER_ID}`, JSON.stringify(PAY_CONFIRM_SESSION));
-    let posts = 0;
-    fetchMock.get(AIRTABLE_ORIGIN).intercept({ path: `/v0/appTEST/${PAYMENTS}`, method: 'POST' })
-      .reply(() => {
-        posts++;
-        return { statusCode: 200, data: { id: 'recSaved', fields: { Label: 'Receipt' } } };
-      });
+    await seedRental();
+    await seedSession(PAY_CONFIRM_SESSION);
     const api = fetchMock.get(TELEGRAM_ORIGIN);
     api.intercept({ path: /answerCallbackQuery$/, method: 'POST' }).reply(200, { ok: true, result: true });
     api.intercept({ path: /editMessageText$/, method: 'POST' })
       .reply(400, { ok: false, error_code: 400, description: 'Cannot edit' });
     const fallback = stubTelegram(1);
+
     await telegramUpdate(callbackUpdate(53, `confirm:yes:${OP_ID}`));
+
+    const payments = await stored('payments');
+    expect(payments).toEqual([expect.objectContaining(SAVED_PAYMENT)]);
     expect(fallback[0].text).toContain('Payment recorded');
-    expect(fallback[0].text).toContain('recSaved');
-    expect(await testEnv.SESSION_KV.get(`session:${USER_ID}`)).toBeNull();
-    expect(posts).toBe(1);
+    expect(fallback[0].text).toContain(payments[0]!.id);
+    expect(await readSession()).toBeNull();
   });
 
   it('two Confirm taps at the same time record one payment', async () => {
     const telegramPayloads = stubTelegram(4);
-    await testEnv.SESSION_KV.put(`session:${USER_ID}`, JSON.stringify(PAY_CONFIRM_SESSION), { expirationTtl: 3600 });
-    let posts = 0;
-    fetchMock
-      .get(AIRTABLE_ORIGIN)
-      .intercept({ path: `/v0/appTEST/${PAYMENTS}`, method: 'POST' })
-      .reply(() => {
-        posts += 1;
-        return { statusCode: 200, data: { id: 'recPNew', fields: { Label: 'Sun Peng 2026-05-01 $1,650.00' } } };
-      });
+    await seedRental();
+    await seedSession(PAY_CONFIRM_SESSION);
 
-    await Promise.all([
+    const { save, release } = holdBatch();
+
+    const taps = Promise.all([
       telegramUpdate(callbackUpdate(70, `confirm:yes:${OP_ID}`)),
       telegramUpdate(callbackUpdate(71, `confirm:yes:${OP_ID}`)),
     ]);
+    try {
+      await vi.waitFor(() => expect(texts(telegramPayloads)).toEqual([expect.stringContaining('already being saved')]));
+    } finally {
+      release();
+      await taps;
+    }
 
-    expect(posts).toBe(1);
-    const replies = telegramPayloads.filter((payload) => payload.text !== undefined).map((payload) => String(payload.text));
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(await stored('payments')).toEqual([expect.objectContaining(SAVED_PAYMENT)]);
+    expect((await stored('charges'))[0]!.paid_cents).toBe(165_000);
+    const replies = texts(telegramPayloads);
     expect(replies.filter((text) => text.includes('Payment recorded'))).toHaveLength(1);
     expect(replies.filter((text) => text.includes('already being saved'))).toHaveLength(1);
-    expect(await testEnv.SESSION_KV.get(`session:${USER_ID}`)).toBeNull();
+    expect(await readSession()).toBeNull();
   });
 
   it('a Confirm from an older screen does not record the current payment', async () => {
     const telegramPayloads = stubTelegram(4);
+    await seedRental();
     const current = { ...PAY_CONFIRM_SESSION, opId: 'bbbbbbbbbbbb' };
-    await testEnv.SESSION_KV.put(`session:${USER_ID}`, JSON.stringify(current), { expirationTtl: 3600 });
+    await seedSession(current);
+    const before = await snapshot();
 
     await telegramUpdate(callbackUpdate(72, 'confirm:yes:aaaaaaaaaaaa'));
     await telegramUpdate(callbackUpdate(73, 'confirm:yes'));
 
-    const replies = telegramPayloads.filter((payload) => payload.text !== undefined).map((payload) => String(payload.text));
+    const replies = texts(telegramPayloads);
     expect(replies).toHaveLength(2);
     expect(replies.every((text) => text.includes('Session expired'))).toBe(true);
-    expect(JSON.parse(String(await testEnv.SESSION_KV.get(`session:${USER_ID}`)))).toEqual(current);
+    expect(await snapshot()).toEqual(before);
+    expect(await readSession()).toEqual(current);
   });
 
   it('does not write a payment when confirm runs after the session expires', async () => {
     const telegramPayloads = stubTelegram(2);
+    await seedRental();
+    const before = await snapshot();
 
     await telegramUpdate(callbackUpdate(50, `confirm:yes:${OP_ID}`));
 
-    expect(await testEnv.SESSION_KV.get(`session:${USER_ID}`)).toBeNull();
+    expect(await snapshot()).toEqual(before);
+    expect(await readSession()).toBeNull();
     expect(telegramPayloads.some(payload => String(payload.text).includes('Session expired'))).toBe(true);
   });
 
   it('does not advance to charge selection when the tenant has no outstanding charges', async () => {
     const telegramPayloads = stubTelegram(3);
-    mockTenancy('6B Sun Peng', 1650, 2);
-    mockCharges([{
-      id: 'recC1',
-      fields: { Label: 'Rent', Balance: 1650, Status: 'Due', 'Due Date': '2026-05-01', Tenancy: ['recT1'] },
-    }], 1);
-    // The charge was settled after the picker opened.
-    mockCharges([], 1);
+    await seedRental();
 
     await telegramUpdate(messageUpdate(60, '/pay'));
+    expect(buttonData(telegramPayloads)).toEqual(['tenancy:recT1']);
+    // The charge was settled after the picker opened.
+    await insert('payments', receipt('recP0', 'recC1', 165_000));
     await telegramUpdate(callbackUpdate(61, 'tenancy:recT1'));
 
-    expect(await testEnv.SESSION_KV.get(`session:${USER_ID}`)).toBeNull();
+    expect(await readSession()).toBeNull();
     expect(telegramPayloads.some(payload => String(payload.text).includes('no outstanding charges'))).toBe(true);
   });
 
-  it('escapes Airtable labels interpolated into Telegram Markdown messages', async () => {
-    const telegramPayloads = stubTelegram(12);
-    mockTenancy('6B A_B [Tenant](One) *VIP* `code`', 1650, 2);
-    mockCharges([{
-      id: 'recC1',
-      fields: {
-        Label: 'Rent_[May] (unit) *due* `soon`',
-        Balance: 1650,
-        Status: 'Unpaid',
-        'Due Date': '2026-05-01',
-        Tenancy: ['recT1'],
-      },
-    }], 3);
+  it('escapes stored labels interpolated into Telegram Markdown messages', async () => {
+    const telegramPayloads = stubTelegram(10);
+    await seedRental({
+      tenancy: '6B A_B [Tenant](One) *VIP* `code`',
+      tenant: 'Linked_[Renter] *One*',
+      bill: { label: 'Rent_[May] (unit) *due* `soon`' },
+    });
 
     await telegramUpdate(messageUpdate(70, '/pay'));
     await telegramUpdate(callbackUpdate(71, 'tenancy:recT1'));
@@ -530,6 +509,22 @@ describe('payment wizard', () => {
     expect(markdownPayloads.some(text =>
       text.includes('Rent\\_\\[May\\] \\(unit\\) \\*due\\* \\`soon\\`'),
     )).toBe(true);
+    expect(markdownPayloads.some(text => text.includes('Linked\\_\\[Renter\\] \\*One\\*'))).toBe(true);
     expect(markdownPayloads.some(text => text.includes('📋 *Confirm Payment*'))).toBe(true);
+  });
+
+  it('saves nothing when the linked renter changed after the review', async () => {
+    const telegram = stubTelegram(2);
+    await seedRental();
+    await seedSession(PAY_CONFIRM_SESSION);
+    await insert('tenants', { id: 'recN2', name: 'Sun Peng' });
+    await sql('UPDATE tenancies SET tenant_id=? WHERE id=?', 'recN2', 'recT1').run();
+    const before = await snapshot();
+
+    await telegramUpdate(callbackUpdate(80, `confirm:yes:${OP_ID}`));
+
+    expect(telegram.at(-1).text).toContain('The linked renter or agreement changed. Nothing was saved.');
+    expect(await snapshot()).toEqual(before);
+    expect(await readSession()).toBeNull();
   });
 });

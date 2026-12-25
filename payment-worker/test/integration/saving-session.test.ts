@@ -2,57 +2,34 @@ import { env, fetchMock } from 'cloudflare:test';
 import { selector, type Staging } from '@rent/database/selection';
 import staging from '../staging';
 import {tagButton} from '../../src/session';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AIRTABLE_ORIGIN,
   OP_ID,
+  TELEGRAM_ORIGIN,
   USER_ID,
   buttonData,
   callbackUpdate,
   messageUpdate,
+  parseBody,
   stubTelegram,
-  telegramUpdate,
   testEnv,
 } from './helpers';
+import { db, insert, migrate, readSession, seedSession, snapshot, telegramUpdate } from './d1-bot';
 
 // Nothing may move a session out of `saving` except the save itself. A button from an earlier
 // screen that could do so would let a second Confirm write the same operation again.
 // When you add a button, add its callback data to BUTTONS.
 
-const SESSION_KEY = `session:${USER_ID}`;
-const airtable = { calls: 0 };
-
-beforeAll(() => {
-  // One set of interceptors for the whole file. Each request fails, so a handler that gets
-  // this far can't go on to show a new screen.
-  for (const method of ['GET', 'POST', 'PATCH']) {
-    fetchMock
-      .get(AIRTABLE_ORIGIN)
-      .intercept({ path: /.*/, method })
-      .reply(() => {
-        airtable.calls += 1;
-        return { statusCode: 500, data: {} };
-      })
-      .persist();
-  }
-});
-
-beforeEach(async () => {
+beforeEach(() => {
   fetchMock.activate();
   fetchMock.disableNetConnect();
-  airtable.calls = 0;
-  await testEnv.SESSION_KV.delete(SESSION_KEY);
 });
 
 afterEach(() => {
   fetchMock.deactivate();
   vi.restoreAllMocks();
 });
-
-async function stored(): Promise<unknown> {
-  const raw = await testEnv.SESSION_KV.get(SESSION_KEY);
-  return raw === null ? null : JSON.parse(raw);
-}
 
 const SESSION = {
   tenancyId: 'recT1', tenancyLabel: '6B-R6 Sun Peng', opId: OP_ID, step: 'saving',
@@ -61,15 +38,16 @@ const SAVING = [
   {
     flow: 'pay',
     session: {
-      ...SESSION, flow: 'pay', chargeId: 'recC1', chargeLabel: '6B Sun Peng 2026-05 Rent', chargeBalance: 1650,
+      ...SESSION, flow: 'pay', tenantId: 'recN1', tenantName: 'Sun Peng',
+      chargeId: 'recC1', chargeLabel: '6B Sun Peng 2026-05 Rent', chargeBalance: 1650,
       amount: 1650, method: 'Cash', date: '2026-05-01',
     },
   },
   {
     flow: 'movein',
     session: {
-      flow: 'movein', step: 'saving', opId: OP_ID, roomId: 'recR1', roomCode: '6B-R6', roomOccupied: false,
-      defaultRent: 1500, tenantName: 'Sun Peng', monthlyRent: 1500, startDate: '2027-01-01',
+      flow: 'movein', step: 'saving', opId: OP_ID, roomId: 'recR2', roomCode: '6B-R7', roomOccupied: false,
+      defaultRent: 1500, tenantName: 'New Renter', monthlyRent: 1500, startDate: '2027-01-01',
       firstOption: 'regular', firstAmount: 1500, bond: 1500,
     },
   },
@@ -95,33 +73,96 @@ const BUTTONS = [
 ];
 const TEXTS = ['1650', '2026-05-01', 'Sun Peng'];
 
+async function seedRentals(): Promise<void> {
+  await insert('properties', { id: 'recH1', name: '6B House', mode: 'By room' });
+  await insert(
+    'rooms',
+    { id: 'recR1', property_id: 'recH1', code: '6B-R6', default_cents: 165_000, status: 'Occupied' },
+    { id: 'recR2', property_id: 'recH1', code: '6B-R7', default_cents: 150_000, status: 'Vacant' },
+  );
+  await insert('tenants', { id: 'recN1', name: 'Sun Peng' });
+  await insert('tenancies', {
+    id: 'recT1', label: '6B-R6 Sun Peng', room_id: 'recR1', tenant_id: 'recN1', start_date: '2026-01-01', due_day: 1,
+  });
+  await insert('charges', {
+    id: 'recC1', tenancy_id: 'recT1', label: '6B Sun Peng 2026-05 Rent', kind: 'Rent',
+    period: '2026-05', due_date: '2026-05-01', amount_cents: 165_000,
+  });
+}
+
+let replies: any[] | null = null;
+
+async function expectUntouched(session: object, update: object): Promise<void> {
+  await seedSession(session);
+  const before = await snapshot();
+  const calls = [vi.spyOn(db, 'prepare'), vi.spyOn(db, 'batch'), vi.spyOn(db, 'exec')];
+
+  await telegramUpdate(update);
+
+  for (const call of calls) {
+    expect(call).not.toHaveBeenCalled();
+    call.mockRestore();
+  }
+  expect(await snapshot()).toEqual(before);
+  expect(await readSession()).toEqual(session);
+  expect(replies).not.toEqual([]);
+  expect(buttonData(replies!)).toEqual([]);
+}
+
 describe('a session that is saving', () => {
+  beforeAll(() => {
+    fetchMock
+      .get(TELEGRAM_ORIGIN)
+      .intercept({ path: () => replies !== null, method: 'POST' })
+      .reply((opts) => {
+        replies!.push(parseBody(opts.body));
+        return { statusCode: 200, data: { ok: true, result: {} } };
+      })
+      .persist();
+  });
+
+  afterAll(() => {
+    replies = null;
+  });
+
+  beforeEach(async () => {
+    replies = [];
+    await migrate();
+    await seedRentals();
+  });
+
   const cases = SAVING.flatMap(({ flow, session }) => BUTTONS.map((button) => ({ flow, session, button })));
 
   it.each(cases)('$flow: button $button leaves it alone', async ({ session, button }) => {
-    const telegram = stubTelegram(2);
-    await testEnv.SESSION_KV.put(SESSION_KEY, JSON.stringify(session), { expirationTtl: 3600 });
-
-    await telegramUpdate(callbackUpdate(1, button));
-
-    expect(await stored()).toEqual(session);
-    expect(airtable.calls).toBe(0);
-    expect(buttonData(telegram)).toEqual([]);
+    await expectUntouched(session, callbackUpdate(1, button));
   });
 
   const texts = SAVING.flatMap(({ flow, session }) => TEXTS.map((text) => ({ flow, session, text })));
 
   it.each(texts)('$flow: typed "$text" leaves it alone', async ({ session, text }) => {
-    const telegram = stubTelegram(1);
-    await testEnv.SESSION_KV.put(SESSION_KEY, JSON.stringify(session), { expirationTtl: 3600 });
-
-    await telegramUpdate(messageUpdate(1, text));
-
-    expect(await stored()).toEqual(session);
-    expect(airtable.calls).toBe(0);
-    expect(buttonData(telegram)).toEqual([]);
+    await expectUntouched(session, messageUpdate(1, text));
   });
+});
 
+const airtable = { calls: 0 };
+
+beforeAll(() => {
+  // One set of interceptors for both runs. Each request fails, so a handler that gets
+  // this far can't go on to show a new screen.
+  for (const method of ['GET', 'POST', 'PATCH']) {
+    fetchMock
+      .get(AIRTABLE_ORIGIN)
+      .intercept({ path: /.*/, method })
+      .reply(() => {
+        airtable.calls += 1;
+        return { statusCode: 500, data: {} };
+      })
+      .persist();
+  }
+});
+
+beforeEach(() => {
+  airtable.calls = 0;
 });
 
 it.each(['airtable','d1'])('T09 protects all saving flows and picker entry points on %s',async backend=>{
