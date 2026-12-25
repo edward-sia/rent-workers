@@ -8,7 +8,7 @@ Run `npm ci`, `npm run typecheck`, `npm run lint`, `npm test`, `npm run test:wal
 
 For the new Worker cases run `npm test -- billing-race financial-parity history-scale`. The clock is simulated. The walkthrough fixture skips provider spacing and computes linked balances independently. Separate deadline tests simulate request costs and retries. Elapsed Worker, Airtable and Telegram times require authorised staging measurements.
 
-## Safety checks and one deferred billing defect
+## Safety checks
 
 | Case | Reproduction and expected outcome | PR 1 outcome |
 |---|---|---|
@@ -16,7 +16,7 @@ For the new Worker cases run `npm test -- billing-race financial-parity history-
 | C06 | Commit a $100 payment but return HTTP 504. Expect verified success or a warning about an uncertain result. | The bot reports “Payment status uncertain” and asks the operator to check Airtable before any manual retry. Replaying the exact same Confirm preserves a single receipt. |
 | F07 | Type `1.005` in /pay. Reject the amount or write exactly the reviewed cents. | The bot rejects the entry, accepts a corrected $1.01 and submits exactly $1.01. |
 
-C03 is a deferred defect. CI runs the overlap scenario and prints a warning. Only its single-bill assertion uses Vitest `it.fails`. Setup, routing, bill contents and sequential reruns remain regular checks. An unexpected pass requires removing the marker and verifying the fix. [Check completion before manual generation](runbook.md#charge-generator-did-not-run-on-the-15th). For F06 the bot displays zero outstanding on a $901 payment against $900 and transmits $901. The simulated subtraction yields −$1. Confirm the live rollup and credit policy separately. Check records before retrying an uncertain write.
+C03 was a defect on Airtable. D1 fixes it: overlapping runs issue one bill, and `billing-race` checks this as a regular test. The run that loses still reports an error for that tenancy, so check existing bills before retrying. [Check completion before manual generation](runbook.md#charge-generator-did-not-run-on-the-15th). For F06 the bot displays zero outstanding on a $901 payment against $900 and transmits $901. The simulated subtraction yields −$1. Confirm the live rollup and credit policy separately. Check records before retrying an uncertain write.
 
 ## Matched database checks
 
@@ -56,7 +56,7 @@ New tests carry the IDs below. E numbers refer to unchanged baseline tests. W01�
 | D08 | E035, E172–E177 | Cross-month historical exceptions and invalid current coverage. |
 | C01 | E256, E501 | Two taps on one operation record one payment. |
 | C02 | financial-parity | Redeliver the exact Confirm update. One receipt. |
-| C03 | billing-race | Concurrent cron and manual job. Expected failure above. |
+| C03 | billing-race | Concurrent cron and manual job. One bill on D1. |
 | C04 | financial-parity, E334–E335, E347 | A separate receipt for one cent or a changed linked renter invalidates review. |
 | C05 | handoff, E304–E306 | Stop at each of eight move-in writes. Verify completed links and remaining work. |
 | C06 | financial-parity, E353 | Commit, simulate a lost response, verify operator feedback and replay without duplicating the create. |
