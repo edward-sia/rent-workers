@@ -2,12 +2,13 @@ import { webhookCallback } from 'grammy';
 import { createBot } from '../src/bot';
 import { requireWebhookSecret } from '../src/auth';
 import { WEBHOOK_TIMEOUT_MS } from '../src/budget';
+import type { Env as BotEnv } from '../src/types';
 import { comparison, type Env } from './airtable';
 
 export { ConfirmLock } from '../src/confirm-lock';
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: BotEnv): Promise<Response> {
     const startedAt = Date.now();
     const url = new URL(request.url);
     if (url.pathname === '/__rental') return new Response(null, { status: 404 });
@@ -33,7 +34,7 @@ export default {
     const denied = requireWebhookSecret(request, env.TELEGRAM_WEBHOOK_SECRET);
     if (denied) return denied;
 
-    const bot = createBot(comparison(env), startedAt);
+    const bot = createBot(env.rentalStore ? env : comparison(env as Env), startedAt);
     const handler = webhookCallback(bot, 'cloudflare-mod', { timeoutMilliseconds: WEBHOOK_TIMEOUT_MS });
     return handler(request);
   },
