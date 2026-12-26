@@ -226,6 +226,7 @@ describe('/moveout', () => {
     const CONFIRM_LOCK = {
       idFromName: (name: string) => locks.idFromName(name),
       get: (id: DurableObjectId) => ({
+        isClaimed: (opId: string) => locks.get(id).isClaimed(opId),
         claim: async (opId: string) => {
           if (++waiting === 2) release();
           await bothArrived;
@@ -244,6 +245,25 @@ describe('/moveout', () => {
     const replies = texts(telegram);
     expect(replies.filter((text) => text.includes('Move-out saved'))).toHaveLength(1);
     expect(replies.filter((text) => text === SAVING)).toHaveLength(1);
+  });
+
+  it('points to the records when a used Confirm still finds its old session', async () => {
+    const telegram = stubTelegram(9);
+    await reachConfirm(62);
+    const confirm = confirmButton(telegram, 'mo:confirm');
+    const session = await readSession();
+    await telegramUpdate(callbackUpdate(65, confirm));
+    const saved = await snapshot();
+    expect(saved.tenancies![0]!.end_date).toBe(melbourneDateISO());
+    await seedSession(session);
+
+    await telegramUpdate(callbackUpdate(66, confirm));
+
+    const reply = lastReply(telegram);
+    expect(reply.text).toBe(SAVING);
+    expect(reply.message_id).toBeUndefined();
+    expect(await snapshot()).toEqual(saved);
+    expect(await readSession()).toEqual(session);
   });
 
   it('a Confirm from an older screen does not end a different tenancy', async () => {

@@ -23,6 +23,14 @@ export function confirmPattern(prefix: string): RegExp {
   return new RegExp(`^${prefix}(?::([0-9a-f]{12}))?$`);
 }
 
+function lockFor(env: Env, userId: number) {
+  return env.CONFIRM_LOCK.get(env.CONFIRM_LOCK.idFromName(String(userId)));
+}
+
+function claimKey(env: Env, opId: string): string {
+  return env.generation ? `${env.generation}:${opId}` : opId;
+}
+
 export type Claim = 'claimed' | 'taken' | 'failed';
 
 /**
@@ -31,8 +39,7 @@ export type Claim = 'claimed' | 'taken' | 'failed';
  */
 export async function claimConfirm(env: Env, userId: number, opId: string, flow: string): Promise<Claim> {
   try {
-    const lock = env.CONFIRM_LOCK.get(env.CONFIRM_LOCK.idFromName(String(userId)));
-    return (await lock.claim(env.generation ? `${env.generation}:${opId}` : opId)) ? 'claimed' : 'taken';
+    return (await lockFor(env, userId).claim(claimKey(env, opId))) ? 'claimed' : 'taken';
   } catch (e) {
     logRentalFailure(flow, 'claim Confirm', e);
     return 'failed';
@@ -41,6 +48,25 @@ export async function claimConfirm(env: Env, userId: number, opId: string, flow:
 
 /** Plain text. Sent as a new message, so the confirm screen above it keeps its buttons. */
 export const CLAIM_FAILED = '⚠️ Could not start the save. Nothing was written. Tap Confirm above to try again.';
+
+export async function stopIfClaimed(
+  ctx: Context,
+  env: Env,
+  opId: string,
+  flow: string,
+  savingText: string,
+): Promise<boolean> {
+  let claimed: boolean;
+  try {
+    claimed = await lockFor(env, ctx.from!.id).isClaimed(claimKey(env, opId));
+  } catch (e) {
+    logRentalFailure(flow, 'claim Confirm', e);
+    await ctx.reply(CLAIM_FAILED);
+    return true;
+  }
+  if (claimed) await ctx.reply(savingText);
+  return claimed;
+}
 
 /**
  * Claims the save for the tapped Confirm. Returns true when this tap may write.

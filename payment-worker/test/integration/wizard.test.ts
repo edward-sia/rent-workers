@@ -441,6 +441,27 @@ describe('payment wizard', () => {
     expect(await readSession()).toBeNull();
   });
 
+  it('points to the receipts when a used Confirm still finds its old session', async () => {
+    const telegram = stubTelegram(4);
+    await seedRental();
+    const session = { ...PAY_CONFIRM_SESSION, amount: 500 };
+    await seedSession(session);
+    await telegramUpdate(callbackUpdate(74, `confirm:yes:${OP_ID}`));
+    const saved = await snapshot();
+    expect(saved.payments).toHaveLength(1);
+    await seedSession(session);
+
+    await telegramUpdate(callbackUpdate(75, `confirm:yes:${OP_ID}`));
+
+    const reply = lastReply(telegram);
+    expect(reply.text).toBe(
+      '⏳ This payment is already being saved, or the save has finished. Check the receipts before you try again.',
+    );
+    expect(reply.message_id).toBeUndefined();
+    expect(await snapshot()).toEqual(saved);
+    expect(await readSession()).toEqual(session);
+  });
+
   it('a Confirm from an older screen does not record the current payment', async () => {
     const telegramPayloads = stubTelegram(4);
     await seedRental();

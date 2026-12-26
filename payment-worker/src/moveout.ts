@@ -4,7 +4,7 @@ import { Bot, InlineKeyboard, type Context } from 'grammy';
 import { storeFor } from './store';
 import { boundedRead, fitsSave } from './budget';
 import { canStartMoveIn, readRooms } from './movein';
-import { claimSave, confirmData, confirmPattern, newOpId } from './confirm';
+import { claimSave, confirmData, confirmPattern, newOpId, stopIfClaimed } from './confirm';
 import {
   escapeTelegramMarkdown as esc,
   formatAUD,
@@ -307,6 +307,7 @@ export function registerMoveOut(bot: Bot, env: Env): void {
       await ctx.reply(EXPIRED);
       return;
     }
+    if (await stopIfClaimed(ctx, env, opId, 'moveout', SAVING)) return;
 
     const review = await freshReview(ctx, env, session, session.endDate);
     if (!review) return;

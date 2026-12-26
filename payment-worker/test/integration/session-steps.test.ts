@@ -164,6 +164,27 @@ describe('when the Confirm lock cannot be reached', () => {
     expect(await snapshot()).toEqual(before);
   });
 
+  it('/pay keeps the confirm screen when only the claim fails', async () => {
+    const telegram = stubTelegram(2);
+    await seedSession(PAY_CONFIRM);
+    const before = await snapshot();
+    const claim = vi.fn(async () => {
+      throw new Error('lock down');
+    });
+    vi.spyOn(testEnv.CONFIRM_LOCK, 'get').mockReturnValue(
+      { isClaimed: async () => false, claim } as unknown as ReturnType<typeof testEnv.CONFIRM_LOCK.get>,
+    );
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    await telegramUpdate(callbackUpdate(1, `confirm:yes:${OP_ID}`));
+
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(telegram.at(-1).text).toContain('Could not start the save');
+    expect(telegram.at(-1).message_id).toBeUndefined();
+    expect(await readSession()).toEqual(PAY_CONFIRM);
+    expect(await snapshot()).toEqual(before);
+  });
+
   it('the same /pay Confirm button saves once the lock is back', async () => {
     const telegram = stubTelegram(4);
     await seedSession(PAY_CONFIRM);
@@ -176,7 +197,7 @@ describe('when the Confirm lock cannot be reached', () => {
     expect(await stored('payments')).toEqual([]);
     await telegramUpdate(callbackUpdate(2, `confirm:yes:${OP_ID}`));
 
-    expect(lock).toHaveBeenCalledTimes(2);
+    expect(lock).toHaveBeenCalledTimes(3);
     expect(await stored('payments')).toEqual([expect.objectContaining(SAVED_PAYMENT)]);
     expect(telegram.some((payload) => String(payload.text).includes('Payment recorded'))).toBe(true);
   });

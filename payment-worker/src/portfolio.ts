@@ -9,7 +9,7 @@ import {
   OTHER_CALLS_ALLOWANCE_MS,
 } from './budget';
 import { storeFor } from './store';
-import { claimSave, newOpId } from './confirm';
+import { claimSave, newOpId, stopIfClaimed } from './confirm';
 import { logRentalFailure, parseDate } from './format';
 import { startMoveInForRoom } from './movein';
 import {
@@ -473,6 +473,7 @@ async function show(ctx: Context, env: Env, s: PortfolioState, view: Panel, opId
 
 async function confirm(ctx: Context, env: Env, session: WizardSession, s: PortfolioState, data: Data) {
   requireInput(s.screen === 'review' && session.opId && s.review, expired);
+  if (await stopIfClaimed(ctx, env, session.opId, 'portfolio', savingMessage)) return;
   const review = await boundedRead(ctx, () => reviewFor(data, s));
   const current = reviewKey(review);
   if (current !== s.review) return show(ctx, env, s, reviewPanel(s, review), newOpId());
