@@ -14,7 +14,7 @@ import {
 import { Bot, InlineKeyboard, type Context } from 'grammy';
 import { storeFor } from './store';
 import { boundedRead, fitsSave } from './budget';
-import { claimSave, confirmPattern, newOpId } from './confirm';
+import { claimSave, confirmPattern, newOpId, stopIfClaimed } from './confirm';
 import {
   escapeTelegramMarkdown as esc,
   formatAUD,
@@ -488,6 +488,7 @@ export function registerMoveIn(bot: Bot, env: Env): void {
       await ctx.reply(EXPIRED);
       return;
     }
+    if (await stopIfClaimed(ctx, env, opId, 'movein', SAVING)) return;
     const review = await prepare(ctx, env, session);
     if (!review) return;
     const { moveIn, plan } = review;

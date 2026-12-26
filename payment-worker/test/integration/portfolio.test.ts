@@ -575,6 +575,7 @@ describe('/portfolio', () => {
       CONFIRM_LOCK: {
         idFromName: (name: string) => lock.idFromName(name),
         get: (id: DurableObjectId) => ({
+          isClaimed: (opId: string) => lock.get(id).isClaimed(opId),
           async claim(opId: string) {
             if (++arrived === 2) open();
             await both;
@@ -594,6 +595,28 @@ describe('/portfolio', () => {
     expect((await stored('properties')).map((row) => row.name)).toEqual(['12 Example St', '27 Sample Rd']);
     expect(await saves()).toBe(1);
   });
+});
+
+it('points to the records when a used Confirm still finds its old session', async () => {
+  await say('/portfolio');
+  await tap('Add property');
+  await say('27 Sample Rd');
+  await tap('By room');
+  const confirm = hold('Save property');
+  const session = await readSession();
+  await confirm();
+  const saved = await snapshot();
+  expect(saved.properties).toHaveLength(2);
+  await seedSession(session);
+
+  await confirm();
+
+  expect(last()).toMatchObject({
+    method: 'sendMessage',
+    text: 'This save is already in progress or finished. Check the rental records before trying again.',
+  });
+  expect(await snapshot()).toEqual(saved);
+  expect(await readSession()).toEqual(session);
 });
 
 it('does not save a payment when a previously displayed balance changes', async () => {

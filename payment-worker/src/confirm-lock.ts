@@ -25,4 +25,9 @@ export class ConfirmLock extends DurableObject {
     await this.ctx.storage.put('claimed', kept);
     return true;
   }
+
+  async isClaimed(opId: string): Promise<boolean> {
+    const claimed = await this.ctx.storage.get<Record<string, number>>('claimed');
+    return claimed?.[opId] !== undefined;
+  }
 }

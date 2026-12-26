@@ -2,7 +2,7 @@ import { Bot, InlineKeyboard, type Context } from 'grammy';
 import { portfolioEnabled, registerPortfolio } from './portfolio';
 import { markUpdateStart, boundedRead, fitsSave } from './budget';
 import { storeFor } from './store';
-import { claimSave, confirmData, confirmPattern, newOpId } from './confirm';
+import { claimSave, confirmData, confirmPattern, newOpId, stopIfClaimed } from './confirm';
 import {
   escapeTelegramMarkdown,
   formatAUD,
@@ -350,6 +350,7 @@ export function createBot(env: Env, startedAt?: number, reminderTiming?: Reminde
       await ctx.reply('Session expired. Check the receipts before starting another /pay.');
       return;
     }
+    if (await stopIfClaimed(ctx, env, opId, 'pay', paySaving())) return;
     if (!session.chargeId || !isPaymentAmount(session.amount) || !session.method || !session.date) {
       await ctx.editMessageText(PAY_EXPIRED);
       await clearSession(userId, env.SESSION_KV);

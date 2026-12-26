@@ -63,6 +63,7 @@ const env = {
   CONFIRM_LOCK: {
     idFromName: (name: string) => testEnv.CONFIRM_LOCK.idFromName(name),
     get: (id: DurableObjectId) => ({
+      isClaimed: (opId: string) => testEnv.CONFIRM_LOCK.get(id).isClaimed(opId),
       claim: (opId: string) => {
         claim(opId);
         return testEnv.CONFIRM_LOCK.get(id).claim(opId);

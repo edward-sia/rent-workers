@@ -28,6 +28,6 @@ Keep `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` and `AUTHORIZED_USER_ID` se
 
 ## Recovery and tests
 
-After an uncertain save or a lost reply, check the receipt and balance before any manual retry. If the gate is closed, follow the [runbook](../docs/runbook.md#production-recovery-rehearsal). Keep pending updates and confirmation claims intact.
+After an uncertain save or a lost reply, check the receipt and balance before any manual retry. A repeated Confirm saves nothing and asks for the same check. If the gate is closed, follow the [runbook](../docs/runbook.md#production-recovery-rehearsal). Keep pending updates and confirmation claims intact.
 
 Run `npm test -- payment-worker`, `npm run test:walkthrough` and `npm test -- d1-only fictional.test` at the repository root. The tests use synthetic records. Never give them live credentials.

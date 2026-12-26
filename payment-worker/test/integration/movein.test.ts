@@ -577,6 +577,24 @@ describe('/movein', () => {
     expect(await readSession()).toBeNull();
   });
 
+  it('points to the records when a used Confirm still finds its old session', async () => {
+    const telegram = stubTelegram(6);
+    const confirm = await showConfirm(telegram, futureFirst());
+    const session = await readSession();
+    await telegramUpdate(callbackUpdate(104, confirm));
+    const saved = await snapshot();
+    expect(saved.tenancies).toHaveLength(1);
+    await seedSession(session);
+
+    await telegramUpdate(callbackUpdate(105, confirm));
+
+    const reply = lastReply(telegram);
+    expect(reply.text).toBe(STARTED);
+    expect(reply.message_id).toBeUndefined();
+    expect(await snapshot()).toEqual(saved);
+    expect(await readSession()).toEqual(session);
+  });
+
   it('a Confirm from an older screen does not save the current move-in', async () => {
     const telegram = stubTelegram(7);
     const before = await snapshot();

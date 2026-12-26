@@ -19,6 +19,13 @@ describe('ConfirmLock', () => {
     expect(results.filter(Boolean)).toHaveLength(1);
   });
 
+  it('says whether an operation was claimed without claiming it', async () => {
+    const lock = lockFor(1234);
+    expect(await lock.isClaimed('eeeeeeeeeeee')).toBe(false);
+    expect(await lock.claim('eeeeeeeeeeee')).toBe(true);
+    expect(await lock.isClaimed('eeeeeeeeeeee')).toBe(true);
+  });
+
   it('keeps each user separate', async () => {
     expect(await lockFor(1).claim('dddddddddddd')).toBe(true);
     expect(await lockFor(2).claim('dddddddddddd')).toBe(true);

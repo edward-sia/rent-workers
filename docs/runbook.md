@@ -63,7 +63,7 @@ Use the private authorized chat. The staging bot enables management for fictiona
 
 ### Saving and recovery
 
-One confirmation claims an operation before saving. Restart after an expired session. Check the actual outcome of an uncertain operation before opening a new wizard. Never replay a held Telegram update or clear a claim to force a second save.
+One confirmation claims an operation before saving. If the same Confirm is handled again, the bot checks the claim before it reads any records. It then sends a new message asking the operator to check the receipts or rental records, and the earlier receipt stays in the chat. Restart after an expired session. Check the actual outcome of an uncertain operation before opening a new wizard. Never replay a held Telegram update or clear a claim to force a second save.
 
 ### Telegram timing limits
 
