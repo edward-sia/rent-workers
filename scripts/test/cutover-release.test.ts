@@ -156,6 +156,51 @@ it('installs owner then consumer, stays closed and refuses a changed peer mid-de
   await expect(runCutover(other.request, other.driver)).rejects.toThrow();
   expect(other.calls).toEqual(['payment-bot']);
 });
+it('checks again while Cloudflare still serves the closed builds after an install', async () => {
+  const { request, driver, calls } = operation('install');
+  const ready = driver.inspect;
+  const wait = vi.fn(async () => {});
+  driver.inspect = async () => {
+    if (wait.mock.calls.length < 2) throw Error('wrong pair');
+    return ready();
+  };
+  await runCutover(request, driver, wait);
+  expect(wait).toHaveBeenCalledTimes(2);
+  expect(calls).toEqual(['payment-bot', 'charge-generator']);
+});
+it('stops an install that never becomes ready, without publishing again or opening', async () => {
+  const { request, driver, calls } = operation('install');
+  const wait = vi.fn(async () => {});
+  driver.inspect = vi.fn(async () => {
+    throw Error('wrong pair');
+  });
+  await expect(runCutover(request, driver, wait)).rejects.toThrow('wrong pair');
+  expect(driver.inspect).toHaveBeenCalledTimes(12);
+  expect(wait).toHaveBeenCalledTimes(11);
+  expect(calls).toEqual(['payment-bot', 'charge-generator']);
+});
+it('refuses an install at once when the ready pair is open, busy, stale or has queued messages', async () => {
+  for (const patch of [{ active: 1 }, { pending: 2 }, { paused: false }, { generation: 2 }]) {
+    const { request, driver, calls, state } = operation('install');
+    const wait = vi.fn(async () => {});
+    Object.assign(state, patch);
+    await expect(runCutover(request, driver, wait)).rejects.toThrow();
+    expect(wait).not.toHaveBeenCalled();
+    expect(calls).toEqual(['payment-bot', 'charge-generator']);
+  }
+});
+it('never waits for readiness when nothing was published', async () => {
+  for (const action of ['verify', 'open', 'enable-billing']) {
+    const { request, driver, calls } = operation(action);
+    const wait = vi.fn(async () => {});
+    driver.inspect = async () => {
+      throw Error('wrong pair');
+    };
+    await expect(runCutover(request, driver, wait)).rejects.toThrow('wrong pair');
+    expect(wait).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+  }
+});
 it('verifies without activation and requires separate, current approvals for payments and billing', async () => {
   for (const action of ['verify', 'open', 'enable-billing', 'close']) {
     const { request, driver, calls } = operation(action);
@@ -174,6 +219,7 @@ it('publishes only maintenance builds during the fence, then installs the guarde
   const ids = [...versions];
   const installed = new Map<string, { name: string; type: string; text?: string; id?: string }[]>();
   const published: string[] = [];
+  let closedReplies = 2;
   const credentials = {
     CLOUDFLARE_ACCOUNT_ID: target.account,
     CLOUDFLARE_API_TOKEN: 'test',
@@ -192,6 +238,10 @@ it('publishes only maintenance builds during the fence, then installs the guarde
         ? { bindings: installed.get(name) }
         : { deployments: [{ versions: [{ percentage: 100, version_id: ids[i] }] }] };
       return Response.json({ success: true, result });
+    }
+    if (closedReplies > 0) {
+      closedReplies--;
+      return new Response(null, { status: 503 });
     }
     const identity = {
       version: ids[i],
@@ -240,7 +290,7 @@ it('publishes only maintenance builds during the fence, then installs the guarde
         ...config.d1_databases.map((d) => ({ name: d.binding, type: 'd1', id: d.database_id })),
       ]);
     });
-    return runCutover(request, driver);
+    return runCutover(request, driver, async () => {});
   }
   await dispatch('fence');
   const gen = installed.get('charge-generator')!;
@@ -255,5 +305,6 @@ it('publishes only maintenance builds during the fence, then installs the guarde
   } finally {
     logs.mockRestore();
   }
+  expect(closedReplies).toBe(0);
   expect(published.slice(2)).toEqual(['production-journal.ts', 'production-journal.ts']);
 });
