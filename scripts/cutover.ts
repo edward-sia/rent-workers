@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 import { z } from 'zod';
 import { mainScript } from './private-files';
 import { check } from './rental-records';
@@ -39,7 +40,22 @@ type Driver = {
 const same = (left: string[], right: string[]) =>
   left.length === right.length && left.every((value, i) => value === right[i]);
 
-export async function runCutover(raw: unknown, driver: Driver) {
+const readinessChecks = 12;
+const waitForCloudflare = (): Promise<unknown> => setTimeout(5000);
+
+async function waitUntilReady(driver: Driver, wait: () => Promise<unknown>) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await driver.inspect();
+    } catch (error) {
+      if (attempt === readinessChecks) throw error;
+      console.log(`Readiness check ${attempt} of ${readinessChecks} did not pass. Checking again.`);
+      await wait();
+    }
+  }
+}
+
+export async function runCutover(raw: unknown, driver: Driver, wait = waitForCloudflare) {
   const { action, confirmation, spec, sha, expected, generation } = requestSchema.parse(raw);
   check(confirmation === 'production-' + action, 'confirmation');
   if (action !== 'fence' && action !== 'close') check(spec?.release === sha, 'release');
@@ -59,7 +75,7 @@ export async function runCutover(raw: unknown, driver: Driver) {
     }
     if (action === 'fence') return;
   }
-  const state = await driver.inspect();
+  const state = action === 'install' ? await waitUntilReady(driver, wait) : await driver.inspect();
   check(same(current, await driver.versions()), 'versions changed');
   if (action === 'verify') return;
   check(state.generation === generation && state.active === 0, 'busy or stale');
