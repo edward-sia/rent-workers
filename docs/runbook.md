@@ -83,7 +83,7 @@ Follow the [paired staging checks](staging-cicd.md#check-or-recover).
 
 ## Production deploy failed
 
-Stop at the failed step. Check active versions and bindings for both Workers. The latest uploaded settings can differ from the versions serving traffic. Confirm the journal database, release identity, gate and generation before resuming. Follow [guarded releases](production-cicd.md) and [pending messages](#pending-messages). Keep the source archive frozen.
+Stop at the failed step. A failed `install` may already have published one or both Workers. It repeats only its read-only readiness check, for about a minute, and never opens either Worker. Check active versions and bindings for both Workers. The latest uploaded settings can differ from the versions serving traffic. Confirm the journal database, release identity, gate and generation before resuming. Follow [guarded releases](production-cicd.md) and [pending messages](#pending-messages). Keep the source archive frozen.
 
 ## charge-generator did not run on the 15th
 
